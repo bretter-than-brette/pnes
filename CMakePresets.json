@@ -381,6 +381,28 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
     },
     {
+      "name": "psp-release",
+      "inherits": "_base",
+      "displayName": "PlayStation Portable (Release)",
+      "description": "Sony PSP EBOOT.PBP via the pspdev toolchain. Requires pspdev installed and PSPDEV set (e.g. /usr/local/pspdev); the toolchain file is pspdev's own psp/share/pspdev.cmake, which also provides create_pbp_file().",
+      "cacheVariables": {
+        "TARGET_PLATFORM": "psp",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_TOOLCHAIN_FILE": "$env{PSPDEV}/psp/share/pspdev.cmake"
+      },
+      "condition": {
+        "type": "notEquals",
+        "lhs": "$env{PSPDEV}",
+        "rhs": ""
+      }
+    },
+    {
+      "name": "psp-debug",
+      "inherits": "psp-release",
+      "displayName": "PlayStation Portable (Debug)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
       "name": "ps2-release",
       "inherits": "_base",
       "displayName": "PlayStation 2 (Release)",

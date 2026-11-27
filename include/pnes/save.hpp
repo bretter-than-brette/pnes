@@ -9,6 +9,11 @@
 #include <ogc/card.h>
 #endif
 
+#ifdef TARGET_PS2
+// mcIcon (icon.sys), which GetMetaData/SetMetaData move as void*.
+#include <libmc.h>
+#endif
+
 #include "technology.hpp"
 
 using namespace br0::intsh;

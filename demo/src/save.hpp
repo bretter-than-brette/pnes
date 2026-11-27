@@ -25,6 +25,10 @@ constexpr auto saveMissingText      = ::charmap_generic.encode("YOU MAY CREATE A
 constexpr auto saveNoDeviceText    = ::charmap_generic.encode("NO MEMORY CARD INSERTED");
 constexpr auto saveChooseCard       = ::charmap_generic.encode("CHOOSE CARD");
 constexpr auto saveUseCard          = ::charmap_generic.encode("CONFIRM USE CARD");
+#elif defined(TARGET_PS2)
+constexpr auto saveNoDeviceText    = ::charmap_generic.encode("NO MEMORY CARD INSERTED");
+constexpr auto saveChooseCard       = ::charmap_generic.encode("CHOOSE CARD");
+constexpr auto saveUseCard          = ::charmap_generic.encode("CONFIRM USE CARD");
 #elif defined(TARGET_NX)
 constexpr auto saveNoDeviceText    = ::charmap_generic.encode("NO SD CARD FOUND");
 constexpr auto saveChooseCard       = ::charmap_generic.encode("CHOOSE DEVICE");

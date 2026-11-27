@@ -1814,7 +1814,7 @@ copied into the .wuhb content tree (mounted at /vol/content).")
         target_link_directories(demo PRIVATE ${PS2SDK_ROOT}/ee/lib ${GSKIT_ROOT}/lib)
         target_link_libraries(demo PRIVATE pnes
                 gskit gskit_toolkit dmakit
-                pad audsrv patches
+                pad audsrv patches mc
         )
 
         target_compile_definitions(demo PRIVATE "GEN_TARGET_DIR=${DEMO_TITLE_DIR}")
