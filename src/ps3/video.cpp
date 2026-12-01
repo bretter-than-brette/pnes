@@ -149,8 +149,7 @@ void WaitForPresent() {
                       "presenting nothing (see the init trace above)");
         }
         ps3_poll_sysutil();
-        irq::irqPendingValid = false;
-        nmi_vector();
+        emu::EndOfFrame();
         return;
     }
 
@@ -162,8 +161,7 @@ void WaitForPresent() {
 
     ps3_poll_sysutil();
 
-    irq::irqPendingValid = false;
-    nmi_vector();
+    emu::EndOfFrame();
 }
 
 }   // namespace video

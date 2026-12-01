@@ -337,8 +337,7 @@ IWRAM_CODE NI void WaitForPresent() {
 
     dmaCopy(g_oam_shadow, oam_mem(), sizeof g_oam_shadow);
 
-    irq::irqPendingValid = false;
-    nmi_vector();
+    emu::EndOfFrame();
 }
 
 } // namespace video

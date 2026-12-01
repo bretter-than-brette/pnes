@@ -56,6 +56,9 @@ inline NtGeometry ComputeNtGeometry() {
 
 void GenerateFrame(u32* fb, int stride);
 
+/// Every backend's WaitForPresent ends with this: emulated VBlank IRQ + GEN_NMI.
+void EndOfFrame();
+
 void InitMemory(unsigned vram_bytes);
 
 using band_emit_fn = void (*)(int y0, int y1, u16 xscroll, u16 yscroll);

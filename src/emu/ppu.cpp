@@ -359,7 +359,7 @@ namespace ppu {
 
 void EnableRendering(u8 ppuCtrl_, u8 ppuMask_) {
     ppu::PPUMASK = ppuMask_;
-    ppu::PPUCTRL = ppuCtrl_;
+    ppu::PPUCTRL = ppu::ctrl::GEN_NMI | ppuCtrl_;   // NMI enable, as on NES
 }
 
 // Weak, so a board that routes nametable reads elsewhere can override it.

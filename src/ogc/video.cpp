@@ -484,8 +484,7 @@ void WaitForPresent() {
     VIDEO_WaitVSync();
     fbi ^= 1;
 
-    irq::irqPendingValid = false;
-    nmi_vector();
+    emu::EndOfFrame();
 }
 
 }   // namespace video

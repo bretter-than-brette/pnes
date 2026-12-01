@@ -401,8 +401,7 @@ void WaitForPresent() {
     }
     C3D_FrameEnd(0);
 
-    irq::irqPendingValid = false;
-    nmi_vector();
+    emu::EndOfFrame();
 }
 
 }   // namespace video

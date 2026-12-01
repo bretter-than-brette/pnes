@@ -104,8 +104,7 @@ void WaitForPresent() {
         SDL_RenderClear(renderer);
         SDL_RenderPresent(renderer);
     }
-    irq::irqPendingValid = false;
-    nmi_vector();
+    emu::EndOfFrame();
 }
 
 }   // namespace video

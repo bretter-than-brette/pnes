@@ -77,8 +77,7 @@ void WaitForPresent() {
         present_blank();
     }
 
-    irq::irqPendingValid = false;
-    nmi_vector();
+    emu::EndOfFrame();
 }
 
 }   // namespace video

@@ -364,7 +364,6 @@ namespace level {
 
 #ifdef TARGET_NDS
         nextBlankRow = 0;
-        irq::nmi_done = true;
 #endif
 #ifdef TARGET_NES
         pIRQ = irq_handler;   // next IRQ is the HUD split, whichever path got us here

@@ -502,8 +502,7 @@ void WaitForPresent() {
     oamUpdate(&oamMain);
     oamUpdate(&oamSub);
 
-    irq::irqPendingValid = false;
-    nmi_vector();
+    emu::EndOfFrame();
 }
 
 } // namespace video
