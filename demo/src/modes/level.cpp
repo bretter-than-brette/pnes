@@ -8,11 +8,11 @@
 #include "../banks.hpp"
 #include "../main.hpp"
 
-#include "../graphics/colours.hpp"
-#include "../graphics/strings.hpp"
 #include "../../chr/chr.h"
-#include "../graphics/windows.hpp"
+#include "../graphics/colours.hpp"
 #include "../graphics/metatiles.hpp"
+#include "../graphics/strings.hpp"
+#include "../graphics/windows.hpp"
 
 #ifdef TARGET_NES
 #ifndef GEN_TARGET_DIR
@@ -21,9 +21,9 @@
 #include STRCAT(../../gen/options/GEN_TARGET_DIR/options.hpp)
 #endif
 
-#include "level/levels.hpp"
 #include "level/collision_map.hpp"
 #include "level/dynamic.hpp"
+#include "level/levels.hpp"
 #include "pnes/extras/debug/emphasis.hpp"
 
 #include "../../animations/gen/mary_standing.hpp"
@@ -42,8 +42,8 @@ namespace level {
 
 
     constexpr u8 kHudSplitRow   = 16;
-    AI inline u8 HudSplitMMC3()  { return 16 - (::video::Is50Hz() ? 5 : 4); }
-    AI inline u8 HUDSplitDelay() { return ::video::Is50Hz() ? 80 : 80; }
+    AI inline u8 HudSplitMMC3()  { return 16 - (video::Is50Hz() ? 5 : 4); }
+    AI inline u8 HUDSplitDelay() { return video::Is50Hz() ? 80 : 80; }
 
 #ifdef TARGET_NDS
     constexpr u16 kLowerPanelRow = video::panel_rect(1).y;                  // 192
@@ -57,6 +57,13 @@ namespace level {
 #endif
 
     static FIXED void ApplyHudSplit();
+
+#ifdef TARGET_NES
+    // NMI is off in level mode; this IRQ does the vblank work instead.
+    // 238 not 239: a one-row slip past 239 would miss vblank entirely.
+    constexpr u8 kVBlankIrqRow = 238;
+    static FIXED void VBlankIrqHandler();
+#endif
 
 #ifdef TARGET_NES
     constexpr u8 kCoinVramRec = 4;
@@ -215,7 +222,7 @@ namespace level {
             player2.Start();
 #endif
         });
-        mmc3::Call<level::FeedOAM>();
+        mmc3::Call<FeedOAM>();
         oam::RefreshSprites(OAMBuffer);   /* seed the first frame's sprite snapshot */
 
         video::WaitForPresent();
@@ -228,20 +235,29 @@ namespace level {
     LEVEL_CODE void main() {
         InColdBank(EnterLevelSetup);
         irq::EnableInterrupts();
+#ifdef TARGET_NES
+        video::WaitForPresent();   // last real NMI: arms the HUD IRQ that starts the chain
+        ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;
+#endif
         while (!quit) {
             input::PollControllers(&port1, &port2);
             if (port1 & input::START && (port1 ^ lastPort1) & input::START) {
                 paused = !paused;
             }
 
-            mmc3::Call<level::UpdateActors>();
-            ColMapTrack(cameraX >> 4);
-            mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); });
+            mmc3::Call<UpdateActors>();
+            { debug::Zone zone{debug::colour::DARK};   ColMapTrack(cameraX >> 4); }
+            { debug::Zone zone{debug::colour::GREY};
+              mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); }); }
+            { debug::Zone zone{debug::colour::GREY | debug::colour::RED};
+              mmc3::Call<FeedOAM>(); }
 
-            mmc3::Call<level::FeedOAM>();
-
-            video::WaitForPresent();
+            video::WaitForPresent();   // untinted rows below the last zone = headroom
         }
+#ifdef TARGET_NES
+        mmc3::AcknowledgeScanlineIRQ();   // stop the chain; other modes expect NMI
+        ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
+#endif
     }
 
     NI ACTORS void FeedOAM() {
@@ -348,9 +364,24 @@ namespace level {
 
 #ifdef TARGET_NDS
         nextBlankRow = 0;
+        irq::nmi_done = true;
+#endif
+#ifdef TARGET_NES
+        pIRQ = irq_handler;   // next IRQ is the HUD split, whichever path got us here
 #endif
         mmc3::ScheduleScanlineIRQ(HudSplitMMC3(), {0, kHudSplitRow});
     }
+
+#ifdef TARGET_NES
+    static FIXED void VBlankIrqHandler() {
+        constexpr u8 kVBlankFlag = 0x80;
+        mmc3::AcknowledgeScanlineIRQ();
+        while (!(tech::peek(ppu::raw::PPUSTATUS) & kVBlankFlag)) {}   // wait out rows 238-240
+        frameCounter = static_cast<u16>(frameCounter + 1);   // NMI wrapper's jobs, now ours
+        nmi_handler();
+        irq::nmi_done = true;
+    }
+#endif
 
     FIXED void irq_handler() {
         mmc3::AcknowledgeScanlineIRQ();
@@ -401,6 +432,11 @@ namespace level {
 
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::staticLevelTiles::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
 
+#ifdef TARGET_NES
+        // Counter reloads on the split row, so the latch is the distance to go.
+        pIRQ = VBlankIrqHandler;
+        mmc3::ScheduleScanlineIRQ(kVBlankIrqRow - kHudSplitRow, {});
+#endif
 #ifdef TARGET_NDS
         nextBlankRow = kLowerPanelRow;
         mmc3::ScheduleScanlineIRQ(0, {0, kLowerPanelRow});

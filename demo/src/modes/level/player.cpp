@@ -176,11 +176,11 @@ ACTORS void Player::Update() {
     if (paused) return;
     Actor* self = &actor;
 
-    debug::SetColour(ppu::mask::RED);
+    debug::Zone zone{debug::colour::RED};   // camera follow
     if (this != &player1) PlayerFollowCamera(this);
 
     const u16 tx  = ActorTX(self);
-    debug::SetColour(ppu::mask::GREEN);
+    debug::SetColour(debug::colour::GREEN);   // physics
     const bool blockedBelow = IsBlocked(self, tx, static_cast<u16>(self->screen.y + 1));
     bool grounded = blockedBelow;
 
@@ -244,16 +244,15 @@ ACTORS void Player::Update() {
     }
     self->moveForce.y = vy;
 
-    debug::SetColour(ppu::mask::BLUE);
+    debug::SetColour(debug::colour::BLUE);   // movement + collision
     ProcessMovement(this, self->moveForce, tx, blockedBelow);
 
-    debug::SetColour(ppu::mask::RED | ppu::mask::GREEN);
+    debug::SetColour(debug::colour::YELLOW);   // coins
     CollectCoinsFor(self, this);
 
-    debug::SetColour(ppu::mask::RED | ppu::mask::BLUE);
+    debug::SetColour(debug::colour::MAGENTA);   // animation
     demo::actor::NextFrame(self, grounded);
     self->Update();
-    debug::SetColour(0);
 }
 
 ACTORS void Player::Start() {
@@ -290,6 +289,7 @@ ACTORS void UpdateActors() {
 #endif
 
     if (pendingColumnKind != ePendingColumn::NONE) {
+        debug::Zone zone{debug::colour::CYAN};
         DrainPendingColumn();
     }
 }
