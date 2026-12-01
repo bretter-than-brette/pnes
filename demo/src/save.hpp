@@ -141,3 +141,10 @@ inline bool ValidateSave() {
 }
 
 void PopulateSaveData();
+
+/// Whether level mode starts its song: the options scene's music setting on NES, always on elsewhere.
+#ifdef TARGET_NES
+bool ShouldPlay();
+#else
+constexpr bool ShouldPlay() { return true; }
+#endif

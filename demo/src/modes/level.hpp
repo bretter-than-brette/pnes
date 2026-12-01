@@ -40,11 +40,8 @@ namespace level {
 
     extern atomic tech::enum_flags<eLevelStreamCommands> levelStreamCommand;
 
-#ifdef TARGET_NES
+    /// Queues two horizontally adjacent tiles at @p address for the next vblank.
     void CoinVramPush(u16 address, u8 v0, u8 v1);
-#else
-    void CoinVramPush(u16 address, u8 value);
-#endif
 
     void UpdateActors();
 

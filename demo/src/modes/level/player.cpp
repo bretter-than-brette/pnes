@@ -59,16 +59,16 @@ ACTORS static void PushCoinVram(const CoinPick& pick) {
     const u16 tx = static_cast<u16>(pick.col) << 1;
     const u16 ty = static_cast<u16>(2 + (pick.row << 1));
 #ifdef TARGET_NES
-    const u16 nt_h = static_cast<u16>((tx >> 5) & 1) << 10;
-    const u16 base = 0x2000 + nt_h + (static_cast<u16>(ty) << 5) + (tx & 0x1F);
-    CoinVramPush(base,      Metatiles_UL[m], Metatiles_UR[m]);
-    CoinVramPush(base + 32, Metatiles_BL[m], Metatiles_BR[m]);
+    // NES layout is fixed: 32-tile pages, rows 32 bytes apart.
+    const u16 nt_h   = static_cast<u16>((tx >> 5) & 1) << 10;
+    const u16 top    = 0x2000 + nt_h + (static_cast<u16>(ty) << 5) + (tx & 0x1F);
+    const u16 bottom = top + 32;
 #else
-    CoinVramPush(ppu::CartesianToAddress({tx,     ty}),     Metatiles_UL[m]);
-    CoinVramPush(ppu::CartesianToAddress({static_cast<u16>(tx + 1), ty}),     Metatiles_UR[m]);
-    CoinVramPush(ppu::CartesianToAddress({tx,     static_cast<u16>(ty + 1)}), Metatiles_BL[m]);
-    CoinVramPush(ppu::CartesianToAddress({static_cast<u16>(tx + 1), static_cast<u16>(ty + 1)}), Metatiles_BR[m]);
+    const u16 top    = ppu::CartesianToAddress({tx, ty});
+    const u16 bottom = ppu::CartesianToAddress({tx, static_cast<u16>(ty + 1)});
 #endif
+    CoinVramPush(top,    Metatiles_UL[m], Metatiles_UR[m]);
+    CoinVramPush(bottom, Metatiles_BL[m], Metatiles_BR[m]);
 }
 
 ACTORS static void CollectCoinsFor(const Actor* self, const Player* p) {

@@ -17,6 +17,10 @@ SAVEMEM SaveFile saveData;
 #endif
 #include STRCAT(../gen/options/GEN_TARGET_DIR/options.hpp)
 
+#ifdef TARGET_NES
+bool ShouldPlay() { return gen::options::audioCanvas::disableMusic::Enabled(); }
+#endif
+
 #ifdef TARGET_GC
 const OGC_BANNER_CI(banner) = {
 #embed <card/banner.ci>

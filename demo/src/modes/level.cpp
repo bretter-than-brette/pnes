@@ -2,6 +2,9 @@
 // that keeps the HUD still while the playfield scrolls under it.
 #include "level.hpp"
 
+// First: libogc (via save.hpp on GC) #defines FIXED, mmc3.hpp must override it.
+#include "../save.hpp"
+
 #include <pnes/apu.hpp>
 #include <pnes/mappers/mmc3.hpp>
 
@@ -13,13 +16,6 @@
 #include "../graphics/metatiles.hpp"
 #include "../graphics/strings.hpp"
 #include "../graphics/windows.hpp"
-
-#ifdef TARGET_NES
-#ifndef GEN_TARGET_DIR
-#error "GEN_TARGET_DIR is not set -- add it to this target's CMakeLists.txt branch."
-#endif
-#include STRCAT(../../gen/options/GEN_TARGET_DIR/options.hpp)
-#endif
 
 #include "level/collision_map.hpp"
 #include "level/dynamic.hpp"
@@ -69,20 +65,14 @@ namespace level {
         mmc3::ScheduleScanlineIRQ(kVBlankIrqRow - kHudSplitRow, {0, video::viewport_py()});
     }
 
-#ifdef TARGET_NES
-    constexpr u8 kCoinVramRec = 4;
+    constexpr u8 kCoinVramRec = 4;                   // address hi, lo, then a tile pair
     constexpr u8 kCoinVramCap = 8 * kCoinVramRec;    // 4 coins, 2 records each
-#else
-    constexpr u8 kCoinVramRec = 3;
-    constexpr u8 kCoinVramCap = 16 * kCoinVramRec;   // 4 coins, 4 records each
-#endif
     static u8 CoinVram[kCoinVramCap];
     static u8 CoinVramLen;                  // bytes used
 
     static void CoinVramReset() { CoinVramLen = 0; }
     static bool suppressNmiScroll;
 
-#ifdef TARGET_NES
     ACTORS void CoinVramPush(const u16 address, const u8 v0, const u8 v1) {
         if (CoinVramLen + kCoinVramRec > kCoinVramCap) return;
         CoinVram[CoinVramLen++] = static_cast<u8>(address >> 8);
@@ -90,14 +80,6 @@ namespace level {
         CoinVram[CoinVramLen++] = v0;
         CoinVram[CoinVramLen++] = v1;
     }
-#else
-    ACTORS void CoinVramPush(const u16 address, const u8 value) {
-        if (CoinVramLen + kCoinVramRec > kCoinVramCap) return;
-        CoinVram[CoinVramLen++] = static_cast<u8>(address >> 8);
-        CoinVram[CoinVramLen++] = static_cast<u8>(address & 0xFF);
-        CoinVram[CoinVramLen++] = value;
-    }
-#endif
 
 #ifdef TARGET_NES
     AI static void CoinWritePair(const u16 address, const u8 v0, const u8 v1) {
@@ -205,12 +187,7 @@ namespace level {
         ppu::SetScroll({0, 0});
 
 
-#ifdef TARGET_NES
-        const bool playMusic = gen::options::audioCanvas::disableMusic::Enabled();
-#else
-        constexpr bool playMusic = true;
-#endif
-        if (playMusic) {
+        if (ShouldPlay()) {
             mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] {
                 audio::TrackPlay(0);
             });
@@ -349,9 +326,10 @@ namespace level {
                 CoinWritePair((CoinVram[i] << 8) | CoinVram[i + 1],
                               CoinVram[i + 2], CoinVram[i + 3]);
 #else
+            // Geometry-aware: address + 1 needn't be the tile to the right here.
             for (u8 i = 0; i < CoinVramLen; i += kCoinVramRec)
-                ppu::WriteSingleToNameTable((CoinVram[i] << 8) | CoinVram[i + 1],
-                                            CoinVram[i + 2]);
+                ppu::WriteFromBufferToNameTable(static_cast<u16>((CoinVram[i] << 8) | CoinVram[i + 1]),
+                                                &CoinVram[i + 2], 2, 0);
 #endif
         }
         CoinVramReset();
