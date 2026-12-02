@@ -10,23 +10,11 @@
 #include <pnes/extras/debug/emphasis.hpp>
 
 using namespace demo;
-using enum level::eLevelStreamCommands;
 
 namespace level {
 
 // Player physics and the collision queries it drives. Runs three times per
 // frame against collision_map's occupancy planes.
-#ifdef TARGET_NES
-#define pending_cold __attribute__((section(".bss")))
-#else
-#define pending_cold
-#endif
-
-enum class ePendingColumn : u8 { NONE = 0, NEXT, PREV };
-
-pending_cold static ePendingColumn pendingColumnKind;
-pending_cold static u16            pendingColumnIndex;
-
 ACTORS static u8 PlayerPort(const Player* p)     { return p == &player1 ? port1     : port2;     }
 ACTORS static u8 PlayerLastPort(const Player* p) { return p == &player1 ? lastPort1 : lastPort2; }
 
@@ -49,19 +37,23 @@ ACTORS static void PlayerFollowCamera(Player* p) {
 
 
 ACTORS static u16 ActorTX(const Actor* self) { return self->worldSpace.x >> 3; }
+ACTORS static u16 ActorPY(const Actor* self) { return self->worldSpace.y >> 3; }   // world px, HUD band included
+
+// World Y wraps at 512px: falling out of the 480px world comes back in at the top.
+constexpr u16 kWorldYMask = 0xFFF;
 
 ACTORS static bool IsBlocked(const Actor* self, const u16 wx, const u16 wy) {
-    return level::Blocked(wx, wy, self->GetSize(), /*collectBlocks=*/false);
+    return level::Blocked(static_cast<u16>(wx + self->GetInsetX()), wy, self->GetSize(), /*collectBlocks=*/false);
 }
 
 ACTORS static void PushCoinVram(const CoinPick& pick) {
     const u8  m  = pick.reveal;
     const u16 tx = static_cast<u16>(pick.col) << 1;
-    const u16 ty = static_cast<u16>(2 + (pick.row << 1));
+    const u16 ty = static_cast<u16>(kLevelNtRow + (pick.row << 1));
 #ifdef TARGET_NES
-    // NES layout is fixed: 32-tile pages, rows 32 bytes apart.
-    const u16 nt_h   = static_cast<u16>((tx >> 5) & 1) << 10;
-    const u16 top    = 0x2000 + nt_h + (static_cast<u16>(ty) << 5) + (tx & 0x1F);
+    // x bit 5 picks the left/right page, ty >= 30 the lower one.
+    const u16 page   = static_cast<u16>(0x2000 + ((tx & 32) << 5) + (ty >= 30 ? 0x800 : 0));
+    const u16 top    = static_cast<u16>(page + ((ty >= 30 ? ty - 30 : ty) << 5) + (tx & 0x1F));
     const u16 bottom = top + 32;
 #else
     const u16 top    = ppu::CartesianToAddress({tx, ty});
@@ -72,8 +64,8 @@ ACTORS static void PushCoinVram(const CoinPick& pick) {
 }
 
 ACTORS static void CollectCoinsFor(const Actor* self, const Player* p) {
-    const u16 px = ActorTX(self);
-    const u16 py = self->screen.y;
+    const u16 px = static_cast<u16>(ActorTX(self) + self->GetInsetX());
+    const u16 py = ActorPY(self);
     bool got;
     if (p == &player1) {
         if (CoinGateSkips(coinGate1, px, py)) return;
@@ -93,17 +85,16 @@ ACTORS static void ProcessMovement(Player* p, const vec2<i8> moveForce, const u1
         const int rawY = static_cast<int>(self->worldSpace.y) + moveForce.y;
         const i16 dy   = static_cast<i16>(rawY >> 3) - static_cast<i16>(self->worldSpace.y >> 3);
         if (dy) {
-            const u16 ny = static_cast<u16>(self->screen.y) + dy;
+            const u16 ny = static_cast<u16>(ActorPY(self) + dy);
             const bool hit = dy == 1 ? blockedBelow : IsBlocked(self, tx, ny);
             if (!hit) {
-                self->worldSpace.y = static_cast<u16>(rawY) & 0x7ff;
-                self->screen.y     = static_cast<oam::oam_t>(self->worldSpace.y >> 3);
+                self->worldSpace.y = static_cast<u16>(rawY) & kWorldYMask;
             } else {
                 self->worldSpace.y &= ~0x7;   // bonk: rest on the pixel, drop sub-px carry
                 self->moveForce.y = 0;        // land or head-bonk both kill vertical speed
             }
         } else {
-            self->worldSpace.y = static_cast<u16>(rawY) & 0x7ff;
+            self->worldSpace.y = static_cast<u16>(rawY) & kWorldYMask;
         }
     }
 
@@ -117,7 +108,7 @@ ACTORS static void ProcessMovement(Player* p, const vec2<i8> moveForce, const u1
     }
 
     if (rawX < 0 || (dx < 0 && tx == 0)) { self->moveForce.x = 0; return; }
-    if (IsBlocked(self, static_cast<u16>(static_cast<i16>(tx) + dx), self->screen.y)) {
+    if (IsBlocked(self, static_cast<u16>(static_cast<i16>(tx) + dx), ActorPY(self))) {
         self->moveForce.x = 0;
         return;
     }
@@ -140,26 +131,6 @@ ACTORS static void ProcessMovement(Player* p, const vec2<i8> moveForce, const u1
         if (scroll) {
             cameraX = static_cast<u16>(static_cast<i16>(cameraX) + scroll);
             sx     -= scroll;
-
-            if (scroll > 0) {
-                if (cameraX >= lastXWorldSpace + 16 && lastXWorldSpace + 16 != maxCam) {
-                    levelStreamCommand = STREAM_LEVEL_RIGHT;
-                    if (lastDeltaScroll < 0)
-                        levelStreamCommand = levelStreamCommand | STREAM_LEVEL_SWAP;
-                    pendingColumnIndex = ((lastXWorldSpace + 16) >> 4) + viewport_mx();
-                    pendingColumnKind  = ePendingColumn::NEXT;
-                    lastDeltaScroll = static_cast<i8>(scroll);
-                    lastXWorldSpace += 16;
-                }
-            } else if (cameraX <= lastXWorldSpace - 16 && lastXWorldSpace != 16) {
-                levelStreamCommand = STREAM_LEVEL_LEFT;
-                if (lastDeltaScroll > 0)
-                    levelStreamCommand = levelStreamCommand | STREAM_LEVEL_SWAP;
-                lastDeltaScroll = static_cast<i8>(scroll);
-                pendingColumnIndex = ((lastXWorldSpace - 16) >> 4) - 1;
-                pendingColumnKind  = ePendingColumn::PREV;
-                lastXWorldSpace -= 16;
-            }
         }
 
         if (sx < 0) sx = 0;
@@ -181,7 +152,7 @@ ACTORS void Player::Update() {
 
     const u16 tx  = ActorTX(self);
     debug::SetColour(debug::colour::GREEN);   // physics
-    const bool blockedBelow = IsBlocked(self, tx, static_cast<u16>(self->screen.y + 1));
+    const bool blockedBelow = IsBlocked(self, tx, static_cast<u16>(ActorPY(self) + 1));
     bool grounded = blockedBelow;
 
     const u8   port     = PlayerPort(this);
@@ -265,19 +236,23 @@ ACTORS void Player::Start() {
     actor.Start();
 }
 
-NI ACTORS static void DrainPendingColumn() {
-    const bool reversed = static_cast<bool>(levelStreamCommand & eLevelStreamCommands::STREAM_LEVEL_SWAP);
-    if (pendingColumnKind == ePendingColumn::NEXT) {
-        if (reversed && (pendingColumnIndex & 1))
-            BuildNextColumn(TileBuffer, static_cast<u16>(pendingColumnIndex - 1));
-        BuildNextColumn(TileBuffer, pendingColumnIndex);
-    } else {
-        if (reversed && !(pendingColumnIndex & 1))
-            BuildPrevColumn(TileBuffer, static_cast<u16>(pendingColumnIndex + 1));
-        BuildPrevColumn(TileBuffer, pendingColumnIndex);
-    }
-    pendingColumnKind = ePendingColumn::NONE;
-    levelStreamCommand = levelStreamCommand | STREAM_LEVEL_DONE;
+ACTORS static oam::oam_t ScreenY(const Actor* self) {
+    const i16 y = static_cast<i16>(ActorPY(self)) - static_cast<i16>(cameraY);
+    return y < 0 || y >= static_cast<i16>(video::viewport_py())
+         ? ParkedSpriteY() : static_cast<oam::oam_t>(y);
+}
+
+// Keeps player 1 centred in the playfield once the level allows it.
+ACTORS static void UpdateCameraY() {
+    const i16 top = static_cast<i16>(ActorPY(&player1.actor)) - static_cast<i16>(kHudPx);
+    const i16 cy  = static_cast<i16>(top + 8 - static_cast<i16>(PlayfieldPx() >> 1));
+    const i16 max = static_cast<i16>(MaxCameraY());
+    cameraY = static_cast<u16>(cy < 0 ? 0 : (cy > max ? max : cy));
+
+    player1.actor.screen.y = ScreenY(&player1.actor);
+#ifdef PLAYER2_SUPPORTED
+    if (multiplayer) player2.actor.screen.y = ScreenY(&player2.actor);
+#endif
 }
 
 ACTORS void UpdateActors() {
@@ -287,11 +262,7 @@ ACTORS void UpdateActors() {
         player2.Update();
     }
 #endif
-
-    if (pendingColumnKind != ePendingColumn::NONE) {
-        debug::Zone zone{debug::colour::CYAN};
-        DrainPendingColumn();
-    }
+    UpdateCameraY();
 }
 
 }   // namespace level

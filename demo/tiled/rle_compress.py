@@ -1,8 +1,12 @@
 from pathlib import Path
 from json    import load
+from xml.etree import ElementTree
 
-input_path  : Path = Path("exports")
+tmx_path    : Path = Path("tilemaps")   # Tiled's own maps, read directly
+input_path  : Path = Path("exports")    # .tmj exports, used only when no .tmx exists
 output_path : Path = Path("include")
+
+DYN_RUN_CAPACITY : int = 512   # DynRunCapacity in dynamic.hpp
 
 
 FLIP_MASK : int = 0x1FFFFFFF   # strips Tiled's H/V/D flip flags from a GID
@@ -104,18 +108,37 @@ def pick_layers(layers: list[dict]) -> tuple[dict, dict]:
     return layers[0], layers[1]
 
 
-def __main__() -> None:
-    tmjs : list[Path] = list(input_path.iterdir())
+def load_tmx(path: Path) -> dict:
+    """Read a .tmx into the same shape as a .tmj: width, height, tilesets
+    (firstgid only) and layers (name + flat CSV data)."""
+    root = ElementTree.parse(path).getroot()
+    layers = []
+    for layer in root.iter("layer"):
+        data = layer.find("data")
+        if data is None or data.get("encoding") != "csv":
+            raise ValueError(f"{path.name}: layer '{layer.get('name')}' is not CSV-encoded")
+        layers.append({"name": layer.get("name", ""),
+                       "data": [int(v) for v in data.text.replace("\n", "").split(",") if v.strip()]})
+    return {"width": int(root.get("width")), "height": int(root.get("height")),
+            "tilesets": [{"firstgid": int(t.get("firstgid"))} for t in root.iter("tileset")],
+            "layers": layers}
 
-    if tmjs:
-        print("found files: " + "".join(f"{tmj.name}\n" for tmj in tmjs))
+
+def __main__() -> None:
+    maps : list[Path] = sorted(tmx_path.glob("*.tmx")) or sorted(input_path.glob("*.tmj"))
+
+    if maps:
+        print("found files: " + "".join(f"{m.name}\n" for m in maps))
     else:
-        print("no tmj files found")
+        print("no tmx or tmj files found")
         return
 
-    for tmj in tmjs:
-        with open(tmj, "r") as f:
-            tmj_content = load(f)
+    for tmj in maps:
+        if tmj.suffix == ".tmx":
+            tmj_content = load_tmx(tmj)
+        else:
+            with open(tmj, "r") as f:
+                tmj_content = load(f)
 
         height : int = tmj_content["height"]
         width  : int = tmj_content["width"]
@@ -136,8 +159,8 @@ def __main__() -> None:
         dt_c, dt_s, dyn_runs = rle_dynamic(dt)
 
         # DynData[] is a fixed RAM pool (DynRunCapacity in dynamic.hpp).  Each
-        # run costs one byte there, so warn loudly if a level overflows it.
-        DYN_RUN_CAPACITY = 128
+        # run costs one byte there, so warn loudly if a level overflows it; the
+        # build's static_assert stops it too.
         if dyn_runs > DYN_RUN_CAPACITY:
             print(f"  WARNING: {tmj.stem} dynamic plane has {dyn_runs} runs > "
                   f"DynRunCapacity ({DYN_RUN_CAPACITY}); raise the RAM pool or "
@@ -150,6 +173,7 @@ def __main__() -> None:
             f"{tmj.stem}_st": st_flat, # static: flat column-major, no compression
             f"{tmj.stem}_dt": dt_c,    # dynamic tiles (air-only RLE)
             f"{tmj.stem}_dl": dt_s,    # dynamic lengths
+            f"{tmj.stem}_h":  str(height),   # rows per column, checked against levelHeight
         }
 
         for name, body in outputs.items():

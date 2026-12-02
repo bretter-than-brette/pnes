@@ -1003,6 +1003,7 @@ namespace title {
         if (const bool loaded = mmc3::CallInBlock<level_code_tag>([] { return LoadLevel(0); }); !loaded) return;
 
         constexpr u16 tyBase = kHudRows * 2;
+        constexpr u8  kPreviewRows = 14;   // metatile rows under the HUD on a 240px screen
 
         CallLevelGraphics([] {
             ppu::WriteFromBufferToNameTable({static_cast<u16>(video::viewport_tx() - ::tech::nes_str::length(msg_mary)), 0}, SIZED_STR(msg_mary), 0);
@@ -1014,8 +1015,8 @@ namespace title {
         const u16 colsWide  = nColumns < wantMt ? nColumns : wantMt;
 
         const u16 previewTileCols = static_cast<u16>(colsWide * 2);
-        mmc3::CallInBlock<level_code_tag>([previewTileCols] {
-            PopulateNameTableColumns(previewTileCols);
+        mmc3::CallInBlock<cold_tag>([previewTileCols] {   // the level's bottom rows, ground included
+            PopulateNameTableColumns(previewTileCols, levelHeight - kPreviewRows, kPreviewRows);
         });
 
         CallLevelGraphics([] {
@@ -1034,7 +1035,7 @@ namespace title {
             ppu::pal::WriteFromBuffer(5, BGColours + 5, 3);
         });
 
-        maryGroundNtRow = tyBase * 8 + (levelHeight - 2) * 16;
+        maryGroundNtRow = tyBase * 8 + (kPreviewRows - 2) * 16;
         PlaceStandingX(kPlayerOneSlot, kPlayerOneX);
 #ifdef PLAYER2_SUPPORTED
         PlaceStandingX(kPlayerTwoSlot, kPlayerTwoX);

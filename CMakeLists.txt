@@ -62,6 +62,8 @@ add_compile_definitions(${ORIENTATION})
 add_compile_definitions(PROJECT_NAME="${PROJECT_NAME}")
 
 add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-std=gnu++23>)
+# Casts redundant on one target are often needed on another. GCC-only flag.
+add_compile_options($<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:GNU>>:-Wno-useless-cast>)
 
 include(FetchContent)
 

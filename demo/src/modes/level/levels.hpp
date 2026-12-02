@@ -2,16 +2,22 @@
 
 #include "types.hpp"
 #include "cursor.hpp"
-#include "dynamic.hpp"   // dynEdgeR / dynEdgeL, lockstep with edgeR / edgeL
+#include "dynamic.hpp"
 
 #include <intsh>
 #include <pnes/technology.hpp>
 #include <pnes/types.hpp>      // vec2
+#include <pnes/video.hpp>      // viewport/panel sizes
 using namespace br0::intsh;
 
 namespace level {
-    constexpr auto levelHeight = 14;
+    // Fixed level height. With the 2-row HUD above it, its 58 tile rows fill two
+    // stacked nametables exactly, so the whole height stays resident in VRAM.
+    constexpr auto levelHeight = 29;
     constexpr i16 kHudRows = 1;
+    constexpr u8  kLevelNtRow    = kHudRows * 2;       // nametable row of level tile row 0
+    constexpr u8  kLevelTileRows = levelHeight * 2;
+    constexpr u16 kHudPx         = kHudRows * 16;
     extern u16 nColumns;
 
     // Highest cameraX the level allows. Derived from nColumns, so constant for
@@ -19,26 +25,55 @@ namespace level {
     // frame the player moved, for an answer that cannot change.
     extern u16 maxCameraX;
     extern const u8* TileData;
-    extern const u8 LevelDataAttributes[];
-    extern Cursor edgeR;
-    extern Cursor edgeL;   // seeded valid at reset, kept in lockstep with edgeR
-    extern u8 attr_half;
-    extern u8 AttributeBuffer[8];
     extern const Level Levels[];
-    u8 GetPrevWrite(u8 step);
-    u8 GetNextWrite(u8 step);
-    u8 GetCurrentNext(u8 step);
-    u8 GetCurrentPrev(u8 step);
-    u8 GetPrevMetaTile();
-    u8 GetNextMetaTile();
-    void BuildNextColumn(u8* buf, u16 worldCol);   // right-scroll: reads window column
-    void BuildPrevColumn(u8* buf, u16 worldCol);   // left-scroll: reads window column
     bool LoadLevel(u16 n);
 
-    // Fills nCols nametable columns from world column 0 through the same
-    // streaming path the level view and the title preview use. Always at
-    // nametable row 2 (below the 2-row HUD), 28 rows tall -- the attribute math
-    // is hardwired to that placement. An odd number of metatile columns is
-    // allowed: the last attribute byte then carries only its left half.
-    void PopulateNameTableColumns(u16 nCols);
+    // Pixel height of the scrolling playfield under the HUD.
+    AI inline u16 PlayfieldPx() {
+#ifdef TARGET_NDS
+        return static_cast<u16>(video::panel_rect(0).h - kHudPx);   // lower panel is blanked
+#else
+        return static_cast<u16>(video::viewport_py() - kHudPx);
+#endif
+    }
+    AI inline u16 MaxCameraY() {
+        constexpr u16 levelPx = levelHeight * 16;
+        return levelPx > PlayfieldPx() ? static_cast<u16>(levelPx - PlayfieldPx()) : 0;
+    }
+
+    // One vblank's VRAM writes, built by StreamColumns and drained by the NMI.
+    // Op i: len > 0 is a vertical run of len tiles, taken in order from VramData;
+    // len == 0 is one attribute byte, VramOpVal. NES ops carry a ready PPU
+    // address; elsewhere tile x, y.
+    constexpr u8 kVramOps  = 24;
+    constexpr u8 kVramData = 64;
+#ifdef TARGET_NES
+    extern u8 VramOpHi[kVramOps], VramOpLo[kVramOps];
+#else
+    extern u16 VramOpX[kVramOps], VramOpY[kVramOps];
+#endif
+    extern u8 VramOpLen[kVramOps], VramOpVal[kVramOps];
+    extern u8 VramData[kVramData];
+    extern atomic u8 vramOpCount;   // written last; the NMI zeroes it once drained
+
+    // Tile columns streamed ahead of the view, off-screen. NES two-screen has no
+    // spare columns, so none.
+#if defined(TARGET_NES) && ALTERNATIVE_NAMETABLE != 1
+    constexpr u16 kLookTiles = 0;
+#else
+    constexpr u16 kLookTiles = 8;
+#endif
+    // Tile columns drawn at setup: the view plus its lookahead, within the level.
+    AI inline u16 SeedTileCols() {
+        const u16 n = static_cast<u16>(video::viewport_tx() + kLookTiles);
+        return n < nColumns * 2 ? n : static_cast<u16>(nColumns * 2);
+    }
+
+    // Streams full-height tile columns into the nametable as the camera needs them.
+    void StreamSeed(u16 drawnTileCols);
+    void StreamColumns();
+
+    // Draws tile columns [0, nTileCols) immediately (rendering off): metatile
+    // rows [firstRow, firstRow + nRows) at nametable row 2 down, attributes included.
+    void PopulateNameTableColumns(u16 nTileCols, u8 firstRow, u8 nRows);
 }

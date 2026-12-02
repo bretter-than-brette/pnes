@@ -25,7 +25,6 @@
 #include "../../animations/gen/mary_standing.hpp"
 #include "../../animations/gen/mary_walking.hpp"
 using namespace demo;
-using enum level::eLevelStreamCommands;
 
 namespace level {
     bool paused;
@@ -38,14 +37,14 @@ namespace level {
 
 
     constexpr u8 kHudSplitRow   = 16;
-    AI inline u8 HudSplitMMC3()  { return 16 - (video::Is50Hz() ? 5 : 4); }
-    AI inline u8 HUDSplitDelay() { return video::Is50Hz() ? 80 : 80; }
+    FIXED static u8 HudSplitMMC3()  { return 16 - (video::Is50Hz() ? 5 : 4); }
+    FIXED static u8 HUDSplitDelay() { return video::Is50Hz() ? 80 : 80; }
 
 #ifdef TARGET_NDS
     constexpr u16 kLowerPanelRow = video::panel_rect(1).y;                  // 192
     constexpr u16 kBlankPlaneX   = video::viewport_px();                    // 256: right nametable
-    constexpr u16 kBlankPlaneY   = kFrameRows;                              // first plane row below the level
-    constexpr u16 kBlankRows     = video::viewport_py() - kBlankPlaneY;     // 144
+    constexpr u16 kBlankPlaneY   = kHudPx + levelHeight * 16;               // 480: first plane row below the level
+    constexpr u16 kBlankRows     = 2 * video::viewport_py() - kBlankPlaneY; // 288: blank rows to the plane's bottom
 
     static atomic u16 nextBlankRow;
 
@@ -62,7 +61,7 @@ namespace level {
     // NES counts the latch from the split row; elsewhere y = viewport_py() means VBlank.
     AI static void ScheduleVBlankIrq() {
         pIRQ = VBlankIrqHandler;
-        mmc3::ScheduleScanlineIRQ(kVBlankIrqRow - kHudSplitRow, {0, video::viewport_py()});
+        mmc3::ScheduleScanlineIRQ(kVBlankIrqRow - kHudSplitRow, {.x = 0, .y = video::viewport_py()});
     }
 
     constexpr u8 kCoinVramRec = 4;                   // address hi, lo, then a tile pair
@@ -81,15 +80,6 @@ namespace level {
         CoinVram[CoinVramLen++] = v1;
     }
 
-#ifdef TARGET_NES
-    AI static void CoinWritePair(const u16 address, const u8 v0, const u8 v1) {
-        tech::peek(ppu::raw::PPUSTATUS);
-        tech::poke(ppu::raw::PPUADDR, static_cast<u8>(address >> 8));
-        tech::poke(ppu::raw::PPUADDR, static_cast<u8>(address & 0xFF));
-        tech::poke(ppu::raw::PPUDATA, v0);
-        tech::poke(ppu::raw::PPUDATA, v1);
-    }
-#endif
 
 
     Player player1;
@@ -99,20 +89,13 @@ namespace level {
     SYSMEM bool multiplayer;
 #endif
 
-    i8 lastDeltaScroll;
-    atomic u16 lastXWorldSpace;
-    static u16 edgeRAbs;
     u16 cameraX;
+    u16 cameraY;
 
     static atomic u16 rasterCameraX;
+    static atomic u16 rasterCameraY;
 
     static ppu::scroll_t hudScroll;
-#ifdef PNES_WINDOWED_PANEL
-    static atomic oam::oam_t rasterPlayerY;
-#endif
-
-    atomic tech::enum_flags<eLevelStreamCommands> levelStreamCommand;
-    u8 TileBuffer[56];
 
     constexpr u8 kPlayerSprites = static_cast<u8>(gen::mary_standing::kSize);
     static_assert(gen::mary_walking::kSize == gen::mary_standing::kSize,
@@ -135,10 +118,10 @@ namespace level {
 
         video::WaitForPresent();
 
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::dynamicLevelTiles::__lma>()>(mmc3::chr2Control);   // R2, PPU $0000
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::staticLevelTiles::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::normalSprites::__lma>()>(mmc3::chr0Control);   // R0, PPU $1000, 2 KiB
+        mmc3::SwitchCHRBank<mmc3::BankOf<blob::dynamicLevelTiles::__lma>()>(mmc3::chr2Control); // R2, PPU $0000
+        mmc3::SwitchCHRBank<mmc3::BankOf<blob::staticLevelTiles::__lma>()>(mmc3::chr3Control);  // R3, PPU $0400
+        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);                // R3, PPU $0400
+        mmc3::SwitchCHRBank<mmc3::BankOf<blob::normalSprites::__lma>()>(mmc3::chr0Control);     // R0, PPU $1000, 2 KiB
 
         constexpr u32 padLma = blob::normalSprites::__lma + blob::normalSprites::__size;
         static_assert(padLma + 2 * mmc3::kChrBankSize <= blob::dynamicLevelTiles::__lma,
@@ -152,11 +135,16 @@ namespace level {
         const bool levelLoaded = mmc3::CallInBlock<level_code_tag>([] {
             return LoadLevel(0);
         });
+
         if (!levelLoaded) {
             irq::reset();    // spin reset on NES, exit on SDL3
         }
 
-        ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);
+        ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);   // both pages, before they stack
+#if ALTERNATIVE_NAMETABLE == 0
+        mmc3::SetMirroring(true);   // two-screen: stack the pages so all 58 level rows stay resident
+#endif
+        vramOpCount = 0;            // drop any batch a previous session left queued
 
         oam::PopulateFromProvider(OAMBuffer, 0, oam::y, Clear, 64);
 
@@ -168,23 +156,21 @@ namespace level {
             ppu::pal::WriteFromBuffer(ppu::BG_0,         SIZED_OBJ(BGColours));
             ppu::pal::WriteFromBuffer(13,                SIZED_OBJ(hudColours));   // BG palette 3 (HUD), same colours as the title screen's
             ppu::pal::WriteFromBuffer(ppu::SPRITE_0 + 1, SIZED_OBJ(maryColors));
-            ppu::WriteFromBufferToNameTable({static_cast<u16>(video::viewport_tx() - ::tech::nes_str::length(msg_mary)), 0}, SIZED_STR(msg_mary), 0);
+            ppu::WriteFromBufferToNameTable(
+        {.x = static_cast<u16>(video::viewport_tx() - tech::nes_str::length(msg_mary)), .y = 0}, SIZED_STR(msg_mary), 0
+            );
         });
 
         constexpr u8 coinUI[] = {windows::ui + blob::ui::hud_coin, windows::ui + (blob::ui::font + 0), windows::ui + (blob::ui::font + 0)};
-        ppu::WriteFromBufferToNameTable({static_cast<u16>(video::viewport_tx() - sizeof(coinUI)), 1}, SIZED_OBJ(coinUI), 0);
+        ppu::WriteFromBufferToNameTable({.x = static_cast<u16>(video::viewport_tx() - sizeof(coinUI)), .y = 1}, SIZED_OBJ(coinUI), 0);
 
-        mmc3::CallInBlock<level_code_tag>([] {
-            PopulateNameTableColumns(static_cast<u16>(2 + video::viewport_tx()));
+        mmc3::CallInBlock<cold_tag>([] {   // the view and its lookahead; the rest streams in play
+            PopulateNameTableColumns(SeedTileCols(), 0, levelHeight);
         });
 
         suppressNmiScroll = false;
 
-        edgeRAbs    = (1 + viewport_mx()) * levelHeight;
-        edgeL    = { TileData };
-        dynEdgeL = { DynLengths, DynData, 0 }; // dyn backward edge, lockstep w/ edgeL
-
-        ppu::SetScroll({0, 0});
+        ppu::SetScroll({.x = 0, .y = 0});
 
 
         if (ShouldPlay()) {
@@ -194,8 +180,9 @@ namespace level {
         }
 
         mmc3::CallInBlock<level_code_tag>([] {
-            ColMapSeed(0, { TileData }, { DynLengths, DynData, 0 });
+            ColMapSeed(0, { TileData }, { .lp = DynLengths, .dp = DynData, .progress = 0 });
         });
+        mmc3::CallInBlock<level_code_tag>([] { StreamSeed(SeedTileCols()); });
 
         mmc3::CallInBlock<actor_tag>([] {
             player1.Start();
@@ -226,6 +213,7 @@ namespace level {
 
             mmc3::Call<UpdateActors>();
             { debug::Zone zone{debug::colour::DARK};   ColMapTrack(cameraX >> 4); }
+            { debug::Zone zone{debug::colour::CYAN};   StreamColumns(); }
             { debug::Zone zone{debug::colour::GREY};
               mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); }); }
             { debug::Zone zone{debug::colour::GREY | debug::colour::RED};
@@ -296,63 +284,55 @@ namespace level {
         oam::RefreshSprites(OAMBuffer);
 
         rasterCameraX = cameraX;
-#ifdef PNES_WINDOWED_PANEL
-        rasterPlayerY = player1.actor.screen.y;
+        rasterCameraY = cameraY;
         hudScroll = ppu::CartesianToScroll(
-            {rasterCameraX, static_cast<u16>(kHudSplitRow + VerticalWindow(rasterPlayerY))});
-#else
-        hudScroll = ppu::CartesianToScroll({rasterCameraX, kHudSplitRow});
-#endif
+            {.x = rasterCameraX, .y = static_cast<u16>(kHudSplitRow + rasterCameraY)});
 
-        using enum eLevelStreamCommands;
-        if (levelStreamCommand & eLevelStreamCommands::STREAM_LEVEL_DONE) SHADOW(ppu::PPUMASK) {
+        if (const u8 n = vramOpCount) SHADOW(ppu::PPUMASK) {
             ppu::PPUMASK = 0;
-            if (levelStreamCommand & eLevelStreamCommands::STREAM_LEVEL_RIGHT) {
-                ppu::WriteFromBufferToNameTable({static_cast<u16>((lastXWorldSpace >> 3) + video::viewport_tx() + 0), 2}, TileBuffer, 28, 1);
-                ppu::WriteFromBufferToNameTable({static_cast<u16>((lastXWorldSpace >> 3) + video::viewport_tx() + 1), 2}, TileBuffer + 28, 28, 1);
-                ppu::WriteFromBufferToAttributeTable({static_cast<u16>(((lastXWorldSpace >> 3) + video::viewport_tx()) & ~3), 2}, AttributeBuffer, 8, 1);
-            } else {
-                ppu::WriteFromBufferToNameTable({static_cast<u16>((lastXWorldSpace >> 3) - 1), 2}, TileBuffer, 28, 1);
-                ppu::WriteFromBufferToNameTable({static_cast<u16>((lastXWorldSpace >> 3) - 2), 2}, TileBuffer + 28, 28, 1);
-                ppu::WriteFromBufferToAttributeTable({static_cast<u16>(((lastXWorldSpace >> 3) - 2) & ~3), 2}, AttributeBuffer, 8, 1);
+            u8 d = 0;   // runs take their tiles from VramData in order
+#ifdef TARGET_NES
+            ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::POLARITY;   // runs go down a column
+            for (u8 i = 0; i < n; ++i) {
+                (void)tech::peek(ppu::raw::PPUSTATUS);
+                tech::poke(ppu::raw::PPUADDR, VramOpHi[i]);
+                tech::poke(ppu::raw::PPUADDR, VramOpLo[i]);
+                const u8 len = VramOpLen[i];
+                if (!len) { tech::poke(ppu::raw::PPUDATA, VramOpVal[i]); continue; }
+                const u8 end = static_cast<u8>(d + len);
+                do { tech::poke(ppu::raw::PPUDATA, VramData[d]); } while (++d != end);
             }
+            ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::POLARITY;   // back to +1; pattern-table bits untouched
+#else
+            for (u8 i = 0; i < n; ++i) {
+                const vec2<u16> p{VramOpX[i], VramOpY[i]};
+                if (VramOpLen[i]) { ppu::WriteFromBufferToNameTable(p, VramData + d, VramOpLen[i], 1); d = static_cast<u8>(d + VramOpLen[i]); }
+                else              ppu::WriteSingleToAttributeTable(p, VramOpVal[i]);
+            }
+#endif
+            vramOpCount = 0;
         }
 
         if (CoinVramLen) SHADOW(ppu::PPUMASK) {
             ppu::PPUMASK = 0;
-#ifdef TARGET_NES
-            ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::POLARITY;
-            for (u8 i = 0; i < CoinVramLen; i += kCoinVramRec)
-                CoinWritePair((CoinVram[i] << 8) | CoinVram[i + 1],
-                              CoinVram[i + 2], CoinVram[i + 3]);
-#else
-            // Geometry-aware: address + 1 needn't be the tile to the right here.
             for (u8 i = 0; i < CoinVramLen; i += kCoinVramRec)
                 ppu::WriteFromBufferToNameTable(static_cast<u16>((CoinVram[i] << 8) | CoinVram[i + 1]),
                                                 &CoinVram[i + 2], 2, 0);
-#endif
         }
         CoinVramReset();
 
-        if (!suppressNmiScroll) ppu::SetScroll({0, 0});
-        if (levelStreamCommand & STREAM_LEVEL_DONE) {
-            levelStreamCommand = {};
-        }
+        if (!suppressNmiScroll) ppu::SetScroll({.x = 0, .y = 0});
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
 
 #ifdef TARGET_NDS
         nextBlankRow = 0;
 #endif
         pIRQ = irq_handler;   // next IRQ is the HUD split, whichever path got us here
-        mmc3::ScheduleScanlineIRQ(HudSplitMMC3(), {0, kHudSplitRow});
+        mmc3::ScheduleScanlineIRQ(HudSplitMMC3(), {.x = 0, .y = kHudSplitRow});
     }
 
     static FIXED void VBlankIrqHandler() {
         mmc3::AcknowledgeScanlineIRQ();
-#ifdef TARGET_NES
-        constexpr u8 kVBlankFlag = 0x80;
-        while (!(tech::peek(ppu::raw::PPUSTATUS) & kVBlankFlag)) {}   // wait out rows 238-240
-#endif
         frameCounter = static_cast<u16>(frameCounter + 1);   // NMI wrapper's jobs, now ours
         nmi_handler();
 #ifdef TARGET_NES
@@ -380,18 +360,10 @@ namespace level {
         return 0;
     }
 
-#ifdef PNES_WINDOWED_PANEL
-    static oam::oam_t SpriteY(const u16 i)  { return WindowedSpriteY(AdjustSpriteY(&player1.actor, i), player1.actor.screen.y); }
-#else
     static oam::oam_t SpriteY(const u16 i)  { return AdjustSpriteY(&player1.actor, i); }
-#endif
     static oam::oam_t SpriteX(const u16 i)  { return AdjustSpriteX(&player1.actor, i); }
 #ifdef PLAYER2_SUPPORTED
-#ifdef PNES_WINDOWED_PANEL
-    static oam::oam_t SpriteY2(const u16 i) { return WindowedSpriteY(AdjustSpriteY(&player2.actor, i), player1.actor.screen.y); }
-#else
     static oam::oam_t SpriteY2(const u16 i) { return AdjustSpriteY(&player2.actor, i); }
-#endif
     static oam::oam_t SpriteX2(const u16 i) { return AdjustSpriteX(&player2.actor, i); }
 #endif
 

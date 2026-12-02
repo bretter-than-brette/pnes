@@ -13,11 +13,12 @@ class Actor {
 
     struct ActorTypeMetadata_t {
         vec2<u8> collisionShape;
+        u8       collisionInsetX;   // box's left edge, px right of the sprite's
     };
 
     static constexpr ActorTypeMetadata_t ActorTypeMetadata[static_cast<size_t>(eActorType::End)] = {
-        { {16, 16} }, // player
-        { {16, 16} }, // mushlet
+        { {12, 16}, 2 }, // player: 4px narrower, centred on the sprite
+        { {16, 16}, 0 }, // mushlet
     };
 
     enum eActorState {
@@ -48,6 +49,11 @@ class Actor {
 
     [[nodiscard]] constexpr vec2<u8> GetSize() const {
         return GetSize(this->actorType);
+    }
+
+    [[nodiscard]] constexpr u8 GetInsetX() const {
+        return actorType < eActorType::End
+            ? ActorTypeMetadata[static_cast<size_t>(actorType)].collisionInsetX : 0;
     }
 
     // Dispatched on actorType rather than per-actor function pointers: no hook

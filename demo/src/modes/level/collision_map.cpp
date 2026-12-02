@@ -29,27 +29,20 @@ static constexpr std::array<u16, kColMapWidth> kSlotOffset = []() constexpr {
     return a;
 }();
 
-static constexpr std::array<u8, levelHeight> kBitLo = []() constexpr {
-    std::array<u8, levelHeight> a{};
-    for (u8 r = 0; r < levelHeight; r++) a[r] = r < 8 ? static_cast<u8>(1u << r) : 0;
-    return a;
-}();
-static constexpr std::array<u8, levelHeight> kBitHi = []() constexpr {
-    std::array<u8, levelHeight> a{};
-    for (u8 r = 0; r < levelHeight; r++) a[r] = r >= 8 ? static_cast<u8>(1u << (r - 8)) : 0;
+static_assert(levelHeight <= 32, "occupancy planes are one u32 per column");
+
+// In the fixed bank: the switchable one has no room, and this is always mapped.
+#define FIXED_RODATA CREATE_SEGMENT_KEYWORD(".prg_rom_fixed.rodata")
+FIXED_RODATA static constexpr std::array<u32, levelHeight> kBit = []() constexpr {
+    std::array<u32, levelHeight> a{};
+    for (u8 r = 0; r < levelHeight; r++) a[r] = 1ul << r;
     return a;
 }();
 
-static constexpr std::array<u8, levelHeight + 1> kPrefLo = []() constexpr {
-    std::array<u8, levelHeight + 1> a{};
-    for (u8 k = 0; k <= levelHeight; k++)
-        a[k] = k >= 8 ? 0xFF : static_cast<u8>((1u << k) - 1u);
-    return a;
-}();
-static constexpr std::array<u8, levelHeight + 1> kPrefHi = []() constexpr {
-    std::array<u8, levelHeight + 1> a{};
-    for (u8 k = 0; k <= levelHeight; k++)
-        a[k] = k <= 8 ? 0 : static_cast<u8>((1u << (k - 8)) - 1u);
+// kPref[k]: rows [0, k) set.
+FIXED_RODATA static constexpr std::array<u32, levelHeight + 1> kPref = []() constexpr {
+    std::array<u32, levelHeight + 1> a{};
+    for (u8 k = 0; k <= levelHeight; k++) a[k] = k >= 32 ? 0xFFFFFFFFul : (1ul << k) - 1ul;
     return a;
 }();
 
@@ -60,10 +53,8 @@ namespace {
     colmap_cold DynamicCursor colRightDyn;
 
 
-    colmap_cold u8 ColSolidLo[kColMapWidth];
-    colmap_cold u8 ColSolidHi[kColMapWidth];
-    colmap_cold u8 ColCollLo[kColMapWidth];
-    colmap_cold u8 ColCollHi[kColMapWidth];
+    colmap_cold u32 ColSolid[kColMapWidth];
+    colmap_cold u32 ColColl[kColMapWidth];
 
     colmap_cold const u8* ColStatBase[kColMapWidth];
 
@@ -90,18 +81,15 @@ colmap_cold CoinGate coinGate2;
 enum : u8 { kScanOffField = 0, kScanEmpty = 1, kScanTook = 2 };
 
 AI static void ColMapMasks(const u8 slot, const u8* col) {
-    u8 sLo = 0, sHi = 0, cLo = 0, cHi = 0;
+    u32 solid = 0, coll = 0;
     #pragma clang loop unroll(disable)
     for (u8 r = 0; r < levelHeight; r++) {
         const MetatileCollision cls = GetMetatileCollisions(col[r]);
-        if (cls == MetatileCollision::Solid) {
-            sLo |= kBitLo[r]; sHi |= kBitHi[r];
-        } else if (cls == MetatileCollision::Collect) {
-            cLo |= kBitLo[r]; cHi |= kBitHi[r];
-        }
+        if (cls == MetatileCollision::Solid)        solid |= kBit[r];
+        else if (cls == MetatileCollision::Collect) coll  |= kBit[r];
     }
-    ColSolidLo[slot] = sLo; ColSolidHi[slot] = sHi;
-    ColCollLo[slot]  = cLo; ColCollHi[slot]  = cHi;
+    ColSolid[slot] = solid;
+    ColColl[slot]  = coll;
 }
 
 NI LEVEL_CODE void ColMapStamp(const u8 slot, Cursor stat, DynamicCursor dyn) {
@@ -152,6 +140,7 @@ NI LEVEL_CODE void ColMapSeed(const u16 leftCol, Cursor stat, DynamicCursor dyn)
     coinGate2 = coinGate1;
     colMemoValid = false;   // whole window just changed under the memo
     const auto width = ColMapWidth();
+    #pragma clang loop unroll(disable)   // unrolled, this was 4.6KB of level-code bank
     for (u8 i = 0; i < width; i++) {
         if (i == width - 1) {          // rightmost held, row 0
             colRightStat = stat;
@@ -242,13 +231,13 @@ AI static void ColMemoFor(const u16 colL, const u16 colR) {
     colMemoValid = true;
 }
 
-AI static bool SolidHits(const u8 slot, const u8 mLo, const u8 mHi) {
+AI static bool SolidHits(const u8 slot, const u32 m) {
     if (slot == kNoSlot) return false;
-    return ((ColSolidLo[slot] & mLo) | (ColSolidHi[slot] & mHi)) != 0;
+    return (ColSolid[slot] & m) != 0;
 }
-AI static bool CollectHits(const u8 slot, const u8 mLo, const u8 mHi) {
+AI static bool CollectHits(const u8 slot, const u32 m) {
     if (slot == kNoSlot) return false;
-    return ((ColCollLo[slot] & mLo) | (ColCollHi[slot] & mHi)) != 0;
+    return (ColColl[slot] & m) != 0;
 }
 
 FIXED const u8* ColMapColumn(const u16 col) {
@@ -261,7 +250,7 @@ FIXED const u8* ColMapColumn(const u16 col) {
 // index lands in level space.
 //
 // There is no per-cell loop: the swept column pair resolves through the memo, the
-// row extent becomes one 14-bit mask out of the prefix tables, and the answer is
+// row extent becomes one row mask out of the prefix tables, and the answer is
 // an AND against each column's occupancy plane -- constant time in the AABB's
 // height, with no attribute decode. `collectBlocks` picks the audience: true
 // bonks on coins too.
@@ -287,14 +276,13 @@ NI FIXED bool Blocked(const u16 px, const u16 py, const vec2<u8> dimensions, con
     const u16 colR = (px + w - 1) >> 4;
     ColMemoFor(colL, colR);
 
-    const u8 mLo = static_cast<u8>(kPrefLo[rowB + 1] ^ kPrefLo[rowT]);
-    const u8 mHi = static_cast<u8>(kPrefHi[rowB + 1] ^ kPrefHi[rowT]);
+    const u32 m = kPref[rowB + 1] ^ kPref[rowT];
 
-    if (SolidHits(colMemoA, mLo, mHi)) return true;
-    if (collectBlocks && CollectHits(colMemoA, mLo, mHi)) return true;
+    if (SolidHits(colMemoA, m)) return true;
+    if (collectBlocks && CollectHits(colMemoA, m)) return true;
     if (colMemoB != colMemoA) {
-        if (SolidHits(colMemoB, mLo, mHi)) return true;
-        if (collectBlocks && CollectHits(colMemoB, mLo, mHi)) return true;
+        if (SolidHits(colMemoB, m)) return true;
+        if (collectBlocks && CollectHits(colMemoB, m)) return true;
     }
     return false;
 }
@@ -310,15 +298,11 @@ NI FIXED static bool TakeFromColumn(const u8 slot, const u8 rowT, const u8 rowB,
             const u8 reveal = ColStatBase[slot][r];  // static plane is flat: direct index
             colp[r] = reveal;                        // window shows it gone immediately
 
-            const u8 bLo = kBitLo[r], bHi = kBitHi[r];
-            ColCollLo[slot] = static_cast<u8>(ColCollLo[slot] & ~bLo);
-            ColCollHi[slot] = static_cast<u8>(ColCollHi[slot] & ~bHi);
+            const u32 b = kBit[r];
+            ColColl[slot] &= ~b;
             const MetatileCollision rc = GetMetatileCollisions(reveal);
-            if (rc == MetatileCollision::Solid) {
-                ColSolidLo[slot] |= bLo; ColSolidHi[slot] |= bHi;
-            } else if (rc == MetatileCollision::Collect) {
-                ColCollLo[slot] |= bLo; ColCollHi[slot] |= bHi;
-            }
+            if (rc == MetatileCollision::Solid)        ColSolid[slot] |= b;
+            else if (rc == MetatileCollision::Collect) ColColl[slot]  |= b;
 
             coinPick = { col, r, reveal };
             return true;
@@ -351,12 +335,11 @@ NI FIXED static u8 CollectCoinsImpl(const u16 px, const u16 py, const vec2<u8> d
     const u16 colR = (px + w - 1) >> 4;
     ColMemoFor(colL, colR);
 
-    const u8 mLo = static_cast<u8>(kPrefLo[rowBot + 1] ^ kPrefLo[rowTop]);
-    const u8 mHi = static_cast<u8>(kPrefHi[rowBot + 1] ^ kPrefHi[rowTop]);
+    const u32 m = kPref[rowBot + 1] ^ kPref[rowTop];
 
-    if (CollectHits(colMemoA, mLo, mHi)
+    if (CollectHits(colMemoA, m)
         && TakeFromColumn(colMemoA, rowTop, rowBot, colL)) return kScanTook;
-    if (colMemoB != colMemoA && CollectHits(colMemoB, mLo, mHi)
+    if (colMemoB != colMemoA && CollectHits(colMemoB, m)
         && TakeFromColumn(colMemoB, rowTop, rowBot, colR)) return kScanTook;
 
     return kScanEmpty;
