@@ -411,6 +411,22 @@ namespace level {
         budget = static_cast<u8>(budget - kAttrCost);
     }
 
+    NI ACTORS AttrWrite AttrAt(const u16 col, const u8 row) {
+        const u8 y = static_cast<u8>(kLevelNtRow + row * 2);
+        u8 i = 0;
+        while (i + 1 < nAttrRows && AttrRows[i + 1] <= y) ++i;
+        const u16 pm = static_cast<u16>(col & ~1u);
+        const u8* l = ColMapColumn(pm);
+        const u8* r = ColMapColumn(static_cast<u16>(pm + 1));
+        const u8 t = AttrTop[i], b = AttrBot[i];
+        const u8 v = static_cast<u8>(Pal(l, t) | Pal(r, t) << 2 | Pal(l, b) << 4 | Pal(r, b) << 6);
+#ifdef TARGET_NES
+        return { static_cast<u16>(AttrAddrY[i] + AtAddr(pm * 2, 0) - AtAddr(0, 0)), v };
+#else
+        return { { static_cast<u16>(pm * 2), AttrRows[i] }, v };
+#endif
+    }
+
     NI LEVEL_CODE void StreamColumns() {
         if (cameraX != lastCamX) { scrollRight = cameraX > lastCamX; lastCamX = cameraX; }
         if (vramOpCount) return;   // last batch not uploaded yet

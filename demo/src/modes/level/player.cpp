@@ -61,6 +61,7 @@ ACTORS static void PushCoinVram(const CoinPick& pick) {
 #endif
     CoinVramPush(top,    Metatiles_UL[m], Metatiles_UR[m]);
     CoinVramPush(bottom, Metatiles_BL[m], Metatiles_BR[m]);
+    CoinAttrPush(AttrAt(pick.col, pick.row));
 }
 
 ACTORS static void CollectCoinsFor(const Actor* self, const Player* p) {

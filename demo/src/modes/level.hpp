@@ -2,6 +2,7 @@
 #include <pnes/pnes.hpp>
 
 #include "level/player.hpp"
+#include "level/levels.hpp"   // AttrWrite
 #include "../main.hpp"
 
 namespace level {
@@ -28,6 +29,7 @@ namespace level {
 
     /// Queues two horizontally adjacent tiles at @p address for the next vblank.
     void CoinVramPush(u16 address, u8 v0, u8 v1);
+    void CoinAttrPush(const AttrWrite& w);
 
     void UpdateActors();
 

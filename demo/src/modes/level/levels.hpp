@@ -73,6 +73,19 @@ namespace level {
     void StreamSeed(u16 drawnTileCols);
     void StreamColumns();
 
+    // One attribute byte write, ready for vblank: where, and the byte.
+    struct AttrWrite {
+#ifdef TARGET_NES
+        u16 addr;
+#else
+        vec2<u16> pos;   // tile x, y
+#endif
+        u8 value;
+    };
+    // The attribute byte over metatile (col, row), built from the collision map,
+    // so a collected coin's reveal and its neighbours' palettes are all current.
+    AttrWrite AttrAt(u16 col, u8 row);
+
     // Draws tile columns [0, nTileCols) immediately (rendering off): metatile
     // rows [firstRow, firstRow + nRows) at nametable row 2 down, attributes included.
     void PopulateNameTableColumns(u16 nTileCols, u8 firstRow, u8 nRows);

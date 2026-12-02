@@ -69,7 +69,12 @@ namespace level {
     static u8 CoinVram[kCoinVramCap];
     static u8 CoinVramLen;                  // bytes used
 
-    static void CoinVramReset() { CoinVramLen = 0; }
+    // A collected coin's attribute byte, rebuilt so its reveal shows in its own palette.
+    constexpr u8 kCoinAttrCap = 4;
+    static AttrWrite CoinAttr[kCoinAttrCap];
+    static u8 CoinAttrLen;
+
+    static void CoinVramReset() { CoinVramLen = 0; CoinAttrLen = 0; }
     static bool suppressNmiScroll;
 
     ACTORS void CoinVramPush(const u16 address, const u8 v0, const u8 v1) {
@@ -78,6 +83,12 @@ namespace level {
         CoinVram[CoinVramLen++] = static_cast<u8>(address & 0xFF);
         CoinVram[CoinVramLen++] = v0;
         CoinVram[CoinVramLen++] = v1;
+    }
+
+    ACTORS void CoinAttrPush(const AttrWrite& w) {
+        if (CoinAttrLen >= kCoinAttrCap) return;
+        CoinAttr[CoinAttrLen] = w;
+        ++CoinAttrLen;   // after the write: vblank may read it any time
     }
 
 
@@ -318,6 +329,12 @@ namespace level {
             for (u8 i = 0; i < CoinVramLen; i += kCoinVramRec)
                 ppu::WriteFromBufferToNameTable(static_cast<u16>((CoinVram[i] << 8) | CoinVram[i + 1]),
                                                 &CoinVram[i + 2], 2, 0);
+            for (u8 i = 0; i < CoinAttrLen; ++i)
+#ifdef TARGET_NES
+                ppu::WriteSingleToAttributeTable(CoinAttr[i].addr, CoinAttr[i].value);
+#else
+                ppu::WriteSingleToAttributeTable(CoinAttr[i].pos, CoinAttr[i].value);
+#endif
         }
         CoinVramReset();
 
