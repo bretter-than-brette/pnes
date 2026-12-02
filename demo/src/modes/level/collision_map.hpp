@@ -41,14 +41,15 @@ extern u8  ColMapOrigin;
 
 const u8* ColMapColumn(u16 col);
 
-void ColMapStamp(u8 slot, Cursor stat, DynamicCursor dyn);
+// Stamps the column at (stat, dyn) into slot, leaving them at the next column.
+void ColMapStamp(u8 slot, Cursor& stat, DynamicCursor& dyn);
 
 void ColMapSeed(u16 leftCol, Cursor stat, DynamicCursor dyn);
 
 void ColMapTrack(u16 camLeftCol);
 
-void ColMapSlideRight(const Cursor &newRightStat, DynamicCursor newRightDyn);
-void ColMapSlideLeft(const Cursor &newLeftStat, DynamicCursor newLeftDyn);
+void ColMapSlideRight(Cursor& newRightStat, DynamicCursor& newRightDyn);
+void ColMapSlideLeft(Cursor newLeftStat, DynamicCursor newLeftDyn);
 
 bool Blocked(u16 px, u16 py, vec2<u8> dimensions, bool collectBlocks);
 
@@ -56,19 +57,6 @@ struct CoinPick { u16 col; u8 row; u8 reveal; };
 
 extern CoinPick coinPick;
 
-bool CollectCoins(u16 px, u16 py, vec2<u8> dimensions);
-bool CollectCoins2(u16 px, u16 py, vec2<u8> dimensions);
-
-struct CoinGate { u16 px; u16 py; bool dry; };
-extern CoinGate coinGate1;
-extern CoinGate coinGate2;
-
-AI inline bool CoinGateSkips(const CoinGate& g, const u16 px, const u16 py) {
-    if (!g.dry) return false;
-    return ((px ^ g.px) & 0xFFF0u) == 0
-        && ((py ^ g.py) & 0xFFF0u) == 0
-        && ((px & 0xFu) == 0) == ((g.px & 0xFu) == 0)
-        && ((py & 0xFu) == 0) == ((g.py & 0xFu) == 0);
-}
+bool CollectCoins(u8 who, u16 px, u16 py, vec2<u8> dimensions);   // who: 0 or 1, the player
 
 }   // namespace level

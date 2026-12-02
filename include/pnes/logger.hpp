@@ -119,6 +119,30 @@ extern const float silentStackAmount;
             };                                                                  \
     } while (0)
 
+/// profile(Name) times its enclosing scope in tools/pnes.lua. Each marker is a
+/// bare asm label -- zero bytes, zero cycles -- named __pnes_pb_<Name>_<n>;
+/// %= keeps every inlined/duplicated copy unique, and all copies share Name.
+/// Name must be an identifier, since the label also lands in Mesen's .mlb.
+#define PNES_PROFILE_LABEL(kind, name) \
+    __asm__ volatile("__pnes_p" kind "_" #name "_%=:" ::: "memory")
+
+#define profile_begin(name) PNES_PROFILE_LABEL("b", name)
+#define profile_end(name)   PNES_PROFILE_LABEL("e", name)
+
+namespace log_detail {
+/// Runs the end marker at every scope exit, early returns included.
+template <typename F>
+struct ProfileScope {
+    F end;
+    __attribute__((always_inline)) ~ProfileScope() { end(); }
+};
+} // namespace log_detail
+
+#define profile(name)                                                          \
+    profile_begin(name);                                                       \
+    ::log_detail::ProfileScope PNES_LOG_CAT(_pnes_profile_, __COUNTER__){      \
+        []() __attribute__((always_inline)) { profile_end(name); } }
+
 #elif defined(TARGET_PS2) && !defined(NDEBUG)
 
 // ps2sdk's EE has no hosted stdio behind it, and <iostream>'s global static-init
@@ -289,4 +313,11 @@ void LogFormat(const char *fmt, T &&value, Rest &&...rest) {
 #define log(msg, ...) ((void)0)
 #define pause() ((void)0)
 
+#endif
+
+// Only Mesen can read the markers, so profiling is NES-only.
+#ifndef TARGET_NES
+#define profile(name)       ((void)0)
+#define profile_begin(name) ((void)0)
+#define profile_end(name)   ((void)0)
 #endif

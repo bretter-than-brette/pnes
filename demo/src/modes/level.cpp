@@ -21,6 +21,7 @@
 #include "level/dynamic.hpp"
 #include "level/levels.hpp"
 #include "pnes/extras/debug/emphasis.hpp"
+#include "pnes/logger.hpp"
 
 #include "../../animations/gen/mary_standing.hpp"
 #include "../../animations/gen/mary_walking.hpp"
@@ -217,19 +218,21 @@ namespace level {
         video::WaitForPresent();   // last real NMI: arms the HUD IRQ that starts the chain
         ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;
         while (!quit) {
+            profile_begin(Frame);   // pnes.lua's per-frame sample boundary
             input::PollControllers(&port1, &port2);
             if (port1 & input::START && (port1 ^ lastPort1) & input::START) {
                 paused = !paused;
             }
 
             mmc3::Call<UpdateActors>();
-            { debug::Zone zone{debug::colour::DARK};   ColMapTrack(cameraX >> 4); }
-            { debug::Zone zone{debug::colour::CYAN};   StreamColumns(); }
-            { debug::Zone zone{debug::colour::GREY};
+            { debug::Zone zone{debug::colour::DARK};   profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
+            { debug::Zone zone{debug::colour::CYAN};   profile(StreamColumns); StreamColumns(); }
+            { debug::Zone zone{debug::colour::MAGENTA}; profile(Audio);
               mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); }); }
-            { debug::Zone zone{debug::colour::GREY | debug::colour::RED};
+            { debug::Zone zone{debug::colour::BLUE};   profile(FeedOAM);
               mmc3::Call<FeedOAM>(); }
 
+            profile_end(Frame);
             video::WaitForPresent();   // untinted rows below the last zone = headroom
         }
         mmc3::AcknowledgeScanlineIRQ();   // stop the chain; other modes expect NMI

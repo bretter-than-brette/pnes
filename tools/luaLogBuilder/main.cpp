@@ -14,11 +14,13 @@
 // ROM by searching for its own byte CONTENT, which is identical between the two
 // files whatever the layout -- so this needs to know no mapper bank scheme.
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -565,6 +567,53 @@ Args ParseArgs(int argc, char **argv) {
     return a;
 }
 
+// profile() markers are asm labels named __pnes_pb_<Name>_<n> / __pnes_pe_<Name>_<n>;
+// one per inlined copy, so a name can own any number of begin/end addresses.
+void WriteProfiles(const Elf &elf, RomLocator &locator, std::ostream &out) {
+    struct Marker { u32 lma; std::string name; char kind; };
+    std::vector<Marker> markers;
+    std::map<std::string, std::pair<int, int>> counts; // name -> (begins, ends)
+
+    for (auto &sym : elf.symbols) {
+        const std::string &n = sym.name;
+        if (n.size() < 12 || n.compare(0, 8, "__pnes_p") != 0 || n[9] != '_') continue;
+        const char kind = n[8];
+        if (kind != 'b' && kind != 'e') continue;
+        const std::size_t tail = n.rfind('_');
+        if (tail <= 10) continue;
+        const std::string name = n.substr(10, tail - 10);
+
+        const Section *sec = elf.FindContaining(sym.value);
+        const auto lma = sec ? locator.Locate(elf, *sec, sym.value) : std::nullopt;
+        if (!lma) {
+            std::cerr << "lua_log_builder: warning: profile marker " << n << " at 0x" << std::hex
+                      << sym.value << std::dec << " is in no locatable ROM section -- skipped\n";
+            continue;
+        }
+        markers.push_back({ *lma, name, kind });
+        auto &c = counts[name];
+        (kind == 'b' ? c.first : c.second)++;
+    }
+
+    std::sort(markers.begin(), markers.end(), [](const Marker &a, const Marker &b) {
+        return a.lma != b.lma ? a.lma < b.lma : a.kind > b.kind; // ends first at a shared address
+    });
+
+    for (auto &[name, c] : counts) {
+        std::cerr << "lua_log_builder: profile " << name << " -- " << c.first << " begin(s), "
+                  << c.second << " end(s)\n";
+        if (c.first == 0 || c.second == 0)
+            std::cerr << "lua_log_builder: warning: profile " << name
+                      << " has no " << (c.first == 0 ? "begin" : "end") << " marker -- it will never record\n";
+    }
+
+    out << "}, profiles = {\n";
+    for (auto &m : markers) {
+        out << "  { lma = " << m.lma << ", kind = \"" << (m.kind == 'b' ? "begin" : "end")
+            << "\", name = \"" << LuaEscape(m.name) << "\" },\n";
+    }
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -695,6 +744,7 @@ int main(int argc, char **argv) {
             ++resolved;
         }
 
+        WriteProfiles(elf, locator, out);
         out << "} }\n";
         std::cerr << "lua_log_builder: wrote " << args.outputPath << " -- "
                   << resolved << " log point(s) resolved, " << unresolved << " skipped"

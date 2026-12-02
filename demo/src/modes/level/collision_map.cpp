@@ -3,6 +3,7 @@
 #include "levels.hpp"                  // levelHeight, kHudRows
 #include "../../graphics/metatiles.hpp"   // GetMetatileCollisions, MetatileCollision
 #include "../../banks.hpp"             // FIXED, LEVEL_CODE
+#include <pnes/logger.hpp>             // profile
 
 #include <array>
 
@@ -11,8 +12,7 @@ using namespace br0::intsh;
 namespace level {
 
 // Composite-metatile window: ViewMap[slot*levelHeight + row] holds the metatile
-// for that cell (dynamic over static), and the occupancy planes beside it are
-// what let Blocked and CollectCoins answer in constant time.
+// for that cell (dynamic over static). Queries read the cells directly.
 #ifdef TARGET_NES
 #define colmap_cold __attribute__((section(".bss")))
 #else
@@ -29,32 +29,11 @@ static constexpr std::array<u16, kColMapWidth> kSlotOffset = []() constexpr {
     return a;
 }();
 
-static_assert(levelHeight <= 32, "occupancy planes are one u32 per column");
-
-// In the fixed bank: the switchable one has no room, and this is always mapped.
-#define FIXED_RODATA CREATE_SEGMENT_KEYWORD(".prg_rom_fixed.rodata")
-FIXED_RODATA static constexpr std::array<u32, levelHeight> kBit = []() constexpr {
-    std::array<u32, levelHeight> a{};
-    for (u8 r = 0; r < levelHeight; r++) a[r] = 1ul << r;
-    return a;
-}();
-
-// kPref[k]: rows [0, k) set.
-FIXED_RODATA static constexpr std::array<u32, levelHeight + 1> kPref = []() constexpr {
-    std::array<u32, levelHeight + 1> a{};
-    for (u8 k = 0; k <= levelHeight; k++) a[k] = k >= 32 ? 0xFFFFFFFFul : (1ul << k) - 1ul;
-    return a;
-}();
-
 namespace {
     colmap_cold Cursor        colLeftStat;
     colmap_cold Cursor        colRightStat;
     colmap_cold DynamicCursor colLeftDyn;
     colmap_cold DynamicCursor colRightDyn;
-
-
-    colmap_cold u32 ColSolid[kColMapWidth];
-    colmap_cold u32 ColColl[kColMapWidth];
 
     colmap_cold const u8* ColStatBase[kColMapWidth];
 
@@ -64,35 +43,21 @@ namespace {
 
     colmap_cold u16 ColMapMaxBase;
 
-    colmap_cold u16  colMemoL;
-    colmap_cold u16  colMemoR;
-    colmap_cold u8   colMemoA;   // slot for colMemoL; kNoSlot = outside window = air
-    colmap_cold u8   colMemoB;   // slot for colMemoR; == colMemoA when single-column
-    colmap_cold bool colMemoValid;
+    colmap_cold u16 ColMapBasePx;                   // ColMapBaseCol * 16
+    colmap_cold u8* SlotCol[kColMapWidth];          // ViewMap + kSlotOffset[slot]
 
     constexpr u8 kNoSlot = 0xFF;
 }
 
 colmap_cold CoinPick coinPick;
 
-colmap_cold CoinGate coinGate1;
-colmap_cold CoinGate coinGate2;
+// Per player: the cells last scanned held no coin, so skip until they change.
+struct CoinGate { u8 a, b, rowT, rowB; bool dry; };   // keyed by slot: reset on slides
+colmap_cold static CoinGate coinGate[2];
 
-enum : u8 { kScanOffField = 0, kScanEmpty = 1, kScanTook = 2 };
-
-AI static void ColMapMasks(const u8 slot, const u8* col) {
-    u32 solid = 0, coll = 0;
-    #pragma clang loop unroll(disable)
-    for (u8 r = 0; r < levelHeight; r++) {
-        const MetatileCollision cls = GetMetatileCollisions(col[r]);
-        if (cls == MetatileCollision::Solid)        solid |= kBit[r];
-        else if (cls == MetatileCollision::Collect) coll  |= kBit[r];
-    }
-    ColSolid[slot] = solid;
-    ColColl[slot]  = coll;
-}
-
-NI LEVEL_CODE void ColMapStamp(const u8 slot, Cursor stat, DynamicCursor dyn) {
+// A run at a time: a coin is a run of one and air merges into long runs, so the
+// run bookkeeping is paid a few times per column, not per cell.
+NI LEVEL_CODE void ColMapStamp(const u8 slot, Cursor& stat, DynamicCursor& dyn) {
     u8* col = ViewMap + kSlotOffset[slot];
 
     ColStatBase[slot] = stat.dp;
@@ -101,32 +66,41 @@ NI LEVEL_CODE void ColMapStamp(const u8 slot, Cursor stat, DynamicCursor dyn) {
     ColRunProg[slot]  = dyn.progress;
 
     const u8* sdat = stat.dp;
-    const u8* ddat = dyn.dp;
     const u8* dlen = dyn.lp;
+    u8*       ddat = dyn.dp;
     u8        dp   = dyn.progress;
 
-    // ~90 cycles per cell, ~36 of it register shuffling rather than memory: the
-    // loop touches four pointers and the 6502 has one register that can index
-    // (zp),y, so Y alternates on every cell.
-    //
-    // Two source-level fixes failed (2026-10-24) and should not be re-tried.
-    // Walking `col` as a pointer gave a byte-identical function -- LLVM
-    // strength-reduces it back -- and a pointer-compare loop was worse. The
-    // shuffling is the register allocator, so moving it needs asm or a different
-    // data layout.
-    //
-    // Note what is NOT the problem: `*dlen` and `*sdat` read banked PRG, but
-    // window 2 is pinned to the level's bank for the whole session, and a read
-    // from mapped ROM costs a 6502 exactly what RAM costs.
     #pragma clang loop unroll(disable)
-    for (u8 r = 0; r < levelHeight; r++) {
-        const u8 d = *ddat;
-        col[r] = d ? d : *sdat;                 // dynamic-over-static
-        ++sdat;                                  // flat: one byte per cell
-        if (++dp >= *dlen) { ++dlen; ++ddat; dp = 0; }
+    for (u8 r = 0; r < levelHeight;) {
+        u8 n = static_cast<u8>(*dlen - dp);   // cells left in this run (runs are >= 1)
+        if (n > levelHeight - r) n = static_cast<u8>(levelHeight - r);
+        const u8 end = static_cast<u8>(r + n);
+        if (const u8 d = *ddat) {             // dynamic-over-static
+            #pragma clang loop unroll(disable)
+            for (; r != end; r++) col[r] = d;
+        } else {
+            #pragma clang loop unroll(disable)
+            for (; r != end; r++) col[r] = sdat[r];
+        }
+        dp = static_cast<u8>(dp + n);
+        if (dp >= *dlen) { ++dlen; ++ddat; dp = 0; }
     }
 
-    ColMapMasks(slot, col);
+    stat.dp      = sdat + levelHeight;
+    dyn.lp       = dlen;
+    dyn.dp       = ddat;
+    dyn.progress = dp;
+}
+
+// Moves a dynamic cursor k cells forward, a run at a time.
+AI static void DynSkip(DynamicCursor& c, u8 k) {
+    #pragma clang loop unroll(disable)
+    while (k) {
+        const u8 left = static_cast<u8>(*c.lp - c.progress);
+        if (k < left) { c.progress = static_cast<u8>(c.progress + k); return; }
+        k = static_cast<u8>(k - left);
+        ++c.lp; ++c.dp; c.progress = 0;
+    }
 }
 
 NI LEVEL_CODE void ColMapSeed(const u16 leftCol, Cursor stat, DynamicCursor dyn) {
@@ -136,31 +110,16 @@ NI LEVEL_CODE void ColMapSeed(const u16 leftCol, Cursor stat, DynamicCursor dyn)
                   ? static_cast<u16>(nColumns - ColMapWidth()) : 0;
     colLeftStat   = stat;          // leftmost held column (base), row 0
     colLeftDyn    = dyn;
-    coinGate1 = { 0, 0, false };
-    coinGate2 = coinGate1;
-    colMemoValid = false;   // whole window just changed under the memo
+    ColMapBasePx  = static_cast<u16>(leftCol << 4);
+    coinGate[0].dry = coinGate[1].dry = false;
     const auto width = ColMapWidth();
     #pragma clang loop unroll(disable)   // unrolled, this was 4.6KB of level-code bank
     for (u8 i = 0; i < width; i++) {
-        if (i == width - 1) {          // rightmost held, row 0
-            colRightStat = stat;
-            colRightDyn  = dyn;
-        }
-        ColMapStamp(i, stat, dyn);     // stamps column i into slot i (copies consumed)
-        stat.Move(levelHeight);        // advance masters to the next column's row 0
-        dyn.Move(levelHeight);
+        SlotCol[i] = ViewMap + kSlotOffset[i];
+        ColMapStamp(i, stat, dyn);     // leaves stat/dyn at the next column
     }
-}
-
-AI
-static void AdvancePairForward(Cursor& s, DynamicCursor& d) {
-    s.dp += levelHeight;
-    const u8* dlp  = d.lp;  u8* ddp = d.dp;  u8 dprog = d.progress;
-    #pragma clang loop unroll(disable)
-    for (u8 i = levelHeight; i != 0; --i) {
-        if (++dprog >= *dlp) { ++dlp; ++ddp; dprog = 0; }
-    }
-    d.lp = dlp; d.dp = ddp; d.progress = dprog;
+    colRightStat = stat;               // first column past the window, row 0
+    colRightDyn  = dyn;
 }
 
 AI
@@ -168,29 +127,35 @@ static void AdvancePairBackward(Cursor& s, DynamicCursor& d) {
     s.dp -= levelHeight;
     const u8* dlp  = d.lp;  u8* ddp = d.dp;  u8 dprog = d.progress;
     #pragma clang loop unroll(disable)
-    for (u8 i = levelHeight; i != 0; --i) {
+    for (u8 n = levelHeight; n != 0;) {   // a run at a time
         if (dprog == 0) {
             if (dlp == DynLengths) break;
             --dlp; --ddp; dprog = *dlp;
         }
-        --dprog;
+        const u8 k = dprog < n ? dprog : n;
+        dprog = static_cast<u8>(dprog - k);
+        n     = static_cast<u8>(n - k);
     }
     d.lp = dlp; d.dp = ddp; d.progress = dprog;
 }
 
+// One column per call. Slots keep their column's start cursors, and a stamp
+// ends at the next column's, so sliding right walks nothing.
 NI LEVEL_CODE static void ColMapSlideTo(const u16 desired) {
-    u8 colIter = 0;
-    while (ColMapBaseCol < desired) {         // window slides right
-        AdvancePairForward(colRightStat, colRightDyn);    // entering column
-        ColMapSlideRight(colRightStat, colRightDyn);      // base++
-        AdvancePairForward(colLeftStat, colLeftDyn);      // re-anchor left edge
+    if (ColMapBaseCol < desired) {             // window slides right
+        ColMapSlideRight(colRightStat, colRightDyn);      // base++; cursors move past it
+        const u8 s = ColMapOrigin;                        // the new base's slot
+        colLeftStat.dp = ColStatBase[s];
+        colLeftDyn     = { ColRunLen[s], ColRunData[s], ColRunProg[s] };
     }
-    while (ColMapBaseCol > desired) {          // window slides left
+    else {                                     // window slides left
         AdvancePairBackward(colLeftStat, colLeftDyn);     // entering column
+        const u8 e = ColMapOrigin == 0 ? static_cast<u8>(ColMapWidth() - 1)
+                                       : static_cast<u8>(ColMapOrigin - 1);   // evicted slot
+        colRightStat.dp = ColStatBase[e];                 // evicted column is next past the window
+        colRightDyn     = { ColRunLen[e], ColRunData[e], ColRunProg[e] };
         ColMapSlideLeft(colLeftStat, colLeftDyn);         // base--
-        AdvancePairBackward(colRightStat, colRightDyn);   // re-anchor right edge
     }
-
 }
 
 NI LEVEL_CODE void ColMapTrack(const u16 camLeftCol) {
@@ -199,19 +164,21 @@ NI LEVEL_CODE void ColMapTrack(const u16 camLeftCol) {
     if (ColMapBaseCol != desired) ColMapSlideTo(desired);
 }
 
-LEVEL_CODE void ColMapSlideRight(const Cursor &newRightStat, DynamicCursor newRightDyn) {
+LEVEL_CODE void ColMapSlideRight(Cursor& newRightStat, DynamicCursor& newRightDyn) {
     ColMapStamp(ColMapOrigin, newRightStat, newRightDyn);
     ColMapBaseCol++;
+    ColMapBasePx = static_cast<u16>(ColMapBasePx + 16);
     if (++ColMapOrigin >= ColMapWidth()) ColMapOrigin = 0;
-    colMemoValid = false;   // bases are relative to the window -- see the memo's decl
+    coinGate[0].dry = coinGate[1].dry = false;   // gates are keyed by slot
 }
 
-LEVEL_CODE void ColMapSlideLeft(const Cursor &newLeftStat, DynamicCursor newLeftDyn) {
+LEVEL_CODE void ColMapSlideLeft(Cursor newLeftStat, DynamicCursor newLeftDyn) {
     ColMapBaseCol--;
+    ColMapBasePx = static_cast<u16>(ColMapBasePx - 16);
     if (ColMapOrigin == 0) ColMapOrigin = ColMapWidth() - 1;
     else                   ColMapOrigin--;
     ColMapStamp(ColMapOrigin, newLeftStat, newLeftDyn);
-    colMemoValid = false;   // bases are relative to the window -- see the memo's decl
+    coinGate[0].dry = coinGate[1].dry = false;
 }
 
 AI static u8 ColMapSlot(const u16 col) {
@@ -222,139 +189,103 @@ AI static u8 ColMapSlot(const u16 col) {
     return slot;
 }
 
-AI static void ColMemoFor(const u16 colL, const u16 colR) {
-    if (colMemoValid && colL == colMemoL && colR == colMemoR) return;
-    colMemoL     = colL;
-    colMemoR     = colR;
-    colMemoA     = ColMapSlot(colL);
-    colMemoB     = colR == colL ? colMemoA : ColMapSlot(colR);
-    colMemoValid = true;
-}
-
-AI static bool SolidHits(const u8 slot, const u32 m) {
-    if (slot == kNoSlot) return false;
-    return (ColSolid[slot] & m) != 0;
-}
-AI static bool CollectHits(const u8 slot, const u32 m) {
-    if (slot == kNoSlot) return false;
-    return (ColColl[slot] & m) != 0;
-}
-
 FIXED const u8* ColMapColumn(const u16 col) {
     const u8 slot = ColMapSlot(col);
     if (slot == kNoSlot) return nullptr;          // outside window = air (caller skips)
-    return ViewMap + kSlotOffset[slot];
+    return SlotCol[slot];
 }
 
-// AABB block test on world-pixel inputs, with the HUD strip removed so the row
-// index lands in level space.
-//
-// There is no per-cell loop: the swept column pair resolves through the memo, the
-// row extent becomes one row mask out of the prefix tables, and the answer is
-// an AND against each column's occupancy plane -- constant time in the AABB's
-// height, with no attribute decode. `collectBlocks` picks the audience: true
-// bonks on coins too.
-//
-// PRECONDITION: w <= 17, so the AABB spans at most TWO metatile columns. A wider
-// actor needs a general colL..colR loop restored, not a longer memo -- this form
-// would silently skip the middle columns.
-//
-// NI because LTO was duplicating the whole body into each of Player::Update's
-// three call sites; FIXED because it must be mapped whenever level code runs.
+// Slot holding the column dpx (px past the window's left edge) falls in.
+AI static u8 SlotOfPx(const u16 dpx) {
+    if (dpx >= static_cast<u16>(ColMapWidth() * 16)) return kNoSlot;   // outside window = air
+#ifdef TARGET_NES
+    const u8 d = static_cast<u8>(static_cast<u8>(dpx >> 1) >> 3);    // dpx < 384: one 16-bit shift
+#else
+    const u8 d = static_cast<u8>(dpx >> 4);
+#endif
+    u8 slot = static_cast<u8>(ColMapOrigin + d);
+    if (slot >= ColMapWidth()) slot = static_cast<u8>(slot - ColMapWidth());
+    return slot;
+}
+
+// The cells an AABB covers, in 8-bit maths: 16-bit shifts cost ~40 cycles each
+// here. w, h <= 17 (two cells). False when entirely off-field.
+struct CellBox { u8 a, b, rowT, rowB; };   // a, b: left/right slots, b == a for one column
+
+AI static bool BoxFor(const u16 px, const u16 py, const vec2<u8> d, CellBox& box) {
+    const u8 hi = static_cast<u8>(py >> 8);
+    if (hi >= 4) return false;                                     // far below the world
+    const u8 lo = static_cast<u8>(py);
+    const u8 t  = static_cast<u8>(hi << 4 | lo >> 4);              // py >> 4
+    const u8 tb = static_cast<u8>(t + (static_cast<u8>((lo & 15) + d.y - 1) >> 4));
+    if (tb < kHudRows || t >= kHudRows + levelHeight) return false;
+    box.rowT = t < kHudRows ? 0 : static_cast<u8>(t - kHudRows);
+    box.rowB = tb >= kHudRows + levelHeight ? static_cast<u8>(levelHeight - 1)
+                                            : static_cast<u8>(tb - kHudRows);
+
+    const u16 dpx = static_cast<u16>(px - ColMapBasePx);
+    box.a = SlotOfPx(dpx);
+    const u8 xr = static_cast<u8>((static_cast<u8>(px) & 15) + d.x - 1);
+    box.b = xr < 16 ? box.a : SlotOfPx(static_cast<u16>(dpx + 16));
+    return true;
+}
+
+// Classes are single bits, so one AND tests any set of them.
+static_assert(static_cast<u8>(MetatileCollision::Solid) == 0x04
+           && static_cast<u8>(MetatileCollision::Collect) == 0x08);
+
+AI static bool ColumnHits(const u8 slot, const u8 rowT, const u8 rowB, const u8 want) {
+    if (slot == kNoSlot) return false;             // outside window = air
+    const u8* col = SlotCol[slot];
+    if (Metatiles_ATTR[col[rowT]] & want) return true;
+    return rowB != rowT && (Metatiles_ATTR[col[rowB]] & want);   // h <= 17: two rows at most
+}
+
+// AABB test against the window's cells. `collectBlocks` makes coins solid too.
 NI FIXED bool Blocked(const u16 px, const u16 py, const vec2<u8> dimensions, const bool collectBlocks) {
-    const u8 w = dimensions.x; const u8 h = dimensions.y;
-    i16 rowTop = static_cast<i16>(py >> 4) - kHudRows;
-    i16 rowBot = static_cast<i16>((py + h - 1) >> 4) - kHudRows;
-    if (rowBot < 0 || rowTop >= levelHeight) return false;   // AABB entirely off-field
-    if (rowTop < 0)            rowTop = 0;
-    if (rowBot >= levelHeight) rowBot = levelHeight - 1;
-
-    const u8 rowT = static_cast<u8>(rowTop);
-    const u8 rowB = static_cast<u8>(rowBot);
-
-    const u16 colL = px >> 4;
-    const u16 colR = (px + w - 1) >> 4;
-    ColMemoFor(colL, colR);
-
-    const u32 m = kPref[rowB + 1] ^ kPref[rowT];
-
-    if (SolidHits(colMemoA, m)) return true;
-    if (collectBlocks && CollectHits(colMemoA, m)) return true;
-    if (colMemoB != colMemoA) {
-        if (SolidHits(colMemoB, m)) return true;
-        if (collectBlocks && CollectHits(colMemoB, m)) return true;
-    }
-    return false;
+    profile(Blocked);
+    CellBox box;
+    if (!BoxFor(px, py, dimensions, box)) return false;
+    const u8 want = collectBlocks ? 0x0C : 0x04;
+    if (ColumnHits(box.a, box.rowT, box.rowB, want)) return true;
+    return box.b != box.a && ColumnHits(box.b, box.rowT, box.rowB, want);
 }
 
-NI FIXED static bool TakeFromColumn(const u8 slot, const u8 rowT, const u8 rowB, const u16 col) {
-    u8* const colp = ViewMap + kSlotOffset[slot];
+// Takes the coin at (slot, r) if the dynamic plane still holds one there.
+NI FIXED static bool TakeCell(const u8 slot, const u8 r) {
     DynamicCursor pd{ ColRunLen[slot], ColRunData[slot], ColRunProg[slot] };
-    if (rowT != 0) pd.Move(static_cast<i8>(rowT));
+    DynSkip(pd, r);
+    if (pd.Fetch() == 0) return false;            // static coin art: not collectable
+    *pd.dp = 0;                                   // permanent removal
+    const u8 reveal = ColStatBase[slot][r];       // static plane is flat: direct index
+    SlotCol[slot][r] = reveal;
+    const u8 d = slot >= ColMapOrigin ? static_cast<u8>(slot - ColMapOrigin)
+                                      : static_cast<u8>(slot + ColMapWidth() - ColMapOrigin);
+    coinPick = { static_cast<u16>(ColMapBaseCol + d), r, reveal };
+    return true;
+}
 
-    for (u8 r = rowT; ; r++) {
-        if (GetMetatileCollisions(colp[r]) == MetatileCollision::Collect && pd.Fetch() != 0) {
-            *pd.dp = 0;                              // permanent removal
-            const u8 reveal = ColStatBase[slot][r];  // static plane is flat: direct index
-            colp[r] = reveal;                        // window shows it gone immediately
+AI static bool TakeFromColumn(const u8 slot, const u8 rowT, const u8 rowB) {
+    if (slot == kNoSlot) return false;
+    const u8* c = SlotCol[slot];
+    if ((Metatiles_ATTR[c[rowT]] & 0x08) && TakeCell(slot, rowT)) return true;
+    return rowB != rowT && (Metatiles_ATTR[c[rowB]] & 0x08) && TakeCell(slot, rowB);
+}
 
-            const u32 b = kBit[r];
-            ColColl[slot] &= ~b;
-            const MetatileCollision rc = GetMetatileCollisions(reveal);
-            if (rc == MetatileCollision::Solid)        ColSolid[slot] |= b;
-            else if (rc == MetatileCollision::Collect) ColColl[slot]  |= b;
-
-            coinPick = { col, r, reveal };
-            return true;
-        }
-        if (r == rowB) return false;
-        pd.Move(1);                                  // next row, same column
+// At most one coin per call, which bounds the VRAM-queue burst.
+NI FIXED bool CollectCoins(const u8 who, const u16 px, const u16 py, const vec2<u8> dimensions) {
+    profile(CollectCoins);
+    CellBox box;
+    if (!BoxFor(px, py, dimensions, box)) return false;
+    CoinGate& g = coinGate[who];
+    if (g.dry && g.a == box.a && g.b == box.b && g.rowT == box.rowT && g.rowB == box.rowB) return false;
+    if (TakeFromColumn(box.a, box.rowT, box.rowB)
+        || (box.b != box.a && TakeFromColumn(box.b, box.rowT, box.rowB))) {
+        g.dry = false;
+        return true;
     }
-}
-
-// Collect one coin overlapping the AABB, through the same projection and memo.
-// The common frame -- no coin in range -- is two ANDs and a return, with no cell
-// visited: the occupancy planes already know. What stood here was a per-player
-// cursor pair nudged by the player's travel every call, a 16-bit multiply to
-// compute that nudge, and a per-cell pre-scan that re-derived the memo's work.
-//
-// At most one coin per call, which bounds both the VRAM-queue burst and the CPU
-// burst; spreading a cluster over a few frames is not perceptible. Both players
-// share it outright, there being no per-player state left.
-NI FIXED static u8 CollectCoinsImpl(const u16 px, const u16 py, const vec2<u8> dimensions) {
-    const u8 w = dimensions.x; const u8 h = dimensions.y;
-    i16 sTop = static_cast<i16>(py >> 4) - kHudRows;
-    i16 sBot = static_cast<i16>((py + h - 1) >> 4) - kHudRows;
-    if (sBot < 0 || sTop >= levelHeight) return kScanOffField;
-    if (sTop < 0)            sTop = 0;
-    if (sBot >= levelHeight) sBot = levelHeight - 1;
-    const u8 rowTop = static_cast<u8>(sTop);
-    const u8 rowBot = static_cast<u8>(sBot);
-
-    const u16 colL = px >> 4;
-    const u16 colR = (px + w - 1) >> 4;
-    ColMemoFor(colL, colR);
-
-    const u32 m = kPref[rowBot + 1] ^ kPref[rowTop];
-
-    if (CollectHits(colMemoA, m)
-        && TakeFromColumn(colMemoA, rowTop, rowBot, colL)) return kScanTook;
-    if (colMemoB != colMemoA && CollectHits(colMemoB, m)
-        && TakeFromColumn(colMemoB, rowTop, rowBot, colR)) return kScanTook;
-
-    return kScanEmpty;
-}
-
-NI FIXED bool CollectCoins(const u16 px, const u16 py, const vec2<u8> dimensions) {
-    const u8 r = CollectCoinsImpl(px, py, dimensions);
-    coinGate1 = { px, py, r == kScanEmpty };
-    return r == kScanTook;
-}
-
-NI FIXED bool CollectCoins2(const u16 px, const u16 py, const vec2<u8> dimensions) {
-    const u8 r = CollectCoinsImpl(px, py, dimensions);
-    coinGate2 = { px, py, r == kScanEmpty };
-    return r == kScanTook;
+    g = { box.a, box.b, box.rowT, box.rowB, true };
+    return false;
 }
 
 }   // namespace level

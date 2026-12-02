@@ -8,6 +8,7 @@
 #include "../../banks.hpp"   // ACTORS
 #include "../../actor/animator.hpp"
 #include <pnes/extras/debug/emphasis.hpp>
+#include <pnes/logger.hpp>
 
 using namespace demo;
 
@@ -64,18 +65,9 @@ ACTORS static void PushCoinVram(const CoinPick& pick) {
     CoinAttrPush(AttrAt(pick.col, pick.row));
 }
 
-ACTORS static void CollectCoinsFor(const Actor* self, const Player* p) {
+ACTORS static void CollectCoinsFor(const Actor* self, const u8 who) {
     const u16 px = static_cast<u16>(ActorTX(self) + self->GetInsetX());
-    const u16 py = ActorPY(self);
-    bool got;
-    if (p == &player1) {
-        if (CoinGateSkips(coinGate1, px, py)) return;
-        got = CollectCoins(px, py, self->GetSize());
-    } else {
-        if (CoinGateSkips(coinGate2, px, py)) return;
-        got = CollectCoins2(px, py, self->GetSize());
-    }
-    if (got) PushCoinVram(coinPick);
+    if (CollectCoins(who, px, ActorPY(self), self->GetSize())) PushCoinVram(coinPick);
 }
 
 ACTORS static void ProcessMovement(Player* p, const vec2<i8> moveForce, const u16 tx,
@@ -149,10 +141,13 @@ ACTORS void Player::Update() {
     Actor* self = &actor;
 
     debug::Zone zone{debug::colour::RED};   // camera follow
+    profile_begin(PlayerCamera);
     if (this != &player1) PlayerFollowCamera(this);
 
     const u16 tx  = ActorTX(self);
     debug::SetColour(debug::colour::GREEN);   // physics
+    profile_end(PlayerCamera);
+    profile_begin(PlayerPhysics);
     const bool blockedBelow = IsBlocked(self, tx, static_cast<u16>(ActorPY(self) + 1));
     bool grounded = blockedBelow;
 
@@ -217,14 +212,21 @@ ACTORS void Player::Update() {
     self->moveForce.y = vy;
 
     debug::SetColour(debug::colour::BLUE);   // movement + collision
+    profile_end(PlayerPhysics);
+    profile_begin(PlayerMovement);
     ProcessMovement(this, self->moveForce, tx, blockedBelow);
 
     debug::SetColour(debug::colour::YELLOW);   // coins
-    CollectCoinsFor(self, this);
+    profile_end(PlayerMovement);
+    profile_begin(PlayerCoins);
+    CollectCoinsFor(self, this == &player1 ? 0 : 1);
 
     debug::SetColour(debug::colour::MAGENTA);   // animation
+    profile_end(PlayerCoins);
+    profile_begin(PlayerAnimation);
     demo::actor::NextFrame(self, grounded);
     self->Update();
+    profile_end(PlayerAnimation);
 }
 
 ACTORS void Player::Start() {
