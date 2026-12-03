@@ -40,7 +40,7 @@ namespace level {
 
     constexpr u8 kHudSplitRow   = 16;
     FIXED static u8 HudSplitMMC3()  { return 16 - (video::Is50Hz() ? 5 : 4); }
-    FIXED static u8 HUDSplitDelay() { return video::Is50Hz() ? 255 : 80; }
+    FIXED static u8 HUDSplitDelay() { return video::Is50Hz() ? 255 : 70; }
 
 #ifdef TARGET_NDS
     constexpr u16 kLowerPanelRow = video::panel_rect(1).y;                  // 192
@@ -442,9 +442,20 @@ namespace level {
     }
 
     static FIXED void ApplyHudSplit() {
-        ppu::StageScroll(hudScroll);
+#ifdef TARGET_NES
+        // Writes 1-2 only stage t; 3 (fine X) and 4 (t->v) show at once, so both wait for hblank.
+        const u8 x = hudScroll.data[2], lo = hudScroll.data[3];
+        ppu::PPUCTRL = ppu::PPUCTRL & 0xFC | hudScroll.data[0] >> 2;
+        (void)tech::peek(ppu::raw::PPUSTATUS);
+        tech::poke(ppu::raw::PPUADDR,   hudScroll.data[0]);
+        tech::poke(ppu::raw::PPUSCROLL, hudScroll.data[1]);
         tech::SpinWait(HUDSplitDelay());
+        tech::poke(ppu::raw::PPUSCROLL, x);
+        tech::poke(ppu::raw::PPUADDR,   lo);
+#else
+        ppu::StageScroll(hudScroll);
         ppu::LatchScroll(hudScroll);
+#endif
 
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::staticLevelTiles::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
 
