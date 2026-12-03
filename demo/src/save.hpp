@@ -8,7 +8,6 @@ constexpr u16 saveVersion = 1;
 
 
 enum eOptions : u8 {
-#ifndef TARGET_NES
     Continue,
     Retry,
     No,
@@ -16,10 +15,15 @@ enum eOptions : u8 {
     Erase,
     Card1,
     Card2
-#endif
 };
 
-#ifndef TARGET_NES
+// Cart saves ship with the game, so a corrupt one is erased without asking.
+#if defined(TARGET_NES) || defined(TARGET_GBA) || defined(TARGET_NDS)
+constexpr bool kCartSave = true;
+#else
+constexpr bool kCartSave = false;
+#endif
+
 constexpr auto saveMissingText      = ::charmap_generic.encode("YOU MAY CREATE A SAVE FILE");
 #ifdef TARGET_GC
 constexpr auto saveNoDeviceText    = ::charmap_generic.encode("NO MEMORY CARD INSERTED");
@@ -57,7 +61,6 @@ constexpr auto saveLargeText       = ::charmap_generic.encode("SAVE FILE IS TOO 
 constexpr auto saveSavingText       = ::charmap_generic.encode("SAVING");
 constexpr auto saveWriteFailedText  = ::charmap_generic.encode("COULD NOT SAVE GAME");
 constexpr auto saveNoFileText       = ::charmap_generic.encode("NO SAVE FILE TO WRITE TO");
-#endif
 
 struct SaveHeader {
 #ifdef TARGET_GC
@@ -89,9 +92,7 @@ struct SaveFile {
 
 extern SAVEMEM SaveFile saveData;
 
-#ifndef TARGET_NES
 extern char* savePath;
-#endif
 
 #ifndef TARGET_NES
 /**

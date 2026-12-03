@@ -5,9 +5,7 @@
 // The save/load flow the title page hands off to: locating a device, showing
 // SAVING or a RETRY/CONTINUE wheel where the write spans frames, and restoring
 // the loaded config before anything draws against it.
-#ifndef TARGET_NES
-#include <cstring>
-#endif
+#include <string.h>
 
 #include <intsh>
 
@@ -19,39 +17,15 @@
 #include "../../ui/impl/singleChoice.hpp"
 #include "../../ui/impl/sounds.hpp"
 
-#include "pnes/audio.hpp"
-#include "pnes/extras/ui/text.hpp"
-#include "pnes/input.hpp"
-#include "pnes/interrupts.hpp"
-#include "pnes/logger.hpp"
-#include "pnes/mappers/mmc3.hpp"
-#include "pnes/video.hpp"
+#include <pnes/audio.hpp>
+#include <pnes/extras/ui/text.hpp>
+#include <pnes/input.hpp>
+#include <pnes/interrupts.hpp>
+#include <pnes/logger.hpp>
+#include <pnes/mappers/mmc3.hpp>
+#include <pnes/video.hpp>
 #include "../../ui/impl/buttons.hpp"
 using namespace br0::intsh;
-
-// Cart targets: the save is always there, so pregame never asks anything.
-#if defined(TARGET_GBA) || defined(TARGET_NDS)
-#  define PREGAME_CART_SAVE
-#endif
-
-namespace pregame {
-
-#ifdef TARGET_NES
-void main() {
-    save::Response response = { };
-    while (response = save::Load(&saveData, sizeof(saveData)), !response.done) { }
-
-    if (!ValidateSave()) {
-        PopulateSaveData();
-    }
-
-    gameMode = eGameModes::Title;
-}
-#endif
-
-} // namespace pregame
-
-#ifndef TARGET_NES
 
 namespace pregame {
 static u8 SfxLevel() { return ui::impl::SfxLevel(); }
@@ -67,10 +41,8 @@ static void WaitBody() {
     video::WaitForPresent();
 }
 
-#ifndef PREGAME_CART_SAVE
 static bool LoadSave();
 static bool TryCreateSave();
-#endif
 static void PrintContext(const u8* infoText);
 static eOptions ChoiceWheel(const eOptions* pOptions, u8 sOptions);
 static void MakeScene();
@@ -99,25 +71,11 @@ constexpr eOptions errorOpts[] = {Retry, Continue};
 constexpr eOptions eraseOpts[] = {Continue, Erase};
 constexpr eOptions cardOpts[]  = { Card1, Card2 };
 
-#ifdef PREGAME_CART_SAVE
-// The NES flow: a bad save is replaced, then written back as the new save.
-void main() {
-    save::Response response = { };
-    while (response = save::Load(&saveData, sizeof(saveData)), !response.done) { }
+// NES's log reads values by address; a copy keeps the Responses local so they fold.
+static save::eError loggedErr;
 
-    if (!ValidateSave()) {
-        saveData = SaveFile{};
-        PopulateSaveData();
-        SaveGame(nullptr);
-    }
-
-    ApplyLoadedConfig();
-    gameMode = eGameModes::Title;
-}
-#else
 void main() {
     log("pregame::main: entered");
-    InitPregameScreen();
 
     PopulateSaveData();
     save::Response response = { };
@@ -127,12 +85,13 @@ void main() {
         WaitBody();
     }
 
-    log("pregame: GetSaveLocation err=%d", response.err);
+    loggedErr = response.err;
+    log("pregame: GetSaveLocation err=%d", loggedErr);
 
     switch (response.err) {
        case save::found: {
-            const std::size_t sPath = strlen(response.path);
-            if (!savePath) {    // we don't need to free, as it will be free on next load, I think
+            if (!savePath && response.path) {
+                const std::size_t sPath = strlen(response.path);    // we don't need to free, as it will be free on next load, I think
                 savePath = new char[sPath + 1];   // + the terminator strcpy writes
                 strcpy(savePath, response.path);
             }
@@ -278,7 +237,6 @@ void main() {
     log("pregame::main: handing over to the title screen");
     gameMode = eGameModes::Title;
 }
-#endif
 
 void ApplyLoadedConfig() {
 #ifdef TARGET_GC
@@ -390,7 +348,7 @@ static const u8* LabelFor(const eOptions option) {
         case Card1:    return card1Text.data();
         case Card2:    return card2Text.data();
     }
-    log("pregame: option %d has no label", option);
+    log("pregame: option has no label");
     return continueText.data();
 }
 
@@ -406,7 +364,15 @@ void ClearOptions() {
     OAMBuffer[ui::impl::SelectorSlot()].y = ParkedSpriteY();
 }
 
+// Built on first print, so a save that needs no questions never draws a screen.
+static bool screenUp = false;
+
 void PrintContext(const u8* infoText) {
+    if (!screenUp) {
+        screenUp = true;
+        InitPregameScreen();
+    }
+
     const Rect r = contextRect;
     const u16  addr = ppu::CartesianToAddress(r.pos);
 
@@ -438,7 +404,7 @@ static void DrawOptions(const eOptions* const pOptions, const u8 sOptions, const
 eOptions ChoiceWheel(const eOptions* const pOptions, const u8 sOptionsIn) {
     u8 sOptions = sOptionsIn;
     if (sOptions > kMaxOptions) {
-        log("pregame: ChoiceWheel given %d options, showing %d", sOptionsIn, kMaxOptions);
+        log("pregame: ChoiceWheel given too many options, showing %d", kMaxOptions);
         sOptions = kMaxOptions;
     }
 
@@ -499,15 +465,6 @@ eOptions ChoiceWheel(const eOptions* const pOptions, const u8 sOptionsIn) {
     return pOptions[opt];
 }
 
-static void ClearContext() {
-    if (!contextRows) return;
-    const Rect r = contextRect;
-    ui::text::Clear(contextRows, ppu::CartesianToAddress(r.pos), r.size,
-                    ui::text::Centre, kBlankTile);
-    delete[] contextRows;
-    contextRows = nullptr;
-}
-
 static const u8* SaveErrorText(const save::eError err) {
     switch (err) {
         case save::no_device: return saveNoDeviceText.data();
@@ -518,12 +475,24 @@ static const u8* SaveErrorText(const save::eError err) {
     }
 }
 
+// No SaveGame on NES: battery RAM is already the save.
+#ifndef TARGET_NES
+static void ClearContext() {
+    if (!contextRows) return;
+    const Rect r = contextRect;
+    ui::text::Clear(contextRows, ppu::CartesianToAddress(r.pos), r.size,
+                    ui::text::Centre, kBlankTile);
+    delete[] contextRows;
+    contextRows = nullptr;
+}
+
 bool saveScreenBuilt = false;
 void (*saveScreenCallerNMI)() = nullptr;
 
 void BuildSaveScreen() {
     if (saveScreenBuilt) return;
     saveScreenBuilt = true;
+    screenUp = true;   // title owns the screen; don't rebuild pregame's
 
 
     saveScreenCallerNMI = pNMI;
@@ -547,10 +516,6 @@ void SaveScreenPump() {
 }
 
 bool SaveScreen() {
-#ifdef PREGAME_CART_SAVE
-    // Cart saves are instant and there is nothing to retry, so no screen.
-    return SaveGame(nullptr).err == save::found;
-#endif
     saveScreenBuilt = false;
 
     bool saved = false;
@@ -578,8 +543,8 @@ bool SaveScreen() {
 
     return saved;
 }
+#endif
 
-#ifndef PREGAME_CART_SAVE
 bool LoadSave() {
     save::Response response { };
     while (response = save::Load(&saveData, sizeof(saveData), &response), !response.done) {
@@ -587,6 +552,12 @@ bool LoadSave() {
     }
 
     if (!ValidateSave()) {
+        if constexpr (kCartSave) {
+            saveData = SaveFile{};
+            PopulateSaveData();
+            return true;
+        }
+
         PrintContext(saveCorruptText.data());
 
         if (ChoiceWheel(eraseOpts, sizeof(eraseOpts)) == Erase) {
@@ -595,7 +566,8 @@ bool LoadSave() {
                 WaitBody();
             }
 
-            log("pregame: erase -> err=%d", removed.err);
+            loggedErr = removed.err;
+            log("pregame: erase -> err=%d", loggedErr);
 
             if (removed.err == save::found || removed.err == save::missing) return false;
 
@@ -611,8 +583,9 @@ bool LoadSave() {
 
 
     if (response.err != save::found) {
+        loggedErr = response.err;
         log("pregame: load did not complete (err=%d) -- keeping the defaults "
-            "seeded before it", response.err);
+            "seeded before it", loggedErr);
     }
 
     return true;
@@ -661,8 +634,8 @@ bool TryCreateSave() {
 
         if (response.err != save::found) {
             PrintContext(saveNoDeviceText.data());
-            log("pregame: card %d unusable before create (err=%d)",
-                static_cast<u8>(useCard2 + 1), response.err);
+            loggedErr = response.err;
+            log("pregame: card unusable before create (err=%d)", loggedErr);
             switch (ChoiceWheel(errorOpts, sizeof(errorOpts))) {
                 case Retry:
                     return false; // re attempt
@@ -681,8 +654,8 @@ bool TryCreateSave() {
             WaitBody();
         }
 
-        log("pregame: create on %s -> err=%d",
-            response.path ? response.path : "(no path)", response.err);
+        loggedErr = response.err;
+        log("pregame: create -> err=%d", loggedErr);
 
         switch (response.err) {
             case save::found:
@@ -833,7 +806,6 @@ bool TryCreateSave() {
 
     return true;    //for no retry
 }
-#endif
 
 } // namespace pregame
 
@@ -842,5 +814,3 @@ static void LoadConfig() {
 }
 
 char* savePath;
-
-#endif // TARGET_NES

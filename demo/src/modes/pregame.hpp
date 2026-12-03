@@ -7,8 +7,6 @@ namespace pregame {
     void main();
 }
 
-#ifndef TARGET_NES
-
 constexpr auto retryText        = ::charmap_generic.encode("RETRY");
 constexpr auto continueText     = ::charmap_generic.encode("CONTINUE");
 constexpr auto yesText          = ::charmap_generic.encode("YES");
@@ -29,10 +27,10 @@ constexpr auto card2Text        = ::charmap_generic.encode("USB DRIVE");
 #endif
 
 
+#ifndef TARGET_NES
 namespace pregame {
 
     bool SaveScreen();
 
 }
-
-#endif // TARGET_NES
+#endif

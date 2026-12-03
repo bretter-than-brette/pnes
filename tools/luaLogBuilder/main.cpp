@@ -538,6 +538,7 @@ struct Args {
     std::string elfPath;
     std::string outputPath;
     std::string romPath;
+    bool noAnchor = false;   // built with PNES_LOG_NO_ANCHOR: borrow neighbouring rows
 };
 
 Args ParseArgs(int argc, char **argv) {
@@ -551,10 +552,11 @@ Args ParseArgs(int argc, char **argv) {
         if (arg == "--elf" || arg == "-e") a.elfPath = next();
         else if (arg == "--output" || arg == "-o") a.outputPath = next();
         else if (arg == "--rom" || arg == "-r") a.romPath = next();
+        else if (arg == "--no-anchor") a.noAnchor = true;
         else throw std::runtime_error("unknown argument: " + arg);
     }
     if (a.elfPath.empty() || a.outputPath.empty())
-        throw std::runtime_error("usage: lua_log_builder --elf <demo.nes.elf> --output <logdata.lua> [--rom <demo.nes>]");
+        throw std::runtime_error("usage: lua_log_builder --elf <demo.nes.elf> --output <logdata.lua> [--rom <demo.nes>] [--no-anchor]");
     if (a.romPath.empty()) {
         const std::string suffix = ".elf";
         if (a.elfPath.size() > suffix.size() &&
@@ -695,13 +697,18 @@ int main(int argc, char **argv) {
             out << "return { logs = {\n";
         }
 
-        int resolved = 0, unresolved = 0, inexact = 0;
+        int resolved = 0, unresolved = 0, inexact = 0, stripped = 0;
         for (auto &e : entries) {
             auto res = ResolveAddress(lineTables, e.file, e.line);
             if (!res) {
                 std::cerr << "lua_log_builder: warning: could not resolve " << e.file << ":" << e.line
                           << " (\"" << e.message << "\") to any address -- skipped\n";
                 ++unresolved;
+                continue;
+            }
+            // Anchored logs always get a row, so no row means the compiler removed it.
+            if (res->fix != Fix::Exact && !args.noAnchor) {
+                ++stripped;
                 continue;
             }
             if (res->fix != Fix::Exact) {
@@ -747,7 +754,8 @@ int main(int argc, char **argv) {
         WriteProfiles(elf, locator, out);
         out << "} }\n";
         std::cerr << "lua_log_builder: wrote " << args.outputPath << " -- "
-                  << resolved << " log point(s) resolved, " << unresolved << " skipped"
+                  << resolved << " log point(s) resolved, " << unresolved << " skipped, "
+                  << stripped << " optimised out"
                   << (inexact ? ", " + std::to_string(inexact) + " INEXACT (see warnings above)" : "")
                   << "\n";
         return 0;

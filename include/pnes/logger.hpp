@@ -41,7 +41,9 @@ struct Entry {
 
 template <typename T>
 constexpr Arg MakeArg(const volatile T &value) {
-    using U = std::conditional_t<std::is_enum_v<T>, std::underlying_type_t<T>, T>;
+    // Lazy: underlying_type<T>::type only exists for enums.
+    using U = typename std::conditional_t<std::is_enum_v<T>, std::underlying_type<T>,
+                                          std::type_identity<T>>::type;
     return Arg{ &value, static_cast<u8>(sizeof(T)), static_cast<u8>(std::is_signed_v<U> ? 1 : 0) };
 }
 
@@ -91,7 +93,8 @@ extern const float silentStackAmount;
 /// above a loop printed every iteration forever, and logs in a switch's arms
 /// resolved to nothing and were dropped. `volatile` is what stops the nop being
 /// deleted, duplicated or hoisted. Costs one byte and two cycles per call site;
-/// ::PNES_LOG_NO_ANCHOR gets the old approximate behaviour back.
+/// ::PNES_LOG_NO_ANCHOR gets the old approximate behaviour back; pass
+/// lua_log_builder --no-anchor with it, or anchorless logs are dropped.
 #ifdef PNES_LOG_NO_ANCHOR
     #define PNES_LOG_ANCHOR() ((void)0)
 #else

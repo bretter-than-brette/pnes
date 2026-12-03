@@ -44,6 +44,13 @@ using namespace br0::intsh;
 /// through one call site in a trampoline is a prime LTO inlining target.
 #define NI __attribute__((noinline))
 
+/// constexpr on NES, where every byte folded away counts; plain const elsewhere.
+#ifdef TARGET_NES
+  #define cexpr constexpr
+#else
+  #define cexpr const
+#endif
+
 /// 1 where screen geometry is resolved at runtime, 0 where it is a compile-time
 /// constant. A generated UI node's position is constexpr on the latter and a
 /// mutable `atomic vec2` a Make_* call fills on the former. Mirrors uitk's own

@@ -5,8 +5,8 @@
 #include <pnes/pnes.hpp>
 
 #ifdef TARGET_NES
-inline const float silentHeapAmount  __attribute__((used, section(".pnes_log"))) = 0.0f;
-inline const float silentStackAmount __attribute__((used, section(".pnes_log"))) = 0.0f;
+inline constexpr float silentHeapAmount  __attribute__((used, section(".pnes_log"))) = 0.0f;
+inline constexpr float silentStackAmount __attribute__((used, section(".pnes_log"))) = 0.0f;
 
 #endif
 
@@ -32,8 +32,6 @@ extern atomic eGameModes gameMode;
 
 extern void (*pNMI)();
 extern void (*pIRQ)();
-
-extern u8 scratchpad[];
 
 extern atomic u16 frameCounter;
 

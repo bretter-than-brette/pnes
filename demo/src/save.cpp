@@ -34,8 +34,8 @@ const OGC_ICON_CI(icon) = {
 const char gameName[32] = "\x00";   // shift-JIS todo: the japanese are hungry for letters
 const char gameDesc[32] = "\x00";   // shift-JIS
 #else
-const char gameName[32] = "Super Mary Sisters\x00";   // ASCII
-const char gameDesc[32] = "It has Mary in it.\x00";   // ASCII
+constexpr char gameName[32] = "Super Mary Sisters\x00";   // ASCII
+constexpr char gameDesc[32] = "It has Mary in it.\x00";   // ASCII
 #endif
 #endif
 

@@ -44,11 +44,9 @@ namespace save {
     struct Response {
         bool done;
         eError err;
-    #ifndef TARGET_NES
         /// Borrowed from the backend, valid until the next GetSaveLocation call.
-        /// Absent on NES, where a battery cart's save has no name.
+        /// Null on NES, where a battery cart's save has no name.
         const char* path;
-#endif
     };
 
     Response SetMetaData(const void* src);

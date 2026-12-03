@@ -15,13 +15,11 @@
 #include <pnes/logger.hpp>
 
 
-u8 scratchpad[5];
-
 atomic u16 frameCounter = 0;
 
 // The demo entry point: one mode dispatch per present, with the NMI handler
 // each mode installs doing its vblank work.
-atomic eGameModes gameMode = eGameModes::Pregame;
+atomic auto gameMode = eGameModes::Pregame;
 
 SYSMEM oam::sprite_t OAMBuffer[64] __attribute__((aligned(256)));
 
