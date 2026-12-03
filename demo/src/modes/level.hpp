@@ -33,11 +33,13 @@ namespace level {
     void CoinAttrPush(const AttrWrite& w);
 
     void UpdateActors();
+    void PlacePlayers();   // spawns and the starting camera; after LoadLevel, before drawing
 
     void main();
 
     void FeedOAM();
 
     void nmi_handler();
+    void FlushVramOps();   // drains the streamed VRAM batch; NMI, or setup with NMI off
     void irq_handler();
 }

@@ -1,3 +1,4 @@
+from argparse import ArgumentParser
 from pathlib import Path
 from json    import load
 from xml.etree import ElementTree
@@ -125,7 +126,57 @@ def load_tmx(path: Path) -> dict:
             "layers": layers}
 
 
+def tile_classes(tmx: Path) -> dict[int, tuple[str, dict[str, str]]]:
+    """GID -> (class, properties) for every typed tile in the map's tilesets."""
+    out : dict[int, tuple[str, dict[str, str]]] = {}
+    root = ElementTree.parse(tmx).getroot()
+    for ts in root.iter("tileset"):
+        first = int(ts.get("firstgid"))
+        node = ElementTree.parse(tmx.parent / ts.get("source")).getroot() if ts.get("source") else ts
+        for tile in node.iter("tile"):
+            props = {p.get("name"): p.get("value") for p in tile.iter("property")}
+            out[first + int(tile.get("id"))] = (tile.get("type") or tile.get("class") or "", props)
+    return out
+
+
+def load_spawns(tmx: Path, players: int) -> list[tuple[int, int]]:
+    """Sprite top-left (map px, HUD excluded) per player, from PlayerSpawn objects.
+    Tile objects and points mark the feet: bottom-centre (actors.tsx objectalignment)."""
+    classes = tile_classes(tmx)
+    found : dict[int, tuple[int, int]] = {}
+    for obj in ElementTree.parse(tmx).getroot().iter("object"):
+        gid = int(obj.get("gid", "0")) & FLIP_MASK
+        cls, props = classes.get(gid, ("", {}))
+        cls   = obj.get("type") or obj.get("class") or cls
+        props = {**props, **{p.get("name"): p.get("value") for p in obj.iter("property")}}
+        if cls != "PlayerSpawn":
+            continue
+        x, y = float(obj.get("x")), float(obj.get("y"))
+        if gid == 0 and obj.find("point") is None:   # a rectangle: x, y is the sprite's top-left
+            tl = (x, y)
+        else:                                        # tile object or point: bottom-centre of a 16px sprite
+            tl = (x - 8, y - 16)
+        found[int(props.get("player", "1"))] = (round(tl[0]), round(tl[1]))
+
+    if 1 not in found:
+        print(f"  WARNING: {tmx.stem} has no player 1 PlayerSpawn; spawning at 0,0")
+        found[1] = (0, 0)
+    for n in range(2, players + 1):
+        if n not in found:
+            print(f"  WARNING: {tmx.stem} has no player {n} PlayerSpawn; using player 1's")
+            found[n] = found[1]
+    return [found[n] for n in range(1, players + 1)]
+
+
 def __main__() -> None:
+    args = ArgumentParser(description="Export Tiled levels to C initialiser lists.")
+    args.add_argument("--multiplayer", type=Path, metavar="DIR",
+                      help="also export player 2's spawn, to DIR/<level>_spawn (per build: "
+                           "include/ keeps the one-player spawn every system can use)")
+    opts = args.parse_args()
+    if opts.multiplayer:
+        opts.multiplayer.mkdir(parents=True, exist_ok=True)
+
     maps : list[Path] = sorted(tmx_path.glob("*.tmx")) or sorted(input_path.glob("*.tmj"))
 
     if maps:
@@ -177,8 +228,15 @@ def __main__() -> None:
             f"{tmj.stem}_h":  str(height),   # rows per column, checked against levelHeight
         }
 
-        for name, body in outputs.items():
-            out = output_path / name
+        # Spawns: sprite top-left in map px, one "x, y," pair per player.
+        spawns = load_spawns(tmj, 2 if opts.multiplayer else 1) if tmj.suffix == ".tmx" else [(0, 0)]
+        pairs  = [f"{x}, {y},\n" for x, y in spawns]
+        files  = [(output_path / name, body) for name, body in outputs.items()]
+        files.append((output_path / f"{tmj.stem}_spawn", pairs[0]))
+        if opts.multiplayer:
+            files.append((opts.multiplayer / f"{tmj.stem}_spawn", "".join(pairs)))
+
+        for out, body in files:
             if out.exists() and out.read_text() == body:
                 continue   # untouched, so levels.cpp isn't recompiled
             out.write_text(body)

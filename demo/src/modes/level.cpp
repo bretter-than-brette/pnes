@@ -152,6 +152,7 @@ namespace level {
         if (!levelLoaded) {
             irq::reset();    // spin reset on NES, exit on SDL3
         }
+        mmc3::CallInBlock<actor_tag>([] { PlacePlayers(); });   // sets cameraX for the draw below
 
         ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);   // both pages, before they stack
 #if ALTERNATIVE_NAMETABLE == 0
@@ -177,9 +178,11 @@ namespace level {
         constexpr u8 coinUI[] = {windows::ui + blob::ui::hud_coin, windows::ui + (blob::ui::font + 0), windows::ui + (blob::ui::font + 0)};
         ppu::WriteFromBufferToNameTable({.x = static_cast<u16>(video::viewport_tx() - sizeof(coinUI)), .y = 1}, SIZED_OBJ(coinUI), 0);
 
-        mmc3::CallInBlock<cold_tag>([] {   // the view and its lookahead; the rest streams in play
-            PopulateNameTableColumns(SeedTileCols(), 0, levelHeight);
-        });
+        // The view and its lookahead, wherever the camera starts; the rest streams in play.
+        mmc3::CallInBlock<level_code_tag>([] { ColMapSeedAt(cameraX >> 4); StreamSeed(0); });
+        ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;   // its flush would split ours mid-address
+        mmc3::CallInBlock<level_code_tag>([] { while (StreamColumns(), vramOpCount) FlushVramOps(); });
+        ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
 
         suppressNmiScroll = false;
 
@@ -191,11 +194,6 @@ namespace level {
                 audio::TrackPlay(0);
             });
         }
-
-        mmc3::CallInBlock<level_code_tag>([] {
-            ColMapSeed(0, { TileData }, { .lp = DynLengths, .dp = DynData, .progress = 0 });
-        });
-        mmc3::CallInBlock<level_code_tag>([] { StreamSeed(SeedTileCols()); });
 
         mmc3::CallInBlock<actor_tag>([] {
             player1.Start();
@@ -313,15 +311,8 @@ namespace level {
 #endif
     }
 
-    FIXED void nmi_handler() {
-        lastPort1 = port1; lastPort2 = port2;
-        oam::RefreshSprites(OAMBuffer);
-
-        rasterCameraX = cameraX;
-        rasterCameraY = cameraY;
-        hudScroll = ppu::CartesianToScroll(
-            {.x = rasterCameraX, .y = static_cast<u16>(kHudSplitRow + rasterCameraY)});
-
+    // Drains StreamColumns' batch: the NMI's job in play, setup's while it draws.
+    FIXED void FlushVramOps() {
         if (const u8 n = vramOpCount) SHADOW(ppu::PPUMASK) {
             ppu::PPUMASK = 0;
             u8 d = 0;   // runs take their tiles from VramData in order
@@ -346,6 +337,18 @@ namespace level {
 #endif
             vramOpCount = 0;
         }
+    }
+
+    FIXED void nmi_handler() {
+        lastPort1 = port1; lastPort2 = port2;
+        oam::RefreshSprites(OAMBuffer);
+
+        rasterCameraX = cameraX;
+        rasterCameraY = cameraY;
+        hudScroll = ppu::CartesianToScroll(
+            {.x = rasterCameraX, .y = static_cast<u16>(kHudSplitRow + rasterCameraY)});
+
+        FlushVramOps();
 
         if (CoinVramLen) SHADOW(ppu::PPUMASK) {
             ppu::PPUMASK = 0;

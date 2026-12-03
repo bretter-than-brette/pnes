@@ -15,6 +15,7 @@ using namespace br0::intsh;
 namespace level {
     u16 nColumns;
     u16 maxCameraX;   // derived from nColumns; see levels.hpp
+    vec2<u16> levelSpawn[2];
 
     const u8* TileData;   // static plane: flat column-major ROM array, see types.hpp
 
@@ -32,6 +33,10 @@ namespace level {
         #include "../../../tiled/include/1-1_dl"
     };
 
+    LEVEL_DATA const u16 Spawns_1_1[] = {
+        #include "1-1_spawn"   // build dir when two-player, else tiled/include
+    };
+
     constexpr u8 kHeight_1_1 =
         #include "../../../tiled/include/1-1_h"
     ;
@@ -43,7 +48,8 @@ namespace level {
 
     const Level Levels[] = {
         {TileData_1_1, sizeof(TileData_1_1) / levelHeight,
-         DynData_1_1, DynLengths_1_1, sizeof(DynLengths_1_1)}
+         DynData_1_1, DynLengths_1_1, sizeof(DynLengths_1_1),
+         Spawns_1_1, sizeof(Spawns_1_1) / (2 * sizeof(u16))}
     };
 
     NI LEVEL_CODE bool LoadLevel(const u16 n) {
@@ -59,6 +65,11 @@ namespace level {
         LoadMetatilePlanes();
 
         mmc3::SwitchBank(mmc3::window2Control, LevelDataBank(n));
+        const u16* sp = Levels[n].Spawns;   // LEVEL_DATA: readable now window 2 holds it
+        for (u8 i = 0; i < 2; ++i) {
+            const u8 k = i < Levels[n].nSpawns ? i : 0;   // one-player export: player 2 shares 1's
+            levelSpawn[i] = { sp[k * 2], sp[k * 2 + 1] };
+        }
         return true;
     }
 

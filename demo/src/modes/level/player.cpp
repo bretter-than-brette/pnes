@@ -326,6 +326,27 @@ ACTORS static void UpdateCameraY() {
 #endif
 }
 
+// Players to the level's spawns; the camera centres on player 1 as far as the level allows.
+NI ACTORS void PlacePlayers() {
+    const u16 x      = levelSpawn[0].x;
+    const u16 centre = static_cast<u16>(video::viewport_px() >> 1);   // ShiftX's scroll point
+    u16 cam = x > centre ? static_cast<u16>(x - centre) : 0;
+    if (cam > maxCameraX) cam = maxCameraX;
+    cameraX = cam;
+
+    const u16 maxSx = static_cast<u16>(video::viewport_px() - 16);
+    const u16 sx    = static_cast<u16>(x - cam);
+    player1.actor.screen.x     = static_cast<oam::oam_t>(sx < maxSx ? sx : maxSx);
+    player1.actor.worldSpace.x = static_cast<u16>((cam + player1.actor.screen.x) << 3);
+    player1.actor.worldSpace.y = static_cast<u16>((levelSpawn[0].y + kHudPx) << 3);
+#ifdef PLAYER2_SUPPORTED
+    player2.actor.worldSpace.x = static_cast<u16>(levelSpawn[1].x << 3);
+    player2.actor.worldSpace.y = static_cast<u16>((levelSpawn[1].y + kHudPx) << 3);
+    PlayerFollowCamera(&player2);   // its screen x; pulled on-screen if the spawns are far apart
+#endif
+    UpdateCameraY();
+}
+
 ACTORS void UpdateActors() {
     player1.Update();
 #ifdef PLAYER2_SUPPORTED

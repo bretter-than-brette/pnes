@@ -45,6 +45,8 @@ const u8* ColMapColumn(u16 col);
 void ColMapStamp(u8 slot, Cursor& stat, DynamicCursor& dyn);
 
 void ColMapSeed(u16 leftCol, Cursor stat, DynamicCursor dyn);
+// Seeds the window as ColMapTrack(camLeftCol) would hold it, cursors walked from column 0.
+void ColMapSeedAt(u16 camLeftCol);
 
 void ColMapTrack(u16 camLeftCol);
 

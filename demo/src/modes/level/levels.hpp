@@ -26,6 +26,7 @@ namespace level {
     extern u16 maxCameraX;
     extern const u8* TileData;
     extern const Level Levels[];
+    extern vec2<u16> levelSpawn[2];   // sprite top-left per player, map px; set by LoadLevel
     bool LoadLevel(u16 n);
 
     // Pixel height of the scrolling playfield under the HUD.

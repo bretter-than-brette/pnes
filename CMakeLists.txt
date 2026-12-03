@@ -724,6 +724,17 @@ FAMISTUDIO_CFG_SFX_STREAMS, so the two cannot disagree.")
     file(GLOB DEMO_GAMEOPTIONS_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/gen/gameOptions/nes/*.cpp)
     list(APPEND DEMO_C_SOURCES ${DEMO_GAMEOPTIONS_SOURCES})
 
+    # Pass 1 compiles levels.cpp too: it needs NES's two-player spawns, so it waits on them.
+    find_program(PNES_PYTHON3 NAMES python3 python)
+    file(GLOB PASS1_LEVEL_MAPS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/tiled/tilemaps/*.tmx)
+    set(PASS1_LEVEL_DEPS)
+    if(PNES_PYTHON3)
+        foreach(PASS1_LEVEL_MAP ${PASS1_LEVEL_MAPS})
+            get_filename_component(PASS1_LEVEL_STEM ${PASS1_LEVEL_MAP} NAME_WE)
+            list(APPEND PASS1_LEVEL_DEPS ${CMAKE_BINARY_DIR}/levels/${PASS1_LEVEL_STEM}_spawn)
+        endforeach()
+    endif()
+
     set(PASS1_ELF ${CMAKE_BINARY_DIR}/demo_pass1.elf)
     add_custom_command(
             OUTPUT ${PASS1_ELF}
@@ -738,6 +749,8 @@ FAMISTUDIO_CFG_SFX_STREAMS, so the two cannot disagree.")
             -I${CMAKE_SOURCE_DIR}/include/umbrella
             -I${CMAKE_BINARY_DIR}/famistudio_include
             -I${CMAKE_BINARY_DIR}/gen
+            -I${CMAKE_BINARY_DIR}/levels
+            -I${CMAKE_SOURCE_DIR}/demo/tiled/include
             -I${intsh_SOURCE_DIR}
             -I${tuple_SOURCE_DIR}
             -I${consh_SOURCE_DIR}
@@ -752,6 +765,7 @@ FAMISTUDIO_CFG_SFX_STREAMS, so the two cannot disagree.")
             ${DEMO_ASM_OBJECTS}
             ${DEMO_C_SOURCES}
             ${NES_SFX_LIST_HPP}
+            ${PASS1_LEVEL_DEPS}
             COMMENT "Linking diagnostic ELF for ZP/BSS measurement"
             VERBATIM
     )
@@ -2375,19 +2389,37 @@ file(GLOB LEVEL_EXPORT_MAPS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/tiled/til
 if(NOT LEVEL_EXPORT_MAPS)
     file(GLOB LEVEL_EXPORT_MAPS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/tiled/exports/*.tmj)
 endif()
+# Two-player spawns go per build; mirrors PLAYER2_SUPPORTED in demo/src/modes/level/player.hpp.
+get_target_property(LEVEL_EXPORT_DEFS pnes INTERFACE_COMPILE_DEFINITIONS)
+set(LEVEL_EXPORT_MULTIPLAYER ON)
+foreach(LEVEL_EXPORT_ONE_PLAYER TARGET_GBA TARGET_NDS TARGET_CTR)
+    if(LEVEL_EXPORT_ONE_PLAYER IN_LIST LEVEL_EXPORT_DEFS)
+        set(LEVEL_EXPORT_MULTIPLAYER OFF)
+    endif()
+endforeach()
+set(LEVEL_EXPORT_SPAWN_DIR ${CMAKE_BINARY_DIR}/levels)
 set(LEVEL_EXPORT_OUTPUTS)
 foreach(LEVEL_EXPORT_MAP ${LEVEL_EXPORT_MAPS})
     get_filename_component(LEVEL_EXPORT_STEM ${LEVEL_EXPORT_MAP} NAME_WE)
-    foreach(LEVEL_EXPORT_SUFFIX st dt dl h)
+    foreach(LEVEL_EXPORT_SUFFIX st dt dl h spawn)
         list(APPEND LEVEL_EXPORT_OUTPUTS ${CMAKE_SOURCE_DIR}/demo/tiled/include/${LEVEL_EXPORT_STEM}_${LEVEL_EXPORT_SUFFIX})
     endforeach()
+    if(LEVEL_EXPORT_MULTIPLAYER)
+        list(APPEND LEVEL_EXPORT_OUTPUTS ${LEVEL_EXPORT_SPAWN_DIR}/${LEVEL_EXPORT_STEM}_spawn)
+    endif()
 endforeach()
+set(LEVEL_EXPORT_ARGS)
 find_program(PNES_PYTHON3 NAMES python3 python)
+if(LEVEL_EXPORT_MULTIPLAYER AND PNES_PYTHON3)
+    set(LEVEL_EXPORT_ARGS --multiplayer ${LEVEL_EXPORT_SPAWN_DIR})
+    target_include_directories(${DEMO_EXE_TARGET} PRIVATE ${LEVEL_EXPORT_SPAWN_DIR})   # ahead of include/
+endif()
+target_include_directories(${DEMO_EXE_TARGET} PRIVATE ${CMAKE_SOURCE_DIR}/demo/tiled/include)
 if(PNES_PYTHON3)
     add_custom_command(
             OUTPUT ${CMAKE_BINARY_DIR}/level-export.stamp
             BYPRODUCTS ${LEVEL_EXPORT_OUTPUTS}
-            COMMAND ${PNES_PYTHON3} ${CMAKE_SOURCE_DIR}/demo/tiled/rle_compress.py
+            COMMAND ${PNES_PYTHON3} ${CMAKE_SOURCE_DIR}/demo/tiled/rle_compress.py ${LEVEL_EXPORT_ARGS}
             COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_BINARY_DIR}/level-export.stamp
             DEPENDS ${LEVEL_EXPORT_INPUTS}
             COMMENT "Exporting Tiled levels"

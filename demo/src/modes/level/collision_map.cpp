@@ -122,6 +122,15 @@ NI LEVEL_CODE void ColMapSeed(const u16 leftCol, Cursor stat, DynamicCursor dyn)
     colRightDyn  = dyn;
 }
 
+NI LEVEL_CODE void ColMapSeedAt(const u16 camLeftCol) {
+    const u16 maxBase = nColumns > ColMapWidth() ? static_cast<u16>(nColumns - ColMapWidth()) : 0;
+    u16 base = camLeftCol > 4 ? static_cast<u16>(camLeftCol - 4) : 0;   // ColMapTrack's lead
+    if (base > maxBase) base = maxBase;
+    DynamicCursor dyn{ DynLengths, DynData, 0 };
+    for (u16 c = 0; c < base; ++c) DynSkip(dyn, levelHeight);
+    ColMapSeed(base, { TileData + base * levelHeight }, dyn);
+}
+
 AI
 static void AdvancePairBackward(Cursor& s, DynamicCursor& d) {
     s.dp -= levelHeight;
