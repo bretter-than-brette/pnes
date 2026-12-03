@@ -43,9 +43,21 @@ ACTORS static u16 ActorPY(const Actor* self) { return self->worldSpace.y >> 3; }
 // World Y wraps at 512px: falling out of the 480px world comes back in at the top.
 constexpr u16 kWorldYMask = 0xFFF;
 
-ACTORS static bool IsBlocked(const Actor* self, const u16 wx, const u16 wy) {
-    return level::Blocked(static_cast<u16>(wx + self->GetInsetX()), static_cast<u16>(wy + self->GetInsetY()),
-                          self->GetSize(), /*collectBlocks=*/false);
+// Only cells the hitbox newly enters count, so a wedged player can fall or walk out.
+ACTORS static bool EntersSolidRow(const Actor* self, const u16 tx, const u16 py, const i8 dy) {
+    const u16 top = static_cast<u16>(py + self->GetInsetY());
+    const u16 e0  = dy > 0 ? static_cast<u16>(top + self->GetSize().y - 1) : top;
+    const u16 e1  = static_cast<u16>(e0 + dy);
+    if (!((e0 ^ e1) >> 4)) return false;
+    return level::Blocked(static_cast<u16>(tx + self->GetInsetX()), e1, {self->GetSize().x, 1}, false);
+}
+
+ACTORS static bool EntersSolidCol(const Actor* self, const u16 tx, const u16 py, const i8 dx) {
+    const u16 left = static_cast<u16>(tx + self->GetInsetX());
+    const u16 e0   = dx > 0 ? static_cast<u16>(left + self->GetSize().x - 1) : left;
+    const u16 e1   = static_cast<u16>(e0 + dx);
+    if (!((e0 ^ e1) >> 4)) return false;
+    return level::Blocked(e1, static_cast<u16>(py + self->GetInsetY()), {1, self->GetSize().y}, false);
 }
 
 ACTORS static void PushCoinVram(const CoinPick& pick) {
@@ -79,8 +91,7 @@ ACTORS static void ProcessMovement(Player* p, const vec2<i8> moveForce, const u1
         const int rawY = static_cast<int>(self->worldSpace.y) + moveForce.y;
         const i16 dy   = static_cast<i16>(rawY >> 3) - static_cast<i16>(self->worldSpace.y >> 3);
         if (dy) {
-            const u16 ny = static_cast<u16>(ActorPY(self) + dy);
-            const bool hit = dy == 1 ? blockedBelow : IsBlocked(self, tx, ny);
+            const bool hit = dy == 1 ? blockedBelow : EntersSolidRow(self, tx, ActorPY(self), static_cast<i8>(dy));
             if (!hit) {
                 self->worldSpace.y = static_cast<u16>(rawY) & kWorldYMask;
             } else {
@@ -102,7 +113,7 @@ ACTORS static void ProcessMovement(Player* p, const vec2<i8> moveForce, const u1
     }
 
     if (rawX < 0 || (dx < 0 && tx == 0)) { self->moveForce.x = 0; return; }
-    if (IsBlocked(self, static_cast<u16>(static_cast<i16>(tx) + dx), ActorPY(self))) {
+    if (EntersSolidCol(self, tx, ActorPY(self), static_cast<i8>(dx))) {
         self->moveForce.x = 0;
         return;
     }
@@ -149,7 +160,7 @@ ACTORS void Player::Update() {
     debug::SetColour(debug::colour::GREEN);   // physics
     profile_end(PlayerCamera);
     profile_begin(PlayerPhysics);
-    const bool blockedBelow = IsBlocked(self, tx, static_cast<u16>(ActorPY(self) + 1));
+    const bool blockedBelow = EntersSolidRow(self, tx, ActorPY(self), 1);
     bool grounded = blockedBelow;
 
     const u8   port     = PlayerPort(this);
