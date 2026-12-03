@@ -162,25 +162,37 @@ ACTORS static void ProcessMovement(Player* p, const vec2<i8> moveForce, const u1
     ShiftX(p, dx, rawX);
 }
 
-// Overlapping a solid by up to kSlack px at a side pushes the player out; both sides at once is a crush.
+// Any side overlap pushes the player toward the clear side, at most kSlack px a frame.
 NI ACTORS static bool SideSolid(const Actor* self, const u8 dx) {
     return level::Blocked(static_cast<u16>(ActorTX(self) + (kPlayerBox.collisionInsetX + dx)),
                           static_cast<u16>(ActorPY(self) + kPlayerBox.collisionInsetY),
                           {1, kPlayerBox.collisionShape.y}, false);
 }
 
+// Returns true when crushed: solid at both sides, or buried in one block with ground below.
 NI ACTORS static bool EdgePush(Player* p) {
     Actor* self = &p->actor;
     constexpr u8 w = kPlayerBox.collisionShape.x;
-    const u8 lo = static_cast<u8>(static_cast<u8>(self->worldSpace.x >> 3) + kPlayerBox.collisionInsetX) & 15;
-    const u8 ro = static_cast<u8>(lo + w - 1) & 15;
-    i8 push = 0;
-    if (lo >= 16 - kSlack && SideSolid(self, 0)) push = static_cast<i8>(16 - lo);
-    if (ro < kSlack && SideSolid(self, w - 1)) {
-        if (push || ActorTX(self) < kSlack) return true;   // crushed, or no room at the left edge
-        push = static_cast<i8>(-1 - ro);
+    const u16 tx = ActorTX(self);
+    const u16 py = ActorPY(self);
+    if (!level::Blocked(static_cast<u16>(tx + kPlayerBox.collisionInsetX), static_cast<u16>(py + kPlayerBox.collisionInsetY),
+                        kPlayerBox.collisionShape, false)) return false;   // the usual case: one lookup
+    const u8 lo = static_cast<u8>(static_cast<u8>(tx) + kPlayerBox.collisionInsetX) & 15;
+    const bool left  = SideSolid(self, 0);
+    const bool right = SideSolid(self, w - 1);
+    i8 push;
+    if (left && right) {
+        if (lo + (w - 1) >= 16) return true;                   // two blocks: sandwiched
+        return EntersSolidRow(tx, py, 1);                      // one block: fall out, or crushed on ground
     }
-    if (!push) return false;
+    if (left) {
+        const u8 depth = static_cast<u8>(16 - lo);
+        push = static_cast<i8>(depth < kSlack ? depth : kSlack);
+    } else {
+        const u8 depth = static_cast<u8>(((lo + w - 1) & 15) + 1);
+        if (tx < kSlack) return true;                          // no room at the world's left edge
+        push = static_cast<i8>(-(depth < kSlack ? depth : kSlack));
+    }
     if ((self->moveForce.x < 0) != (push < 0)) self->moveForce.x = 0;   // stop driving into it
     ShiftX(p, push, static_cast<int>(self->worldSpace.x & ~7) + push * 8);
     return false;

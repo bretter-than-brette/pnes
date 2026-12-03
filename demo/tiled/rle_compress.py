@@ -2,9 +2,10 @@ from pathlib import Path
 from json    import load
 from xml.etree import ElementTree
 
-tmx_path    : Path = Path("tilemaps")   # Tiled's own maps, read directly
-input_path  : Path = Path("exports")    # .tmj exports, used only when no .tmx exists
-output_path : Path = Path("include")
+base        : Path = Path(__file__).resolve().parent   # runs from any cwd (the build calls it)
+tmx_path    : Path = base / "tilemaps"   # Tiled's own maps, read directly
+input_path  : Path = base / "exports"    # .tmj exports, used only when no .tmx exists
+output_path : Path = base / "include"
 
 DYN_RUN_CAPACITY : int = 512   # DynRunCapacity in dynamic.hpp
 
@@ -177,8 +178,10 @@ def __main__() -> None:
         }
 
         for name, body in outputs.items():
-            with open(output_path / name, "w") as f:
-                f.write(body)
+            out = output_path / name
+            if out.exists() and out.read_text() == body:
+                continue   # untouched, so levels.cpp isn't recompiled
+            out.write_text(body)
 
 
 if __name__ == "__main__":

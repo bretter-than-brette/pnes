@@ -214,35 +214,44 @@ namespace level {
     }
 
     LEVEL_CODE void main() {
-        InColdBank(EnterLevelSetup);
-        irq::EnableInterrupts();
-        video::WaitForPresent();   // last real NMI: arms the HUD IRQ that starts the chain
-        ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;
-        while (!quit && !playerDied) {
-            profile_begin(Frame);   // pnes.lua's per-frame sample boundary
-            input::PollControllers(&port1, &port2);
-            if (port1 & input::START && (port1 ^ lastPort1) & input::START) {
-                paused = !paused;
+        for (;;) {
+            InColdBank(EnterLevelSetup);
+            irq::EnableInterrupts();
+            video::WaitForPresent();   // last real NMI: arms the HUD IRQ that starts the chain
+            ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;
+            while (!quit && !playerDied) {
+                profile_begin(Frame);   // pnes.lua's per-frame sample boundary
+                input::PollControllers(&port1, &port2);
+                if (port1 & input::START && (port1 ^ lastPort1) & input::START) {
+                    paused = !paused;
+                }
+
+                mmc3::Call<UpdateActors>();
+                { debug::Zone zone{debug::colour::DARK};   profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
+                { debug::Zone zone{debug::colour::CYAN};   profile(StreamColumns); StreamColumns(); }
+                { debug::Zone zone{debug::colour::MAGENTA}; profile(Audio);
+                  mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); }); }
+                { debug::Zone zone{debug::colour::BLUE};   profile(FeedOAM);
+                  mmc3::Call<FeedOAM>(); }
+
+                profile_end(Frame);
+                video::WaitForPresent();   // untinted rows below the last zone = headroom
             }
 
-            mmc3::Call<UpdateActors>();
-            { debug::Zone zone{debug::colour::DARK};   profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
-            { debug::Zone zone{debug::colour::CYAN};   profile(StreamColumns); StreamColumns(); }
-            { debug::Zone zone{debug::colour::MAGENTA}; profile(Audio);
-              mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); }); }
-            { debug::Zone zone{debug::colour::BLUE};   profile(FeedOAM);
-              mmc3::Call<FeedOAM>(); }
+            // Stop the IRQ chain and blank the screen, as the title does before setup.
+            irq::DisableInterrupts();
+            mmc3::AcknowledgeScanlineIRQ();
+            ppu::PPUMASK  = 0;
+            ppu::PPUCTRL  = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;   // setup and other modes run on NMI
+            irq::EnableInterrupts();   // safe: no scanline IRQs while rendering is off
+            if (!playerDied) return;
 
-            profile_end(Frame);
-            video::WaitForPresent();   // untinted rows below the last zone = headroom
-        }
-        mmc3::AcknowledgeScanlineIRQ();   // stop the chain; other modes expect NMI
-        ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
-        if (playerDied) {   // gameMode stays Level, so main re-enters at the spawn
+            // Died: no progression, rerun setup from the spawn.
             playerDied = false;
             paused     = false;
             cameraX    = 0;
             cameraY    = 0;
+            CoinVramReset();
             player1    = Player{};
 #ifdef PLAYER2_SUPPORTED
             player2    = Player{};

@@ -2365,3 +2365,37 @@ else()
     set(DEMO_EXE_TARGET demo)
 endif()
 target_compile_options(${DEMO_EXE_TARGET} PRIVATE -include ${CMAKE_SOURCE_DIR}/demo/src/graphics/charmaps.hpp)
+
+# level-export -- re-runs demo/tiled/rle_compress.py when any Tiled file changes.
+# Outputs only change when the level data does; the stamp tracks the run itself.
+file(GLOB_RECURSE LEVEL_EXPORT_INPUTS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/tiled/*)
+list(FILTER LEVEL_EXPORT_INPUTS EXCLUDE REGEX "/demo/tiled/(include|__pycache__)/")
+# Declared as byproducts so Ninja re-checks levels.cpp in the same build.
+file(GLOB LEVEL_EXPORT_MAPS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/tiled/tilemaps/*.tmx)
+if(NOT LEVEL_EXPORT_MAPS)
+    file(GLOB LEVEL_EXPORT_MAPS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/tiled/exports/*.tmj)
+endif()
+set(LEVEL_EXPORT_OUTPUTS)
+foreach(LEVEL_EXPORT_MAP ${LEVEL_EXPORT_MAPS})
+    get_filename_component(LEVEL_EXPORT_STEM ${LEVEL_EXPORT_MAP} NAME_WE)
+    foreach(LEVEL_EXPORT_SUFFIX st dt dl h)
+        list(APPEND LEVEL_EXPORT_OUTPUTS ${CMAKE_SOURCE_DIR}/demo/tiled/include/${LEVEL_EXPORT_STEM}_${LEVEL_EXPORT_SUFFIX})
+    endforeach()
+endforeach()
+find_program(PNES_PYTHON3 NAMES python3 python)
+if(PNES_PYTHON3)
+    add_custom_command(
+            OUTPUT ${CMAKE_BINARY_DIR}/level-export.stamp
+            BYPRODUCTS ${LEVEL_EXPORT_OUTPUTS}
+            COMMAND ${PNES_PYTHON3} ${CMAKE_SOURCE_DIR}/demo/tiled/rle_compress.py
+            COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_BINARY_DIR}/level-export.stamp
+            DEPENDS ${LEVEL_EXPORT_INPUTS}
+            COMMENT "Exporting Tiled levels"
+            VERBATIM
+    )
+    add_custom_target(level-export DEPENDS ${CMAKE_BINARY_DIR}/level-export.stamp)
+    add_dependencies(${DEMO_EXE_TARGET} level-export)
+else()
+    message(STATUS "pnes: python3 not found -- skipping level export, so the "
+                   "committed demo/tiled/include/ files are used as-is")
+endif()
