@@ -30,7 +30,7 @@ MEMORY {
 
   prg_rom_options : ORIGIN = 0x00098000, LENGTH = 0x2000  /* bank 8, window 1 */
 
-  prg_rom_empty_1 : ORIGIN = 0x000a8000, LENGTH = 0x2000  /* bank 9, window 1 */
+  prg_rom_title : ORIGIN = 0x000a8000, LENGTH = 0x2000  /* bank 9, window 1 */
   prg_rom_empty_2 : ORIGIN = 0x000b8000, LENGTH = 0x2000  /* bank 10, window 1 */
   prg_rom_empty_3 : ORIGIN = 0x000c8000, LENGTH = 0x2000  /* bank 11, window 1 */
   prg_rom_empty_4 : ORIGIN = 0x000d8000, LENGTH = 0x2000  /* bank 12, window 1 */
@@ -71,8 +71,8 @@ __space_origin_prg_rom_level_graphics = ORIGIN(prg_rom_level_graphics);
 __space_length_prg_rom_level_graphics = LENGTH(prg_rom_level_graphics);
 __space_origin_prg_rom_options = ORIGIN(prg_rom_options);
 __space_length_prg_rom_options = LENGTH(prg_rom_options);
-__space_origin_prg_rom_empty_1 = ORIGIN(prg_rom_empty_1);
-__space_length_prg_rom_empty_1 = LENGTH(prg_rom_empty_1);
+__space_origin_prg_rom_title = ORIGIN(prg_rom_title);
+__space_length_prg_rom_title = LENGTH(prg_rom_title);
 __space_origin_prg_rom_empty_2 = ORIGIN(prg_rom_empty_2);
 __space_length_prg_rom_empty_2 = LENGTH(prg_rom_empty_2);
 __space_origin_prg_rom_empty_3 = ORIGIN(prg_rom_empty_3);
@@ -128,7 +128,7 @@ SECTIONS {
   .prg_rom_level_graphics : { *(.prg_rom_level_graphics .prg_rom_level_graphics.*) } >prg_rom_level_graphics
 
   .prg_rom_options : { *(.prg_rom_options .prg_rom_options.*) } >prg_rom_options
-  .prg_rom_empty_1 : { *(.prg_rom_empty_1 .prg_rom_empty_1.*) } >prg_rom_empty_1
+  .prg_rom_title : { *(.prg_rom_title .prg_rom_title.*) } >prg_rom_title
   .prg_rom_empty_2 : { *(.prg_rom_empty_2 .prg_rom_empty_2.*) } >prg_rom_empty_2
   .prg_rom_empty_3 : { *(.prg_rom_empty_3 .prg_rom_empty_3.*) } >prg_rom_empty_3
   .prg_rom_empty_4 : { *(.prg_rom_empty_4 .prg_rom_empty_4.*) } >prg_rom_empty_4
@@ -187,7 +187,7 @@ OUTPUT_FORMAT {
   FULL(prg_rom_level_dynamic)
   FULL(prg_rom_level_graphics)
   FULL(prg_rom_options)
-  FULL(prg_rom_empty_1)
+  FULL(prg_rom_title)
   FULL(prg_rom_empty_2)
   FULL(prg_rom_empty_3)
   FULL(prg_rom_empty_4)

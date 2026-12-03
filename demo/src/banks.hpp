@@ -8,6 +8,7 @@ struct audio_data_tag {};
 struct level_code_tag {};
 struct cold_tag  {};
 struct title_tag {};
+struct options_tag {};
 struct actor_tag {};
 
 inline u8 LevelDataBank(const u16 levelIndex) {
@@ -43,7 +44,11 @@ template <> struct mmc3::bank_layout<cold_tag> {
 };
 
 template <> struct mmc3::bank_layout<title_tag> {
-    static constexpr mmc3::section_t section() { return { 0x00058000u, 0x2000u }; }
+    static constexpr mmc3::section_t section() { return { 0x000a8000u, 0x2000u }; }
+};
+
+template <> struct mmc3::bank_layout<options_tag> {
+    static constexpr mmc3::section_t section() { return { 0x00098000u, 0x2000u }; }
 };
 
 template <> struct mmc3::bank_layout<actor_tag> {
@@ -73,6 +78,9 @@ template <> struct mmc3::bank_layout<actor_tag> {
 #ifndef TARGET_NES
 #define TITLE CREATE_SEGMENT_KEYWORD("")
 #define TITLE_DATA CREATE_SEGMENT_KEYWORD("")
+#ifndef OPTIONS
+#define OPTIONS CREATE_SEGMENT_KEYWORD("")
+#endif
 #endif
 
 #define LEVEL_CODE CREATE_SEGMENT_KEYWORD(".prg_rom_level_code")

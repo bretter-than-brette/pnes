@@ -116,6 +116,25 @@ namespace title {
     static void nmi_handler_locked();
     static void nmi_handler_lockAnimReverse();
     static void nmi_handler_fadeFromOptions();
+
+    // The handlers live in the title and options banks; the resident stub maps
+    // the right one, so an NMI is safe whatever bank the title loop is in. One
+    // byte picks handler and bank together, so a write can't be seen half-done.
+    enum NmiState : u8 {
+        kIdle, kDrawPlayMode, kDrawMenu,                                  // title bank
+        kFadeToOptions, kLockOptions, kLockAnim, kLocked, kLockAnimReverse, kFadeFromOptions,   // options bank
+    };
+    constexpr u8 kFirstOptionsNmi = kFadeToOptions;
+    static atomic NmiState nmiState;
+    static void (* const kTitleNmi[])() = { nmi_handler, nmi_handler_drawPlayMode, nmi_handler_drawMenu };
+    static void (* const kOptionsNmi[])() = { nmi_handler_fadeToOptions, nmi_handler_lockOptions,
+        nmi_handler_lockAnim, nmi_handler_locked, nmi_handler_lockAnimReverse, nmi_handler_fadeFromOptions };
+
+    static void NmiStub() {
+        const u8 s = nmiState;
+        if (s < kFirstOptionsNmi) mmc3::CallInBlock<title_tag>([s] { kTitleNmi[s](); });
+        else                      mmc3::CallInBlock<options_tag>([s] { kOptionsNmi[s - kFirstOptionsNmi](); });
+    }
 #if TARGET_GC
     static void ApplyWidescreenChange(bool on);
 #endif
@@ -425,7 +444,8 @@ namespace title {
             OAMBuffer[kCornerSlot + i].attributes = ui::impl::kCornerAttributes;
         }
         pIRQ = irq_handler;
-        pNMI = nmi_handler;
+        nmiState = kIdle;
+        pNMI     = NmiStub;
         log("title::main: pIRQ/pNMI set");
 
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::dynamicLevelTiles::__lma>()>(mmc3::chr2Control);   // R2, PPU $0000
@@ -542,14 +562,14 @@ namespace title {
                         case NewGame:
                         case Continue:
                             playModeActive = true;
-                            pNMI = nmi_handler_drawPlayMode;
+                            nmiState = kDrawPlayMode;
                             break;
 
                         case Options:
                             fadePhase = 0;
                             fadeFrameCounter = 0;
                             optionsLocked = true;
-                            pNMI = nmi_handler_fadeToOptions;
+                            nmiState = kFadeToOptions;
                             break;
 
 #if defined(TARGET_MACOS) || defined(TARGET_WINDOWS) || defined(TARGET_LINUX)
@@ -565,9 +585,9 @@ namespace title {
                 if (pressed & input::B && playModeActive) {
                     ui::impl::PostSfx(sfx::deselect);
                     playModeActive = false;
-                    pNMI = nmi_handler_drawMenu;
+                    nmiState = kDrawMenu;
                 }
-            } else if (pNMI == nmi_handler_locked) {
+            } else if (nmiState == kLocked) {
                 // The options page, once it has settled: every branch below
                 // resolves against the resting scroll, which is not where the
                 // frame is until this handler has the screen.
@@ -637,7 +657,7 @@ namespace title {
                             prevInputs = static_cast<u8>(back1 | back2);
                         }
 #endif
-                        pNMI = nmi_handler_lockAnimReverse;
+                        nmiState = kLockAnimReverse;
                     }
                 } else if (pressed & input::B) {
                     ui::impl::PostSfx(sfx::deselect);
@@ -669,7 +689,7 @@ namespace title {
         ArmSplitIRQFor(SplitRow());
     }
 
-    void nmi_handler() {
+    TITLE void nmi_handler() {
         ui::impl::AnimateSelector();
         oam::RefreshSprites(OAMBuffer);
 
@@ -679,7 +699,7 @@ namespace title {
         ArmSplitIRQ();
     }
 
-    static void nmi_handler_drawPlayMode() {
+    TITLE static void nmi_handler_drawPlayMode() {
         gen::title::TitleOptions::Erase();
         gen::gameOptions::gameOptions::Draw();
         DrawPlayModeSelector();
@@ -687,10 +707,10 @@ namespace title {
         BankPreviewTiles();
         ArmSplitIRQ();
 
-        pNMI = nmi_handler;
+        nmiState = kIdle;
     }
 
-    static void nmi_handler_drawMenu() {
+    TITLE static void nmi_handler_drawMenu() {
         gen::gameOptions::gameOptions::Erase();
         gen::title::TitleOptions::Draw();
         DrawTitleSelector();
@@ -698,7 +718,7 @@ namespace title {
         BankPreviewTiles();
         ArmSplitIRQ();
 
-        pNMI = nmi_handler;
+        nmiState = kIdle;
     }
 
     static u8 FadeStep(const u8 colour) {
@@ -706,7 +726,7 @@ namespace title {
         return static_cast<u8>(colour - 0x10);
     }
 
-    static void BuildPaletteFadePhases() {
+    TITLE static void BuildPaletteFadePhases() {
         CallLevelGraphics([] {
             u8* dst = paletteFadePhases[0];
             *dst++ = BGColours[0]; *dst++ = BGColours[1]; *dst++ = BGColours[2]; *dst++ = BGColours[3];
@@ -811,7 +831,7 @@ namespace title {
     }
 #endif
 
-    static void nmi_handler_fadeToOptions() {
+    OPTIONS static void nmi_handler_fadeToOptions() {
         ui::impl::AnimateSelector();
         oam::RefreshSprites(OAMBuffer);
         mmc3::AcknowledgeScanlineIRQ();
@@ -832,11 +852,11 @@ namespace title {
 
         if (!stillFading) {
             if constexpr (!kUiOnOwnPanel) ParkStandingSprites();
-            pNMI = nmi_handler_lockOptions;
+            nmiState = kLockOptions;
         }
     }
 
-    static void nmi_handler_lockOptions() {
+    OPTIONS static void nmi_handler_lockOptions() {
         ui::impl::ParkSelector();
         gen::title::TitleOptions::Erase();
         mmc3::AcknowledgeScanlineIRQ();
@@ -856,14 +876,14 @@ namespace title {
         if constexpr (kUiOnOwnPanel) {
             lockAnimScanline = 0;
             PlaceOptionsCorners();
-            pNMI = nmi_handler_locked;
+            nmiState = kLocked;
             return;
         }
 
-        pNMI = nmi_handler_lockAnim;
+        nmiState = kLockAnim;
     }
 
-    static void nmi_handler_lockAnim() {
+    OPTIONS static void nmi_handler_lockAnim() {
         ui::impl::AnimateSelector();
         oam::RefreshSprites(OAMBuffer);
 
@@ -875,11 +895,11 @@ namespace title {
 
         if (lockAnimScanline == 0) {
             PlaceOptionsCorners();
-            pNMI = nmi_handler_locked;
+            nmiState = kLocked;
         }
     }
 
-    static void nmi_handler_locked() {
+    OPTIONS static void nmi_handler_locked() {
         ui::impl::AnimateSelector();
         ui::impl::AnimateCorners();
         SpendCanvasInput();
@@ -898,7 +918,7 @@ namespace title {
         BankMenuTiles();
     }
 
-    static void nmi_handler_lockAnimReverse() {
+    OPTIONS static void nmi_handler_lockAnimReverse() {
         ui::impl::AnimateSelector();
         ParkOptionsCorners();
         oam::RefreshSprites(OAMBuffer);
@@ -921,7 +941,7 @@ namespace title {
 
             fadeFrameCounter = 0;
             if constexpr (!kUiOnOwnPanel) PlaceStandingSprites();
-            pNMI = nmi_handler_fadeFromOptions;
+            nmiState = kFadeFromOptions;
             return;
         }
 
@@ -929,7 +949,7 @@ namespace title {
         BankMenuTiles();
     }
 
-    static void nmi_handler_fadeFromOptions() {
+    OPTIONS static void nmi_handler_fadeFromOptions() {
         ui::impl::AnimateSelector();
         oam::RefreshSprites(OAMBuffer);
 
@@ -948,7 +968,7 @@ namespace title {
 
         if (!stillFading) {
             optionsLocked = false;
-            pNMI = nmi_handler;
+            nmiState = kIdle;
         }
     }
 
@@ -997,7 +1017,7 @@ namespace title {
         }
     }
 
-    static NI void DrawLevelPreview() {
+    TITLE static NI void DrawLevelPreview() {
         using namespace level;
 
         if (const bool loaded = mmc3::CallInBlock<level_code_tag>([] { return LoadLevel(0); }); !loaded) return;

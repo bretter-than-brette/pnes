@@ -44,7 +44,8 @@ ACTORS static u16 ActorPY(const Actor* self) { return self->worldSpace.y >> 3; }
 constexpr u16 kWorldYMask = 0xFFF;
 
 ACTORS static bool IsBlocked(const Actor* self, const u16 wx, const u16 wy) {
-    return level::Blocked(static_cast<u16>(wx + self->GetInsetX()), wy, self->GetSize(), /*collectBlocks=*/false);
+    return level::Blocked(static_cast<u16>(wx + self->GetInsetX()), static_cast<u16>(wy + self->GetInsetY()),
+                          self->GetSize(), /*collectBlocks=*/false);
 }
 
 ACTORS static void PushCoinVram(const CoinPick& pick) {
@@ -67,7 +68,7 @@ ACTORS static void PushCoinVram(const CoinPick& pick) {
 
 ACTORS static void CollectCoinsFor(const Actor* self, const u8 who) {
     const u16 px = static_cast<u16>(ActorTX(self) + self->GetInsetX());
-    if (CollectCoins(who, px, ActorPY(self), self->GetSize())) PushCoinVram(coinPick);
+    if (CollectCoins(who, px, static_cast<u16>(ActorPY(self) + self->GetInsetY()), self->GetSize())) PushCoinVram(coinPick);
 }
 
 ACTORS static void ProcessMovement(Player* p, const vec2<i8> moveForce, const u16 tx,

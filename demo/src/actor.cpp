@@ -17,7 +17,7 @@ ACTORS void Actor::Move(const vec2<i8> delta /* sub px */) {
                        && (worldSpace.y >> 7) < static_cast<u16>(level::levelHeight);
 
     if (inField) {
-        const bool solid = level::Blocked(static_cast<u16>((worldSpace.x >> 3) + GetInsetX()), worldSpace.y >> 3,
+        const bool solid = level::Blocked(static_cast<u16>((worldSpace.x >> 3) + GetInsetX()), static_cast<u16>((worldSpace.y >> 3) + GetInsetY()),
                                                 GetSize(), /*collectBlocks=*/false);
         (void)solid;   // TODO: collision response
     }

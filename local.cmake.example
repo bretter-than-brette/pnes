@@ -109,7 +109,7 @@ set(PNES_UI_SECTION ".prg_rom_cold" CACHE STRING "" FORCE)
 # variable: it's always TITLE's own value with ".rodata" appended (same
 # relationship demo/src/banks.hpp used to hand-write locally), so there's
 # only ever one placement decision per macro to keep in sync, not two.
-set(TITLE ".prg_rom_cold" CACHE STRING "" FORCE)
+set(TITLE ".prg_rom_title" CACHE STRING "" FORCE)
 # Mirrors mmc3.hpp's own ::SYSMEM (".sysmem", onboard system RAM, NOLOAD --
 # see mmc3-helper.ld's `.sysmem (NOLOAD) : { *(.sysmem .sysmem.*) } >ram`).
 # Generated code can't #include the MMC3 mapper header just to get that
