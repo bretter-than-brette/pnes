@@ -15,9 +15,9 @@ AI inline i8  MaxWalk()     { return demo::Framerated<i8, 12>::ScaleUp(); }    /
 AI inline i8  MaxRun()      { return demo::Framerated<i8, 20>::ScaleUp(); }    // 2.5 px/frame
 AI inline i16 WalkAccel()   { return demo::Framerated<i16, 76>::ScaleAccel(); }
 AI inline i16 RunAccel()    { return demo::Framerated<i16, 112>::ScaleAccel(); }
-AI inline i16 Friction()    { return demo::Framerated<i16, 76>::ScaleAccel(); }   // coast-down when grounded with no input
-AI inline i16 Skid()        { return demo::Framerated<i16, 228>::ScaleAccel(); }  // turnaround deceleration when grounded
-AI inline i16 AirTurn()     { return demo::Framerated<i16, 228>::ScaleAccel(); }  // turnaround deceleration when airborne
+AI inline i16 Friction()    { return demo::Framerated<i16, 84>::ScaleAccel(); }   // coast-down when grounded with no input
+AI inline i16 Skid()        { return demo::Framerated<i16, 250>::ScaleAccel(); }  // turnaround deceleration when grounded
+AI inline i16 AirTurn()     { return demo::Framerated<i16, 171>::ScaleAccel(); }  // turnaround deceleration when airborne
 AI inline i16 AirAccel()    { return demo::Framerated<i16, 76>::ScaleAccel(); }   // limited control while airborne, no friction
 AI inline u8  RunRetain()   { return demo::Framerated<u8, 10>::ScaleDown(); }  // frame-count duration, not a rate
 
