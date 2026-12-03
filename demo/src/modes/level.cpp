@@ -7,6 +7,7 @@
 
 #include <pnes/apu.hpp>
 #include <pnes/mappers/mmc3.hpp>
+#include <pnes/extras/raster.hpp>
 
 #include "../banks.hpp"
 #include "../main.hpp"
@@ -38,8 +39,8 @@ namespace level {
 
 
     constexpr u8 kHudSplitRow   = 16;
-    FIXED static u8 HudSplitMMC3()  { return 16 - (video::Is50Hz() ? 5 : 4); }
-    FIXED static u8 HUDSplitDelay() { return video::Is50Hz() ? 255 : 70; }
+    FIXED static u8 HudSplitMMC3()  { return 16 - (video::Is50Hz() ? 6 : 4); }
+    FIXED static u8 HUDSplitDelay() { return video::Is50Hz() ? 199 : 15; }
 
 #ifdef TARGET_NDS
     constexpr u16 kLowerPanelRow = video::panel_rect(1).y;                  // 192
@@ -60,9 +61,10 @@ namespace level {
     static FIXED void VBlankIrqHandler();
 
     // NES counts the latch from the split row; elsewhere y = viewport_py() means VBlank.
+    // PAL's split lands a row later, so it counts one less or it misses vblank.
     AI static void ScheduleVBlankIrq() {
         pIRQ = VBlankIrqHandler;
-        mmc3::ScheduleScanlineIRQ(kVBlankIrqRow - kHudSplitRow, {.x = 0, .y = video::viewport_py()});
+        mmc3::ScheduleScanlineIRQ(kVBlankIrqRow - kHudSplitRow - video::Is50Hz(), {.x = 0, .y = video::viewport_py()});
     }
 
     constexpr u8 kCoinVramRec = 4;                   // address hi, lo, then a tile pair
@@ -135,6 +137,7 @@ namespace level {
     }
 
     static COLD NI void EnterLevelSetup() {
+        irq::DisableInterrupts();   // VRAM writes clock A12, so an armed split would fire mid-setup
         suppressNmiScroll = true;   // see ::suppressNmiScroll's own comment
         pNMI = nmi_handler;
         pIRQ = irq_handler;
@@ -230,6 +233,7 @@ namespace level {
     LEVEL_CODE void main() {
         for (;;) {
             InColdBank(EnterLevelSetup);
+            mmc3::AcknowledgeScanlineIRQ();   // drop whatever setup's NMIs armed; the next NMI re-arms it
             irq::EnableInterrupts();
             video::WaitForPresent();   // last real NMI: arms the HUD IRQ that starts the chain
             ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;
@@ -441,22 +445,9 @@ namespace level {
     }
 
     static FIXED void ApplyHudSplit() {
-#ifdef TARGET_NES
-        // Writes 1-2 only stage t; 3 (fine X) and 4 (t->v) show at once, so both wait for hblank.
-        const u8 x = hudScroll.data[2], lo = hudScroll.data[3];
-        ppu::PPUCTRL = ppu::PPUCTRL & 0xFC | hudScroll.data[0] >> 2;
-        (void)tech::peek(ppu::raw::PPUSTATUS);
-        tech::poke(ppu::raw::PPUADDR,   hudScroll.data[0]);
-        tech::poke(ppu::raw::PPUSCROLL, hudScroll.data[1]);
-        tech::SpinWait(HUDSplitDelay());
-        tech::poke(ppu::raw::PPUSCROLL, x);
-        tech::poke(ppu::raw::PPUADDR,   lo);
-#else
-        ppu::StageScroll(hudScroll);
-        ppu::LatchScroll(hudScroll);
-#endif
-
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::staticLevelTiles::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
+        // Scroll and level tiles land together; HUDSplitDelay times both.
+        raster::MidFrameScroll(hudScroll, HUDSplitDelay(), mmc3::chr3Control,
+                               mmc3::BankOf<blob::staticLevelTiles::__lma>());   // R3, PPU $0400
 
 #ifdef TARGET_NDS
         nextBlankRow = kLowerPanelRow;

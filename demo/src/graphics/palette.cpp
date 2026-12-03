@@ -17,11 +17,7 @@ namespace palette {
 
     NI FIXED void Init() {
         for (u8 i = 0; i < kSize; ++i) shadow[i] = 0x0F;
-        Stage(0);
-#ifdef TARGET_NES
-        while (!(tech::peek(ppu::raw::PPUSTATUS) & 0x80)) {}   // NMI isn't up yet
-#endif
-        Flush();
+        Stage(0);   // the first NMI flushes it
     }
 
     NI FIXED void Set(const u8 offset, const u8* src, const u8 n) {

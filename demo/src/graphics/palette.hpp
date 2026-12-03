@@ -8,7 +8,7 @@ namespace palette {
     constexpr u8 kFadeSteps = 4;      // one brightness row each; 4 reaches black from white
     constexpr u8 kBlack     = 0x0C;   // unused by rendering, held at $0F for PPUADDR to rest on
 
-    // Reset: all black, PPUADDR parked on kBlack.
+    // Reset: all black, staged for the first NMI to flush.
     void Init();
     // Shadow only.
     void Set(u8 offset, const u8* src, u8 n);

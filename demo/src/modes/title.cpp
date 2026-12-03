@@ -22,6 +22,7 @@
 #include "level/levels.hpp"
 #include "pregame.hpp"
 #include "pnes/mappers/mmc3.hpp"
+#include "pnes/extras/raster.hpp"
 #include "pnes/extras/ui/text.hpp"
 #include "../graphics/palette.hpp"
 
@@ -218,7 +219,7 @@ namespace title {
                 static_cast<u16>(kMenuBandOriginPy - (static_cast<u16>(SplitRow()) << 3))};
     }
 
-    AI inline u8 SplitDelay()   { return ::video::Is50Hz() ? 58 : 80; }
+    AI inline u8 SplitDelay()   { return ::video::Is50Hz() ? 10 : 33; }
     static void ApplySplit();
 
     AI inline u8 SplitLatency() { return ::video::Is50Hz() ? 5 : 4; }
@@ -997,7 +998,6 @@ namespace title {
 
     void irq_handler() {
         mmc3::AcknowledgeScanlineIRQ();
-        tech::SpinWait(SplitDelay());
         ApplySplit();
     }
 
@@ -1006,9 +1006,9 @@ namespace title {
             BankMenuTiles();
             return;
         }
-        ppu::SetScroll({static_cast<u16>(kMenuNT << 3), kMenuBandOriginPy});
-
-        BankMenuTiles();
+        // Scroll and menu tiles land together; SplitDelay times both.
+        raster::MidFrameScroll(ppu::CartesianToScroll({static_cast<u16>(kMenuNT << 3), kMenuBandOriginPy}),
+                               SplitDelay(), mmc3::chr3Control, mmc3::BankOf<blob::ui::__lma>());
     }
 
     void InitTitleScreen() {

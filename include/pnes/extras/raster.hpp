@@ -12,10 +12,7 @@
 
 #include <pnes/technology.hpp>
 #include <pnes/video.hpp>
-
-#if defined(MAPPER) && MAPPER == 4
 #include <pnes/mappers/mmc3.hpp>
-#endif
 
 using namespace br0::intsh;
 
@@ -34,7 +31,6 @@ namespace raster {
 template <class Reg>
 struct port;
 
-#if defined(MAPPER) && MAPPER == 4
 /// Prime and Settle re-write through set(), which is harmless here: a bank
 /// register rewritten with the same value changes nothing.
 template <u8 Index>
@@ -47,20 +43,28 @@ struct port<mmc3::Register<Index>> {
     static constexpr u16 kCommitAddr = 0x8001;
 
     /// Leaves $8000 selecting Index, with selectLatch to match.
-    static void Prime(Reg &reg)                 { reg.set(reg.get()); }
-    static void Settle(Reg &reg, const u8 v)    { reg.set(v); }
+    AI static void Prime(Reg &reg)              { reg.set(reg.get()); }
+    AI static void Settle(Reg &reg, const u8 v) { reg.set(v); }
 #else
-    static void Set(Reg &reg, const u8 v)       { reg.set(v); }
+    AI static void Set(Reg &reg, const u8 v)    { reg.set(v); }
 #endif
 };
-#endif
 
 #ifdef TARGET_NES
 namespace detail {
-/// SpinWait's cycle-exact delay, then `sty A` / `stx B` 4 cycles apart. One
-/// block, so nothing can be scheduled between the delay and the stores.
-template <u16 A, u16 B>
-AI inline void SpinThenStore(u8 delay, const u8 y, const u8 x) {
+/// The invisible half of the four-write scroll: $2006 high, $2005 Y. The
+/// $2005 X write is not here because it sets fine X on the spot.
+AI inline void StageScrollHigh(const ppu::scroll_t s) {
+    ppu::PPUCTRL = ppu::PPUCTRL & 0xFC | s.data[0] >> 2;
+    tech::peek(ppu::raw::PPUSTATUS);   // reset w; the sequence is positional
+    tech::poke(ppu::raw::PPUADDR,   s.data[0]);
+    tech::poke(ppu::raw::PPUSCROLL, s.data[1]);
+}
+
+/// SpinWait's cycle-exact delay, then `sty A` / `stx B` / `sta C`, 4 cycles
+/// apart. One block, so nothing can be scheduled between delay and stores.
+template <u16 A, u16 B, u16 C>
+AI inline void SpinThenStore(u8 delay, const u8 y, const u8 x, const u8 a) {
     __asm__ volatile (
         "sec\n"
         "1:\n"
@@ -75,10 +79,12 @@ AI inline void SpinThenStore(u8 delay, const u8 y, const u8 x) {
         "3:\n"
         "bcs 4f\n"
         "4:\n"
-        "sty %3\n"
-        "stx %4\n"
+        "lda %3\n"
+        "sty %4\n"
+        "stx %5\n"
+        "sta %6\n"
         : "+a"(delay)
-        : "y"(y), "x"(x), "i"(A), "i"(B)
+        : "y"(y), "x"(x), "r"(a), "i"(A), "i"(B), "i"(C)
         : "p", "memory");
 }
 }   // namespace detail
@@ -87,16 +93,18 @@ AI inline void SpinThenStore(u8 delay, const u8 y, const u8 x) {
 /**
  * @brief Changes the scroll and @p other together, mid-frame.
  *
- * NES: the scroll store lands `delay + 19` cycles after the delay starts, the
- * @p other store 4 cycles later. @p delay has SpinWait's range, 15..270.
+ * NES: the $2005 X store lands `delay + 22` cycles after the delay starts,
+ * then $2006 and @p other 4 cycles apart each. @p delay is 15..270.
+ * Always inline, so it lands in the caller's (e.g. fixed) bank.
  */
 template <class Reg>
-void MidFrameScroll(const ppu::scroll_t s, const u8 delay, Reg &other,
+AI inline void MidFrameScroll(const ppu::scroll_t s, const u8 delay, Reg &other,
                     const typename port<Reg>::value_type with) {
 #ifdef TARGET_NES
-    ppu::StageScroll(s);
+    detail::StageScrollHigh(s);
     port<Reg>::Prime(other);
-    detail::SpinThenStore<ppu::raw::PPUADDR, port<Reg>::kCommitAddr>(delay, s.data[3], with);
+    detail::SpinThenStore<ppu::raw::PPUSCROLL, ppu::raw::PPUADDR, port<Reg>::kCommitAddr>(
+        delay, s.data[2], s.data[3], with);
     port<Reg>::Settle(other, with);
 #else
     (void)delay;
