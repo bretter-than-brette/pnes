@@ -239,7 +239,7 @@ ACTORS void Player::Update() {
         const auto dirForce = [dir](i16 k) -> i16 { return dir > 0 ? k : static_cast<i16>(-k); };
         const bool sameDir = vx == 0 || (vx > 0) == (dir > 0);
         if (!sameDir)
-            xForce += dirForce(grounded ? Skid() : AirAccel());
+            xForce += dirForce(grounded ? Skid() : AirTurn());
         else if (Abs(vx) < maxSpeed)
             xForce += dirForce(grounded ? (runTimer ? RunAccel() : WalkAccel()) : AirAccel());
         else if (Abs(vx) > maxSpeed && grounded)
@@ -307,15 +307,21 @@ ACTORS void Player::Start() {
     actor.Start();
 }
 
+// World py with the wrap band read as above the top; a void-out keeps it below.
+ACTORS static i16 SignedPY(const Actor* self) {
+    const i16 py = static_cast<i16>(ActorPY(self));
+    return py >= static_cast<i16>(kVoidPx) && !playerDied ? static_cast<i16>(py - 512) : py;
+}
+
 ACTORS static oam::oam_t ScreenY(const Actor* self) {
-    const i16 y = static_cast<i16>(ActorPY(self)) - static_cast<i16>(cameraY);
+    const i16 y = SignedPY(self) - static_cast<i16>(cameraY);
     return y < 0 || y >= static_cast<i16>(video::viewport_py())
          ? ParkedSpriteY() : static_cast<oam::oam_t>(y);
 }
 
 // Keeps player 1 centred in the playfield once the level allows it.
 ACTORS static void UpdateCameraY() {
-    const i16 top = static_cast<i16>(ActorPY(&player1.actor)) - static_cast<i16>(kHudPx);
+    const i16 top = SignedPY(&player1.actor) - static_cast<i16>(kHudPx);
     const i16 cy  = static_cast<i16>(top + 8 - static_cast<i16>(PlayfieldPx() >> 1));
     const i16 max = static_cast<i16>(MaxCameraY());
     cameraY = static_cast<u16>(cy < 0 ? 0 : (cy > max ? max : cy));
