@@ -31,7 +31,7 @@ services:
           -DTOPLEVEL_LD=/tmp/pnes/demo/link.ld \
           -DPNES_AUDIO_SECTION=.prg_rom_audio \
           -DPNES_UI_SECTION=.prg_rom_cold \
-          -DTITLE=.prg_rom_cold \
+          -DTITLE=.prg_rom_title \
           -DSYSMEM=.sysmem \
           -DSAVE_FILE=1 \
           -DALTERNATIVE_NAMETABLE=1
