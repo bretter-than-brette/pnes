@@ -21,7 +21,7 @@ ACTORS static u8 PlayerLastPort(const Player* p) { return p == &player1 ? lastPo
 ACTORS static void PlayerFollowCamera(Player* p) {
     Actor*       self = &p->actor;
     const Actor* lead = &player1.actor;
-    const auto   maxX = static_cast<i16>(video::viewport_px() - 16);
+    cexpr auto   maxX = static_cast<i16>(video::viewport_px() - 16);
 
     const i16 delta = static_cast<i16>(self->worldSpace.x - lead->worldSpace.x);
     i16       sx    = static_cast<i16>(lead->screen.x) + static_cast<i16>(delta >> 3);
@@ -97,9 +97,9 @@ ACTORS static void CollectCoinsFor(const Actor* self, const u8 who) {
 
 NI ACTORS static void ShiftX(Player* p, const i16 dx, const int rawX) {
     Actor* self = &p->actor;
-    const auto playerMaxXPos = (video::viewport_px() - 16);
+    cexpr auto playerMaxXPos = (video::viewport_px() - 16);
     if (p == &player1) {
-        const auto playerScrollPos = (video::viewport_px() >> 1);
+        cexpr auto playerScrollPos = (video::viewport_px() >> 1);
         const u16 maxCam = maxCameraX;   // level-constant, hoisted -- see levels.hpp
         i16       sx     = static_cast<i16>(self->screen.x) + dx;
         const i16 excess = sx - static_cast<i16>(playerScrollPos);
@@ -334,12 +334,12 @@ ACTORS static void UpdateCameraY() {
 // Players to the level's spawns; the camera centres on player 1 as far as the level allows.
 NI ACTORS void PlacePlayers() {
     const u16 x      = levelSpawn[0].x;
-    const u16 centre = static_cast<u16>(video::viewport_px() >> 1);   // ShiftX's scroll point
+    cexpr u16 centre = static_cast<u16>(video::viewport_px() >> 1);   // ShiftX's scroll point
     u16 cam = x > centre ? static_cast<u16>(x - centre) : 0;
     if (cam > maxCameraX) cam = maxCameraX;
     cameraX = cam;
 
-    const u16 maxSx = static_cast<u16>(video::viewport_px() - 16);
+    cexpr u16 maxSx = static_cast<u16>(video::viewport_px() - 16);
     const u16 sx    = static_cast<u16>(x - cam);
     player1.actor.screen.x     = static_cast<oam::oam_t>(sx < maxSx ? sx : maxSx);
     player1.actor.worldSpace.x = static_cast<u16>((cam + player1.actor.screen.x) << 3);

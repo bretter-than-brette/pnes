@@ -345,7 +345,7 @@ namespace title {
     // The add comes BEFORE the shift, which is what makes it exact: shifting
     // first quantizes the scroll separately and loses up to a whole tile.
     static vec2<u16> ClickTile() {
-        const vec2<u16> px = input::click.Get();
+        cexpr vec2<u16> px = input::click.Get();
         const vec2<u16> scroll = ui::impl::CanvasScroll();
         return { static_cast<u16>((px.x + scroll.x) >> 3),
                  static_cast<u16>((px.y + scroll.y) >> 3) };
@@ -1055,11 +1055,11 @@ namespace title {
 
         // Framed as the level will open: camera centred on player 1, whose feet
         // sit two rows above the preview's bottom (the part the split shows).
-        const u16 centre = static_cast<u16>(video::viewport_px() >> 1);
+        cexpr u16 centre = static_cast<u16>(video::viewport_px() >> 1);
         u16 cam = levelSpawn[0].x > centre ? static_cast<u16>(levelSpawn[0].x - centre) : 0;
         if (cam > maxCameraX) cam = maxCameraX;
         const u16 firstCol = static_cast<u16>(cam >> 4);
-        const u16 wantMt   = static_cast<u16>((video::viewport_tx() + 1) >> 1);
+        cexpr u16 wantMt   = static_cast<u16>((video::viewport_tx() + 1) >> 1);
         const u16 colsWide = nColumns - firstCol < wantMt ? static_cast<u16>(nColumns - firstCol) : wantMt;
 
         const u16 feetRow  = static_cast<u16>((levelSpawn[0].y + 16) >> 4);
@@ -1085,7 +1085,7 @@ namespace title {
         });
 
         // Each player where its spawn falls in the drawn patch.
-        const auto maxX = static_cast<i16>(video::viewport_px() - 16);
+        cexpr auto maxX = static_cast<i16>(video::viewport_px() - 16);
         for (u8 i = 0; i < 2; ++i) {
             const i16 x = static_cast<i16>(levelSpawn[i].x - (firstCol << 4));
             standingX[i]    = static_cast<oam::oam_t>(x < 0 ? 0 : (x > maxX ? maxX : x));

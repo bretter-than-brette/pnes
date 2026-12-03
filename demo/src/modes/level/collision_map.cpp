@@ -112,7 +112,7 @@ NI LEVEL_CODE void ColMapSeed(const u16 leftCol, Cursor stat, DynamicCursor dyn)
     colLeftDyn    = dyn;
     ColMapBasePx  = static_cast<u16>(leftCol << 4);
     coinGate[0].dry = coinGate[1].dry = false;
-    const auto width = ColMapWidth();
+    cexpr auto width = ColMapWidth();
     #pragma clang loop unroll(disable)   // unrolled, this was 4.6KB of level-code bank
     for (u8 i = 0; i < width; i++) {
         SlotCol[i] = ViewMap + kSlotOffset[i];

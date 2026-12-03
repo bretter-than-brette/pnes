@@ -73,7 +73,7 @@ namespace level {
 #endif
     // Tile columns drawn at setup: the view plus its lookahead, within the level.
     AI inline u16 SeedTileCols() {
-        const u16 n = static_cast<u16>(video::viewport_tx() + kLookTiles);
+        cexpr u16 n = static_cast<u16>(video::viewport_tx() + kLookTiles);
         return n < nColumns * 2 ? n : static_cast<u16>(nColumns * 2);
     }
 

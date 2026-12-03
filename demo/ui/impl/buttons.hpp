@@ -14,7 +14,7 @@ namespace ui::impl {
     };
 
     constexpr u16 PageTx() {
-        const u16 txMin = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
+        cexpr u16 txMin = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
         return static_cast<u16>((txMin + 3) & ~3);
     }
 
@@ -77,7 +77,7 @@ namespace gen::options {
     namespace videoCanvas {
         namespace reduceFlashesButton {
             inline void Draw() {
-                const Rect r = rect;
+                cexpr Rect r = rect;
                 ui::impl::DrawTextBox(pos, r.size);
                 ui::impl::UpdateTextBox(Enabled() ? ui::impl::Enabled : ui::impl::Disabled, pos, r.size);
                 reduceFlashesText::Erase();

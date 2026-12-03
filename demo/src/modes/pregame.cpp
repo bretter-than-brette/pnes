@@ -250,7 +250,7 @@ void ApplyLoadedConfig() {
 }
 
 static vec2<u16> SceneOriginTiles() {
-    const u16 tw = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
+    cexpr u16 tw = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
     const u16 th = video::viewport_ty() < 30 ? 30 : video::viewport_ty();
     return {static_cast<u16>((tw + 3) & ~3u), th};
 }
@@ -261,7 +261,7 @@ static vec2<u16> SceneOriginPixels() {
 }
 
 void MakeScene() {
-    const u16 tx = video::viewport_tx();
+    cexpr u16 tx = video::viewport_tx();
     const u16 ty = video::viewport_ty();
     const vec2<u16> origin = SceneOriginTiles();
 
