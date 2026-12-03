@@ -21,6 +21,7 @@ class Framerated {
     static constexpr long double raw        = static_cast<long double>(number);
     static constexpr long double scaledUp   = raw * 1.2L;
     static constexpr long double scaledDown = raw * (5.0L / 6.0L);
+    static constexpr long double scaledAccel = raw * 1.44L;   // speed change per frame: 1.2 twice
 
     static_assert(raw >= static_cast<long double>(std::numeric_limits<int_type>::lowest()) &&
                   raw <= static_cast<long double>(std::numeric_limits<int_type>::max()),
@@ -31,6 +32,9 @@ class Framerated {
     static_assert(scaledDown >= static_cast<long double>(std::numeric_limits<int_type>::lowest()) &&
                   scaledDown <= static_cast<long double>(std::numeric_limits<int_type>::max()),
         "Framerated: number * 5/6 (50Hz scale-down) overflows/underflows int_type");
+    static_assert(scaledAccel >= static_cast<long double>(std::numeric_limits<int_type>::lowest()) &&
+                  scaledAccel <= static_cast<long double>(std::numeric_limits<int_type>::max()),
+        "Framerated: number * 1.44 (50Hz accel scale) overflows/underflows int_type");
 
     static constexpr int_type up[2] = {
         static_cast<int_type>(raw), static_cast<int_type>(scaledUp)
@@ -38,10 +42,14 @@ class Framerated {
     static constexpr int_type down[2] = {
         static_cast<int_type>(raw), static_cast<int_type>(scaledDown)
     };
+    static constexpr int_type accel[2] = {
+        static_cast<int_type>(raw), static_cast<int_type>(scaledAccel)
+    };
 
 public:
     static int_type ScaleUp()   { return up[::video::Is50Hz()]; }
     static int_type ScaleDown() { return down[::video::Is50Hz()]; }
+    static int_type ScaleAccel() { return accel[::video::Is50Hz()]; }
 };
 
 }
