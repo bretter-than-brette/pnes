@@ -10,6 +10,11 @@
 #include <pnes/video.hpp>      // viewport/panel sizes
 using namespace br0::intsh;
 
+// Dual-screen: the level stays on the top panel; the lower panel shows empty plane.
+#if defined(TARGET_NDS) || defined(TARGET_CTR)
+#define LEVEL_BLANK_LOWER_PANEL 1
+#endif
+
 namespace level {
     // Fixed level height. With the 2-row HUD above it, its 58 tile rows fill two
     // stacked nametables exactly, so the whole height stays resident in VRAM.
@@ -33,7 +38,7 @@ namespace level {
 
     // Pixel height of the scrolling playfield under the HUD.
     AI inline u16 PlayfieldPx() {
-#ifdef TARGET_NDS
+#ifdef LEVEL_BLANK_LOWER_PANEL
         return static_cast<u16>(video::panel_rect(0).h - kHudPx);   // lower panel is blanked
 #else
         return static_cast<u16>(video::viewport_py() - kHudPx);

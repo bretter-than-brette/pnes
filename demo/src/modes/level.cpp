@@ -42,11 +42,17 @@ namespace level {
     FIXED static u8 HudSplitMMC3()  { return 16 - (video::Is50Hz() ? 6 : 4); }
     FIXED static u8 HUDSplitDelay() { return video::Is50Hz() ? 199 : 15; }
 
-#ifdef TARGET_NDS
-    constexpr u16 kLowerPanelRow = video::panel_rect(1).y;                  // 192
-    constexpr u16 kBlankPlaneX   = video::viewport_px();                    // 256: right nametable
+#ifdef LEVEL_BLANK_LOWER_PANEL
+    // Lower panel scrolls to NT3 below the level rows, which nothing writes.
+    constexpr u16 kLowerPanelRow = video::panel_rect(1).y;                  // DS 192, 3DS 240
+    constexpr u16 kBlankPlaneX   = video::viewport_px();                    // DS 256, 3DS 400: right nametables
     constexpr u16 kBlankPlaneY   = kHudPx + levelHeight * 16;               // 480: first plane row below the level
-    constexpr u16 kBlankRows     = 2 * video::viewport_py() - kBlankPlaneY; // 288: blank rows to the plane's bottom
+#ifdef TARGET_NDS
+    constexpr u16 kPlaneBottom   = 512;   // DS BG holds 512px; rows past it alias the top
+#else
+    constexpr u16 kPlaneBottom   = 2 * video::viewport_py();
+#endif
+    constexpr u16 kBlankRows     = kPlaneBottom - kBlankPlaneY;             // DS 32, 3DS 480: re-latched until the panel ends
 
     static atomic u16 nextBlankRow;
 
@@ -394,7 +400,7 @@ namespace level {
         if (!suppressNmiScroll) ppu::SetScroll({.x = 0, .y = 0});
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
 
-#ifdef TARGET_NDS
+#ifdef LEVEL_BLANK_LOWER_PANEL
         nextBlankRow = 0;
 #endif
         pIRQ = irq_handler;   // next IRQ is the HUD split, whichever path got us here
@@ -412,7 +418,7 @@ namespace level {
 
     FIXED void irq_handler() {
         mmc3::AcknowledgeScanlineIRQ();
-#ifdef TARGET_NDS
+#ifdef LEVEL_BLANK_LOWER_PANEL
         if (nextBlankRow) {
             tech::SpinWait(HUDSplitDelay());
             ApplyLowerPanelBlank();
@@ -449,7 +455,7 @@ namespace level {
         raster::MidFrameScroll(hudScroll, HUDSplitDelay(), mmc3::chr3Control,
                                mmc3::BankOf<blob::staticLevelTiles::__lma>());   // R3, PPU $0400
 
-#ifdef TARGET_NDS
+#ifdef LEVEL_BLANK_LOWER_PANEL
         nextBlankRow = kLowerPanelRow;
         mmc3::ScheduleScanlineIRQ(0, {0, kLowerPanelRow});
 #else
@@ -457,7 +463,7 @@ namespace level {
 #endif
     }
 
-#ifdef TARGET_NDS
+#ifdef LEVEL_BLANK_LOWER_PANEL
     static FIXED void ApplyLowerPanelBlank() {
         ppu::SetScroll({kBlankPlaneX, kBlankPlaneY});
 

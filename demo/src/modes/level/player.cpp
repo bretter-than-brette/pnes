@@ -39,11 +39,12 @@ ACTORS static void PlayerFollowCamera(Player* p) {
 ACTORS static u16 ActorTX(const Actor* self) { return self->worldSpace.x >> 3; }
 ACTORS static u16 ActorPY(const Actor* self) { return self->worldSpace.y >> 3; }   // world px, HUD band included
 
-// World Y wraps at 512px; jumping above the top wraps through the 480-511 band and back.
-constexpr u16 kWorldYMask = 0xFFF;
+// World Y wraps at 1024px; above the top is the band past the level, read as negative.
+constexpr u16 kWorldYPx   = 1024;
+constexpr u16 kWorldYMask = kWorldYPx * 8 - 1;
 // Void out: the sprite's top crossing the level's bottom edge while falling.
 constexpr u16 kVoidPx = kHudPx + levelHeight * 16;
-static_assert(kVoidPx + 8 <= 512, "void band must outlast a frame's fall before the wrap");
+static_assert(kVoidPx + 8 <= kWorldYPx, "void band must outlast a frame's fall before the wrap");
 
 constexpr auto kPlayerBox = Actor::ActorTypeMetadata[static_cast<size_t>(Actor::eActorType::Player)];
 
@@ -308,7 +309,7 @@ ACTORS void Player::Start() {
 // World py with the wrap band read as above the top; a void-out keeps it below.
 ACTORS static i16 SignedPY(const Actor* self) {
     const i16 py = static_cast<i16>(ActorPY(self));
-    return py >= static_cast<i16>(kVoidPx) && !playerDied ? static_cast<i16>(py - 512) : py;
+    return py >= static_cast<i16>(kVoidPx) && !playerDied ? static_cast<i16>(py - kWorldYPx) : py;
 }
 
 ACTORS static oam::oam_t ScreenY(const Actor* self) {
