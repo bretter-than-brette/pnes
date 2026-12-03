@@ -140,8 +140,12 @@ ACTORS static void ProcessMovement(Player* p, const vec2<i8> moveForce, const u1
                 self->worldSpace.y = static_cast<u16>(rawY) & kWorldYMask;
                 if (dy > 0 && oldPy < kVoidPx && ActorPY(self) >= kVoidPx) playerDied = true;   // void out
             } else {
-                self->worldSpace.y &= ~0x7;   // bonk: rest on the pixel, drop sub-px carry
-                self->moveForce.y = 0;        // land or head-bonk both kill vertical speed
+                // Land or bonk flush against the block; a leftover gap keeps us airborne and eats jumps.
+                const u16 py   = ActorPY(self);
+                const u16 edge = static_cast<u16>(py + kPlayerBox.collisionInsetY + (dy > 0 ? kPlayerBox.collisionShape.y - 1 : 0));
+                const i16 snap = dy > 0 ? static_cast<i16>(15 - (edge & 15)) : static_cast<i16>(-(edge & 15));
+                self->worldSpace.y = static_cast<u16>((py + snap) << 3) & kWorldYMask;
+                self->moveForce.y  = 0;
             }
         } else {
             self->worldSpace.y = static_cast<u16>(rawY) & kWorldYMask;
