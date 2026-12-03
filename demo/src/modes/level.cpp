@@ -94,6 +94,7 @@ namespace level {
 
 
 
+    bool playerDied;
     Player player1;
 #ifdef PLAYER2_SUPPORTED
     Player player2;
@@ -217,7 +218,7 @@ namespace level {
         irq::EnableInterrupts();
         video::WaitForPresent();   // last real NMI: arms the HUD IRQ that starts the chain
         ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;
-        while (!quit) {
+        while (!quit && !playerDied) {
             profile_begin(Frame);   // pnes.lua's per-frame sample boundary
             input::PollControllers(&port1, &port2);
             if (port1 & input::START && (port1 ^ lastPort1) & input::START) {
@@ -237,6 +238,16 @@ namespace level {
         }
         mmc3::AcknowledgeScanlineIRQ();   // stop the chain; other modes expect NMI
         ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
+        if (playerDied) {   // gameMode stays Level, so main re-enters at the spawn
+            playerDied = false;
+            paused     = false;
+            cameraX    = 0;
+            cameraY    = 0;
+            player1    = Player{};
+#ifdef PLAYER2_SUPPORTED
+            player2    = Player{};
+#endif
+        }
     }
 
     NI ACTORS void FeedOAM() {

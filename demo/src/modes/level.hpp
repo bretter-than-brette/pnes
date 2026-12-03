@@ -7,6 +7,7 @@
 
 namespace level {
     extern bool paused;
+    extern bool playerDied;   // set by a crush; main restarts the level
     extern bool multiplayer;
 
 

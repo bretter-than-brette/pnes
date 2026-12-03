@@ -43,21 +43,30 @@ ACTORS static u16 ActorPY(const Actor* self) { return self->worldSpace.y >> 3; }
 // World Y wraps at 512px: falling out of the 480px world comes back in at the top.
 constexpr u16 kWorldYMask = 0xFFF;
 
+constexpr auto kPlayerBox = Actor::ActorTypeMetadata[static_cast<size_t>(Actor::eActorType::Player)];
+
+// Side slack: walls and rising heads may sink this far in; EdgePush shoves them back out.
+constexpr u8 kSlack = 2;
+
 // Only cells the hitbox newly enters count, so a wedged player can fall or walk out.
-ACTORS static bool EntersSolidRow(const Actor* self, const u16 tx, const u16 py, const i8 dy) {
-    const u16 top = static_cast<u16>(py + self->GetInsetY());
-    const u16 e0  = dy > 0 ? static_cast<u16>(top + self->GetSize().y - 1) : top;
+ACTORS static bool EntersSolidRow(const u16 tx, const u16 py, const i8 dy) {
+    const u16 top = static_cast<u16>(py + kPlayerBox.collisionInsetY);
+    const u16 e0  = dy > 0 ? static_cast<u16>(top + kPlayerBox.collisionShape.y - 1) : top;
     const u16 e1  = static_cast<u16>(e0 + dy);
     if (!((e0 ^ e1) >> 4)) return false;
-    return level::Blocked(static_cast<u16>(tx + self->GetInsetX()), e1, {self->GetSize().x, 1}, false);
+    const u16 left = static_cast<u16>(tx + kPlayerBox.collisionInsetX);
+    if (dy > 0) return level::Blocked(left, e1, {kPlayerBox.collisionShape.x, 1}, false);   // landing: full width
+    return level::Blocked(static_cast<u16>(left + kSlack), e1,
+                          {static_cast<u8>(kPlayerBox.collisionShape.x - 2 * kSlack), 1}, false);
 }
 
-ACTORS static bool EntersSolidCol(const Actor* self, const u16 tx, const u16 py, const i8 dx) {
-    const u16 left = static_cast<u16>(tx + self->GetInsetX());
-    const u16 e0   = dx > 0 ? static_cast<u16>(left + self->GetSize().x - 1) : left;
+ACTORS static bool EntersSolidCol(const u16 tx, const u16 py, const i8 dx) {
+    const u16 left = static_cast<u16>(tx + kPlayerBox.collisionInsetX);
+    const u16 e0   = dx > 0 ? static_cast<u16>(left + kPlayerBox.collisionShape.x - 1 - kSlack)
+                            : static_cast<u16>(left + kSlack);
     const u16 e1   = static_cast<u16>(e0 + dx);
     if (!((e0 ^ e1) >> 4)) return false;
-    return level::Blocked(e1, static_cast<u16>(py + self->GetInsetY()), {1, self->GetSize().y}, false);
+    return level::Blocked(e1, static_cast<u16>(py + kPlayerBox.collisionInsetY), {1, kPlayerBox.collisionShape.y}, false);
 }
 
 ACTORS static void PushCoinVram(const CoinPick& pick) {
@@ -79,45 +88,13 @@ ACTORS static void PushCoinVram(const CoinPick& pick) {
 }
 
 ACTORS static void CollectCoinsFor(const Actor* self, const u8 who) {
-    const u16 px = static_cast<u16>(ActorTX(self) + self->GetInsetX());
-    if (CollectCoins(who, px, static_cast<u16>(ActorPY(self) + self->GetInsetY()), self->GetSize())) PushCoinVram(coinPick);
+    const u16 px = static_cast<u16>(ActorTX(self) + kPlayerBox.collisionInsetX);
+    if (CollectCoins(who, px, static_cast<u16>(ActorPY(self) + kPlayerBox.collisionInsetY), kPlayerBox.collisionShape)) PushCoinVram(coinPick);
 }
 
-ACTORS static void ProcessMovement(Player* p, const vec2<i8> moveForce, const u16 tx,
-                                   const bool blockedBelow) {
+NI ACTORS static void ShiftX(Player* p, const i16 dx, const int rawX) {
     Actor* self = &p->actor;
     const auto playerMaxXPos = (video::viewport_px() - 16);
-    {
-        const int rawY = static_cast<int>(self->worldSpace.y) + moveForce.y;
-        const i16 dy   = static_cast<i16>(rawY >> 3) - static_cast<i16>(self->worldSpace.y >> 3);
-        if (dy) {
-            const bool hit = dy == 1 ? blockedBelow : EntersSolidRow(self, tx, ActorPY(self), static_cast<i8>(dy));
-            if (!hit) {
-                self->worldSpace.y = static_cast<u16>(rawY) & kWorldYMask;
-            } else {
-                self->worldSpace.y &= ~0x7;   // bonk: rest on the pixel, drop sub-px carry
-                self->moveForce.y = 0;        // land or head-bonk both kill vertical speed
-            }
-        } else {
-            self->worldSpace.y = static_cast<u16>(rawY) & kWorldYMask;
-        }
-    }
-
-    if (!moveForce.x) return;
-
-    const int rawX = static_cast<int>(self->worldSpace.x) + moveForce.x;
-    const i16 dx   = static_cast<i16>(rawX >> 3) - static_cast<i16>(self->worldSpace.x >> 3);
-    if (!dx) {
-        if (rawX >= 0) self->worldSpace.x = static_cast<u16>(rawX);
-        return;
-    }
-
-    if (rawX < 0 || (dx < 0 && tx == 0)) { self->moveForce.x = 0; return; }
-    if (EntersSolidCol(self, tx, ActorPY(self), static_cast<i8>(dx))) {
-        self->moveForce.x = 0;
-        return;
-    }
-
     if (p == &player1) {
         const auto playerScrollPos = (video::viewport_px() >> 1);
         const u16 maxCam = maxCameraX;   // level-constant, hoisted -- see levels.hpp
@@ -148,6 +125,67 @@ ACTORS static void ProcessMovement(Player* p, const vec2<i8> moveForce, const u1
     }
 }
 
+ACTORS static void ProcessMovement(Player* p, const vec2<i8> moveForce, const u16 tx,
+                                   const bool blockedBelow) {
+    Actor* self = &p->actor;
+    {
+        const int rawY = static_cast<int>(self->worldSpace.y) + moveForce.y;
+        const i16 dy   = static_cast<i16>(rawY >> 3) - static_cast<i16>(self->worldSpace.y >> 3);
+        if (dy) {
+            const bool hit = dy == 1 ? blockedBelow : EntersSolidRow(tx, ActorPY(self), static_cast<i8>(dy));
+            if (!hit) {
+                self->worldSpace.y = static_cast<u16>(rawY) & kWorldYMask;
+            } else {
+                self->worldSpace.y &= ~0x7;   // bonk: rest on the pixel, drop sub-px carry
+                self->moveForce.y = 0;        // land or head-bonk both kill vertical speed
+            }
+        } else {
+            self->worldSpace.y = static_cast<u16>(rawY) & kWorldYMask;
+        }
+    }
+
+    if (!moveForce.x) return;
+
+    const int rawX = static_cast<int>(self->worldSpace.x) + moveForce.x;
+    const i16 dx   = static_cast<i16>(rawX >> 3) - static_cast<i16>(self->worldSpace.x >> 3);
+    if (!dx) {
+        if (rawX >= 0) self->worldSpace.x = static_cast<u16>(rawX);
+        return;
+    }
+
+    if (rawX < 0 || (dx < 0 && tx == 0)) { self->moveForce.x = 0; return; }
+    if (EntersSolidCol(tx, ActorPY(self), static_cast<i8>(dx))) {
+        self->moveForce.x = 0;
+        return;
+    }
+
+    ShiftX(p, dx, rawX);
+}
+
+// Overlapping a solid by up to kSlack px at a side pushes the player out; both sides at once is a crush.
+NI ACTORS static bool SideSolid(const Actor* self, const u8 dx) {
+    return level::Blocked(static_cast<u16>(ActorTX(self) + (kPlayerBox.collisionInsetX + dx)),
+                          static_cast<u16>(ActorPY(self) + kPlayerBox.collisionInsetY),
+                          {1, kPlayerBox.collisionShape.y}, false);
+}
+
+NI ACTORS static bool EdgePush(Player* p) {
+    Actor* self = &p->actor;
+    constexpr u8 w = kPlayerBox.collisionShape.x;
+    const u8 lo = static_cast<u8>(static_cast<u8>(self->worldSpace.x >> 3) + kPlayerBox.collisionInsetX) & 15;
+    const u8 ro = static_cast<u8>(lo + w - 1) & 15;
+    i8 push = 0;
+    if (lo >= 16 - kSlack && SideSolid(self, 0)) push = static_cast<i8>(16 - lo);
+    if (ro < kSlack && SideSolid(self, w - 1)) {
+        if (push || ActorTX(self) < kSlack) return true;   // crushed, or no room at the left edge
+        push = static_cast<i8>(-1 - ro);
+    }
+    if (!push) return false;
+    if ((self->moveForce.x < 0) != (push < 0)) self->moveForce.x = 0;   // stop driving into it
+    ShiftX(p, push, static_cast<int>(self->worldSpace.x & ~7) + push * 8);
+    return false;
+}
+
 ACTORS void Player::Update() {
     if (paused) return;
     Actor* self = &actor;
@@ -160,7 +198,7 @@ ACTORS void Player::Update() {
     debug::SetColour(debug::colour::GREEN);   // physics
     profile_end(PlayerCamera);
     profile_begin(PlayerPhysics);
-    const bool blockedBelow = EntersSolidRow(self, tx, ActorPY(self), 1);
+    const bool blockedBelow = EntersSolidRow(tx, ActorPY(self), 1);
     bool grounded = blockedBelow;
 
     const u8   port     = PlayerPort(this);
@@ -231,6 +269,7 @@ ACTORS void Player::Update() {
     debug::SetColour(debug::colour::YELLOW);   // coins
     profile_end(PlayerMovement);
     profile_begin(PlayerCoins);
+    if (EdgePush(this)) playerDied = true;
     CollectCoinsFor(self, this == &player1 ? 0 : 1);
 
     debug::SetColour(debug::colour::MAGENTA);   // animation
