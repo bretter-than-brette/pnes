@@ -21,8 +21,8 @@ AI inline i16 AirTurn()     { return demo::Framerated<i16, 114>::ScaleUp(); }  /
 AI inline i16 AirAccel()    { return demo::Framerated<i16, 76>::ScaleUp(); }   // limited control while airborne, no friction
 AI inline u8  RunRetain()   { return demo::Framerated<u8, 10>::ScaleDown(); }  // frame-count duration, not a rate
 
-AI inline i8  JumpInit()    { return demo::Framerated<i8, 33>::ScaleUp(); }    // launch speed off the ground
-AI inline i8  RunJumpInit() { return demo::Framerated<i8, 39>::ScaleUp(); }    // taller launch at running speed
+AI inline i8  JumpInit()    { return demo::Framerated<i8, 30>::ScaleUp(); }    // launch speed off the ground
+AI inline i8  RunJumpInit() { return demo::Framerated<i8, 37>::ScaleUp(); }    // taller launch at running speed
 AI inline i16 RiseGravity() { return demo::Framerated<i16, 256>::ScaleUp(); }  // ascending with A held -> floaty
 AI inline i16 FallGravity() { return demo::Framerated<i16, 896>::ScaleUp(); }  // descending or A released -> heavier
 AI inline i8  MaxFall()     { return demo::Framerated<i8, 36>::ScaleUp(); }    // 4.5 px/frame terminal

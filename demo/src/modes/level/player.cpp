@@ -7,7 +7,6 @@
 #include "../level.hpp"
 #include "../../banks.hpp"   // ACTORS
 #include "../../actor/animator.hpp"
-#include <pnes/extras/debug/emphasis.hpp>
 #include <pnes/logger.hpp>
 
 using namespace demo;
@@ -207,12 +206,10 @@ ACTORS void Player::Update() {
     if (paused) return;
     Actor* self = &actor;
 
-    debug::Zone zone{debug::colour::RED};   // camera follow
     profile_begin(PlayerCamera);
     if (this != &player1) PlayerFollowCamera(this);
 
     const u16 tx  = ActorTX(self);
-    debug::SetColour(debug::colour::GREEN);   // physics
     profile_end(PlayerCamera);
     profile_begin(PlayerPhysics);
     const bool blockedBelow = EntersSolidRow(tx, ActorPY(self), 1);
@@ -278,18 +275,15 @@ ACTORS void Player::Update() {
     }
     self->moveForce.y = vy;
 
-    debug::SetColour(debug::colour::BLUE);   // movement + collision
     profile_end(PlayerPhysics);
     profile_begin(PlayerMovement);
     ProcessMovement(this, self->moveForce, tx, blockedBelow);
 
-    debug::SetColour(debug::colour::YELLOW);   // coins
     profile_end(PlayerMovement);
     profile_begin(PlayerCoins);
     if (EdgePush(this)) playerDied = true;
     CollectCoinsFor(self, this == &player1 ? 0 : 1);
 
-    debug::SetColour(debug::colour::MAGENTA);   // animation
     profile_end(PlayerCoins);
     profile_begin(PlayerAnimation);
     demo::actor::NextFrame(self, grounded);

@@ -21,7 +21,6 @@
 #include "level/collision_map.hpp"
 #include "level/dynamic.hpp"
 #include "level/levels.hpp"
-#include "pnes/extras/debug/emphasis.hpp"
 #include "pnes/logger.hpp"
 
 #include "../../animations/gen/mary_standing.hpp"
@@ -244,15 +243,15 @@ namespace level {
                 if (fadeIn && !(++fadeTick & 1)) palette::Stage(--fadeIn);
 
                 mmc3::Call<UpdateActors>();
-                { debug::Zone zone{debug::colour::DARK};   profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
-                { debug::Zone zone{debug::colour::CYAN};   profile(StreamColumns); StreamColumns(); }
-                { debug::Zone zone{debug::colour::MAGENTA}; profile(Audio);
+                { profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
+                { profile(StreamColumns); StreamColumns(); }
+                { profile(Audio);
                   mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); }); }
-                { debug::Zone zone{debug::colour::BLUE};   profile(FeedOAM);
+                { profile(FeedOAM);
                   mmc3::Call<FeedOAM>(); }
 
                 profile_end(Frame);
-                video::WaitForPresent();   // untinted rows below the last zone = headroom
+                video::WaitForPresent();
             }
 
             // Stop the IRQ chain and blank the screen, as the title does before setup.
