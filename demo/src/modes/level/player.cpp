@@ -40,8 +40,11 @@ ACTORS static void PlayerFollowCamera(Player* p) {
 ACTORS static u16 ActorTX(const Actor* self) { return self->worldSpace.x >> 3; }
 ACTORS static u16 ActorPY(const Actor* self) { return self->worldSpace.y >> 3; }   // world px, HUD band included
 
-// World Y wraps at 512px: falling out of the 480px world comes back in at the top.
+// World Y wraps at 512px; jumping above the top wraps through the 480-511 band and back.
 constexpr u16 kWorldYMask = 0xFFF;
+// Void out: the sprite's top crossing the level's bottom edge while falling.
+constexpr u16 kVoidPx = kHudPx + levelHeight * 16;
+static_assert(kVoidPx + 8 <= 512, "void band must outlast a frame's fall before the wrap");
 
 constexpr auto kPlayerBox = Actor::ActorTypeMetadata[static_cast<size_t>(Actor::eActorType::Player)];
 
@@ -134,7 +137,9 @@ ACTORS static void ProcessMovement(Player* p, const vec2<i8> moveForce, const u1
         if (dy) {
             const bool hit = dy == 1 ? blockedBelow : EntersSolidRow(tx, ActorPY(self), static_cast<i8>(dy));
             if (!hit) {
+                const u16 oldPy = ActorPY(self);
                 self->worldSpace.y = static_cast<u16>(rawY) & kWorldYMask;
+                if (dy > 0 && oldPy < kVoidPx && ActorPY(self) >= kVoidPx) playerDied = true;   // void out
             } else {
                 self->worldSpace.y &= ~0x7;   // bonk: rest on the pixel, drop sub-px carry
                 self->moveForce.y = 0;        // land or head-bonk both kill vertical speed
