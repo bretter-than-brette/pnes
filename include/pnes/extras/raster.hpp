@@ -1,0 +1,108 @@
+/**
+ * @file raster.hpp
+ * @brief Mid-frame register commits that must land inside one hblank.
+ *
+ * NES: everything invisible is done first, then a delay, then the visible
+ * stores back to back from preloaded X/Y. Elsewhere the IRQ fires at an exact
+ * pixel, so the same call is plain writes and the delay is ignored.
+ */
+#pragma once
+
+#include <intsh>
+
+#include <pnes/technology.hpp>
+#include <pnes/video.hpp>
+
+#if defined(MAPPER) && MAPPER == 4
+#include <pnes/mappers/mmc3.hpp>
+#endif
+
+using namespace br0::intsh;
+
+namespace raster {
+
+/**
+ * @brief How a register type takes part in a commit. Specialise per type;
+ *        an unsupported type is a compile error.
+ *
+ *   value_type           what the register holds
+ *   Prime(reg)           NES: invisible setup, done before the delay
+ *   kCommitAddr          NES: the one store that becomes visible
+ *   Settle(reg, v)       NES: bring the shadow in step after the commit
+ *   Set(reg, v)          elsewhere: the whole write
+ */
+template <class Reg>
+struct port;
+
+#if defined(MAPPER) && MAPPER == 4
+/// Prime and Settle re-write through set(), which is harmless here: a bank
+/// register rewritten with the same value changes nothing.
+template <u8 Index>
+struct port<mmc3::Register<Index>> {
+    static_assert(Index <= 5, "raster: only CHR registers (R0-R5) are raster-safe");
+    using Reg = mmc3::Register<Index>;
+    using value_type = u8;
+
+#ifdef TARGET_NES
+    static constexpr u16 kCommitAddr = 0x8001;
+
+    /// Leaves $8000 selecting Index, with selectLatch to match.
+    static void Prime(Reg &reg)                 { reg.set(reg.get()); }
+    static void Settle(Reg &reg, const u8 v)    { reg.set(v); }
+#else
+    static void Set(Reg &reg, const u8 v)       { reg.set(v); }
+#endif
+};
+#endif
+
+#ifdef TARGET_NES
+namespace detail {
+/// SpinWait's cycle-exact delay, then `sty A` / `stx B` 4 cycles apart. One
+/// block, so nothing can be scheduled between the delay and the stores.
+template <u16 A, u16 B>
+AI inline void SpinThenStore(u8 delay, const u8 y, const u8 x) {
+    __asm__ volatile (
+        "sec\n"
+        "1:\n"
+        "sbc #5\n"
+        "bcs 1b\n"
+        "adc #3\n"
+        "bcc 2f\n"
+        "lsr a\n"
+        "beq 3f\n"
+        "2:\n"
+        "lsr a\n"
+        "3:\n"
+        "bcs 4f\n"
+        "4:\n"
+        "sty %3\n"
+        "stx %4\n"
+        : "+a"(delay)
+        : "y"(y), "x"(x), "i"(A), "i"(B)
+        : "p", "memory");
+}
+}   // namespace detail
+#endif
+
+/**
+ * @brief Changes the scroll and @p other together, mid-frame.
+ *
+ * NES: the scroll store lands `delay + 19` cycles after the delay starts, the
+ * @p other store 4 cycles later. @p delay has SpinWait's range, 15..270.
+ */
+template <class Reg>
+void MidFrameScroll(const ppu::scroll_t s, const u8 delay, Reg &other,
+                    const typename port<Reg>::value_type with) {
+#ifdef TARGET_NES
+    ppu::StageScroll(s);
+    port<Reg>::Prime(other);
+    detail::SpinThenStore<ppu::raw::PPUADDR, port<Reg>::kCommitAddr>(delay, s.data[3], with);
+    port<Reg>::Settle(other, with);
+#else
+    (void)delay;
+    ppu::LatchScroll(s);
+    port<Reg>::Set(other, with);
+#endif
+}
+
+}   // namespace raster

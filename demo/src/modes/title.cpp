@@ -106,6 +106,7 @@ namespace title {
     static void ParkStandingSprites();
     static void nmi_handler_drawPlayMode();
     static void nmi_handler_drawMenu();
+    static void nmi_handler_menuReturn();
     static void BuildPaletteFadePhases();
     static void nmi_handler_fadeToOptions();
     static void nmi_handler_lockOptions();
@@ -118,12 +119,13 @@ namespace title {
     // the right one, so an NMI is safe whatever bank the title loop is in. One
     // byte picks handler and bank together, so a write can't be seen half-done.
     enum NmiState : u8 {
-        kIdle, kDrawPlayMode, kDrawMenu,                                  // title bank
+        kIdle, kDrawPlayMode, kDrawMenu, kMenuReturn,                     // title bank
         kFadeToOptions, kLockOptions, kLockAnim, kLocked, kLockAnimReverse, kFadeFromOptions,   // options bank
     };
     constexpr u8 kFirstOptionsNmi = kFadeToOptions;
     static atomic NmiState nmiState;
-    static void (* const kTitleNmi[])() = { nmi_handler, nmi_handler_drawPlayMode, nmi_handler_drawMenu };
+    static void (* const kTitleNmi[])() = { nmi_handler, nmi_handler_drawPlayMode, nmi_handler_drawMenu,
+        nmi_handler_menuReturn };
     static void (* const kOptionsNmi[])() = { nmi_handler_fadeToOptions, nmi_handler_lockOptions,
         nmi_handler_lockAnim, nmi_handler_locked, nmi_handler_lockAnimReverse, nmi_handler_fadeFromOptions };
 
@@ -723,6 +725,22 @@ namespace title {
         nmiState = kIdle;
     }
 
+    TITLE static void nmi_handler_menuReturn() {
+        if constexpr (kUiOnOwnPanel) {
+            ClearUiBand();
+            gen::title::GameTitle::Draw();
+        }
+        gen::title::TitleOptions::Draw();
+        DrawTitleSelector();
+        ppu::SetScroll({0, PreviewScrollY()});
+        BankPreviewTiles();
+        ArmSplitIRQ();
+
+        fadeFrameCounter = 0;
+        if constexpr (!kUiOnOwnPanel) PlaceStandingSprites();
+        nmiState = kFadeFromOptions;
+    }
+
     TITLE static void nmi_handler_drawMenu() {
         gen::gameOptions::gameOptions::Erase();
         gen::title::TitleOptions::Draw();
@@ -942,19 +960,11 @@ namespace title {
         if constexpr (kUiOnOwnPanel) lockAnimScanline = target;
 
         if (lockAnimScanline >= target) {
-            if constexpr (kUiOnOwnPanel) {
-                ClearUiBand();
-                gen::title::GameTitle::Draw();
-            }
-            gen::title::TitleOptions::Draw();
-            DrawTitleSelector();
+            // The menu's data is in the title bank, so the next NMI draws it.
             ppu::SetScroll({0, PreviewScrollY()});
             BankPreviewTiles();
             ArmSplitIRQ();
-
-            fadeFrameCounter = 0;
-            if constexpr (!kUiOnOwnPanel) PlaceStandingSprites();
-            nmiState = kFadeFromOptions;
+            nmiState = kMenuReturn;
             return;
         }
 
