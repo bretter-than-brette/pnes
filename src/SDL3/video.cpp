@@ -40,7 +40,7 @@ static void toggle_fullscreen() {
 
 static void present_frame() {
     const int vpw = video::viewport_px();
-    const int vph = video::viewport_py();
+    cexpr(LANDSCAPE) int vph = video::viewport_py();
 
     if (!bgTexture) {
         bgTexture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,

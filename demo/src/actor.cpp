@@ -1,32 +1,31 @@
 #include "actor.hpp"
-#include "modes/level.hpp"
 #include "modes/level/levels.hpp"
 #include "modes/level/collision_map.hpp"
 #include "banks.hpp"   // ACTORS
 
 #include "../animations/gen/mary_standing.hpp"
 
-static void TranslateWorldSpace(vec2<u16>& worldSpace, vec2<i8> delta);
+static void TranslateWorldSpace(vec2<u16>& worldSpace, const vec2<i8> &delta);
 
 // ACTORS: Actor is global-namespace, so without this it would fall into the
 // resident bank rather than the actor bank.
-ACTORS void Actor::Move(const vec2<i8> delta /* sub px */) {
+ACTORS void Actor::Move(const vec2<i8> &delta /* sub px */) {
     TranslateWorldSpace(worldSpace, delta);
 
     const bool inField = !(worldSpace.y & 0x8000)
-                       && (worldSpace.y >> 7) < static_cast<u16>(level::levelHeight);
+                       && (worldSpace.y >> 7) < static_cast<u16>(demo::level::levelHeight);
 
     if (inField) {
-        const bool solid = level::Blocked(static_cast<u16>((worldSpace.x >> 3) + GetInsetX()), static_cast<u16>((worldSpace.y >> 3) + GetInsetY()),
+        const bool solid = demo::level::Blocked(static_cast<u16>((worldSpace.x >> 3) + GetInsetX()), static_cast<u16>((worldSpace.y >> 3) + GetInsetY()),
                                                 GetSize(), /*collectBlocks=*/false);
         (void)solid;   // TODO: collision response
     }
 }
 
-static void TranslateWorldSpace(vec2<u16>& worldSpace, const vec2<i8> delta) {
+static void TranslateWorldSpace(vec2<u16>& worldSpace, const vec2<i8> &delta) {
     if (delta.x > 0) {
-        if ((worldSpace.x + delta.x < worldSpace.x) || ((worldSpace.x + delta.x) >> 7 >= level::nColumns)) {
-            worldSpace.x = (level::nColumns - 1) << 7;
+        if ((worldSpace.x + delta.x < worldSpace.x) || ((worldSpace.x + delta.x) >> 7 >= demo::level::nColumns)) {
+            worldSpace.x = (demo::level::nColumns - 1) << 7;
         } else {
             worldSpace.x += delta.x;
         }

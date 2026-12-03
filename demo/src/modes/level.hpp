@@ -3,9 +3,8 @@
 
 #include "level/player.hpp"
 #include "level/levels.hpp"   // AttrWrite
-#include "../main.hpp"
 
-namespace level {
+namespace demo::level {
     extern bool paused;
     extern bool playerDied;   // set by a crush; main restarts the level
     extern bool multiplayer;
@@ -29,7 +28,7 @@ namespace level {
 #endif
 
     /// Queues two horizontally adjacent tiles at @p address for the next vblank.
-    void CoinVramPush(u16 address, u8 v0, u8 v1);
+    void CoinVRAMPush(u16 address, u8 v0, u8 v1);
     void CoinAttrPush(const AttrWrite& w);
 
     void UpdateActors();
@@ -40,6 +39,6 @@ namespace level {
     void FeedOAM();
 
     void nmi_handler();
-    void FlushVramOps();   // drains the streamed VRAM batch; NMI, or setup with NMI off
+    void FlushVRAMOps();   // drains the streamed VRAM batch; NMI, or setup with NMI off
     void irq_handler();
 }

@@ -9,10 +9,10 @@
 
 #include <intsh>
 
-#include "../main.hpp"   // ::gameMode, eGameModes -- this mode names its successor
+#include "../gamecontrol.hpp"
+#include "../types.hpp"
 #include "../graphics/colours.hpp"
 #include "../graphics/palette.hpp"
-#include "../graphics/windows.hpp"
 #include "../../chr/chr.h"
 #include "../../ui/impl/singleChoice.hpp"
 #include "../../ui/impl/sounds.hpp"
@@ -49,9 +49,8 @@ static void MakeScene();
 static void ApplyLoadedConfig();
 static void InitPregameScreen();
 static void ClearOptions();
-static void LoadConfig();
-void nmi_handler();
-void irq_handler();
+static void nmi_handler();
+static void irq_handler();
 
 constexpr u8 kContextRows = 3;
 constexpr u8 kOptionCols  = 10;
@@ -60,11 +59,11 @@ constexpr u8 kBlankTile = charmap_generic(' ');
 
 constexpr u8 kMaxOptions = 2;
 
-atomic Rect contextRect;
-atomic Rect optionRect[kMaxOptions];
+static atomic Rect contextRect;
+static atomic Rect optionRect[kMaxOptions];
 
-ui::text::textBuffer* contextRows            = nullptr;
-ui::text::textBuffer* optionRows[kMaxOptions] = {};
+static ui::text::textBuffer* contextRows            = nullptr;
+static ui::text::textBuffer* optionRows[kMaxOptions] = {};
 
 constexpr eOptions createOpts[] = { Yes, No };
 constexpr eOptions errorOpts[] = {Retry, Continue};
@@ -78,7 +77,7 @@ void main() {
     log("pregame::main: entered");
 
     PopulateSaveData();
-    save::Response response = { };
+    save::Response response;
 
     retry:
     while (response = save::GetSaveLocation(), !response.done) {
@@ -92,7 +91,7 @@ void main() {
        case save::found: {
             if (!savePath && response.path) {
                 const std::size_t sPath = strlen(response.path);    // we don't need to free, as it will be free on next load, I think
-                savePath = new char[sPath + 1];   // + the terminator strcpy writes
+                savePath = new char[sPath + 1];   // + the terminator copy writes
                 strcpy(savePath, response.path);
             }
             if (!LoadSave()) goto retry;
@@ -250,33 +249,33 @@ void ApplyLoadedConfig() {
 }
 
 static vec2<u16> SceneOriginTiles() {
-    cexpr u16 tw = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
-    const u16 th = video::viewport_ty() < 30 ? 30 : video::viewport_ty();
+    cexpr(PNES_FIXED_VIEWPORT) u16 tw = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
+    cexpr(LANDSCAPE) u16 th = video::viewport_ty() < 30 ? 30 : video::viewport_ty();
     return {static_cast<u16>((tw + 3) & ~3u), th};
 }
 
 static vec2<u16> SceneOriginPixels() {
-    const vec2<u16> o = SceneOriginTiles();
-    return {static_cast<u16>(o.x << 3), static_cast<u16>(o.y << 3)};
+    const auto [x, y] = SceneOriginTiles();
+    return {static_cast<u16>(x << 3), static_cast<u16>(y << 3)};
 }
 
 void MakeScene() {
-    cexpr u16 tx = video::viewport_tx();
-    const u16 ty = video::viewport_ty();
-    const vec2<u16> origin = SceneOriginTiles();
+    cexpr(PNES_FIXED_VIEWPORT) u16 tx = video::viewport_tx();
+    cexpr(LANDSCAPE) u16 ty = video::viewport_ty();
+    const auto [x, y] = SceneOriginTiles();
 
-    contextRect = Rect{{static_cast<u16>(origin.x + 4),
-                        static_cast<u16>(origin.y + (ty >> 1) - 2)},
+    contextRect = Rect{{static_cast<u16>(x + 4),
+                        static_cast<u16>(y + (ty >> 1) - 2)},
                        {static_cast<u8>(tx - 8), kContextRows}};
 
-    const u16 optionY = static_cast<u16>(origin.y + (ty >> 1) + 2);
-    optionRect[0] = Rect{{static_cast<u16>(origin.x + (tx >> 2) - (kOptionCols >> 1)), optionY},
+    const u16 optionY = static_cast<u16>(y + (ty >> 1) + 2);
+    optionRect[0] = Rect{{static_cast<u16>(x + (tx >> 2) - (kOptionCols >> 1)), optionY},
                          {kOptionCols, 1}};
-    optionRect[1] = Rect{{static_cast<u16>(origin.x + (tx >> 1) + (tx >> 2) - (kOptionCols >> 1)), optionY},
+    optionRect[1] = Rect{{static_cast<u16>(x + (tx >> 1) + (tx >> 2) - (kOptionCols >> 1)), optionY},
                          {kOptionCols, 1}};
 }
 
-static oam::oam_t ParkY(const u16) { return ParkedSpriteY(); }
+static oam::oam_t ParkY(const u16) { return demo::ParkedSpriteY(); }
 
 void InitPregameScreen() {
     oam::PopulateFromProvider(OAMBuffer, 0, oam::y, ParkY, 64);
@@ -326,7 +325,7 @@ static void PlaceArrow(const Rect& option) {
     const i16 x = static_cast<i16>(option.pos.x * 8 - ui::impl::kSelectorGap - scroll.x);
     const i16 y = static_cast<i16>(option.pos.y * 8 - scroll.y);
     if (x < 0 || y < 0) {
-        OAMBuffer[slot].y = ParkedSpriteY();
+        OAMBuffer[slot].y = demo::ParkedSpriteY();
         return;
     }
 
@@ -361,7 +360,7 @@ void ClearOptions() {
         delete[] optionRows[i];
         optionRows[i] = nullptr;
     }
-    OAMBuffer[ui::impl::SelectorSlot()].y = ParkedSpriteY();
+    OAMBuffer[ui::impl::SelectorSlot()].y = demo::ParkedSpriteY();
 }
 
 // Built on first print, so a save that needs no questions never draws a screen.
@@ -808,9 +807,5 @@ bool TryCreateSave() {
 }
 
 } // namespace pregame
-
-static void LoadConfig() {
-
-}
 
 char* savePath;

@@ -29,7 +29,7 @@ u8 PPUMASK;
 u32 chrGeneration;
 }   // namespace ppu
 
-const u8 *patternTable = CHR_ROM;
+constexpr const u8 *patternTable = CHR_ROM;
 
 static video::spriteZeroHandler_t sprite0_zero;
 
@@ -119,8 +119,8 @@ bool scrollWritten;
 namespace emu {
 
 void GenerateFrame(u32 *fb, const int stride) {
-    const int vpw = video::viewport_px();
-    const int vph = video::viewport_py();
+    cexpr(PNES_FIXED_VIEWPORT) int vpw = video::viewport_px();
+    cexpr(LANDSCAPE) int vph = video::viewport_py();
 
     const emu::NtGeometry geo = emu::ComputeNtGeometry();
     const int world_w  = geo.worldW;
@@ -145,7 +145,7 @@ void GenerateFrame(u32 *fb, const int stride) {
             int seg_end = vpw;
             int fire    = 0;
             if (irq::irqPendingValid) {
-                const vec2<u16>& pos = irq::irqPosition;
+                constexpr const vec2<u16>& pos = irq::irqPosition;
                 if (static_cast<int>(pos.y) < py
                     || (static_cast<int>(pos.y) == py && static_cast<int>(pos.x) < seg_start)) {
                     irq::irqPendingValid = false;
@@ -276,7 +276,7 @@ void InitMemory(const unsigned vram_bytes) {
 }
 
 void GenerateBands(const band_emit_fn emit) {
-    const int vph = video::viewport_py();
+    cexpr(LANDSCAPE) int vph = video::viewport_py();
 
     int  band_start = 0;
     u16  cur_xs = scrollX;
@@ -284,7 +284,7 @@ void GenerateBands(const band_emit_fn emit) {
 
     for (int py = 0; py < vph; py++) {
         if (irq::irqPendingValid) {
-            const vec2<u16>& pos = irq::irqPosition;
+            constexpr const vec2<u16>& pos = irq::irqPosition;
             if (static_cast<int>(pos.y) < py) {
                 irq::irqPendingValid = false;   // stale — past without firing
             } else if (static_cast<int>(pos.y) == py) {

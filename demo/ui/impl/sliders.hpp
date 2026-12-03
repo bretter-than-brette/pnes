@@ -85,7 +85,7 @@ namespace gen::options::audioCanvas {
                                   "column-walking path in ui::impl");
 
         inline void Draw() {
-            const Rect r = rect;
+            cexpr(PNES_FIXED_VIEWPORT) Rect r = rect;
             musicText::Draw();
             ui::impl::DrawSliderBody<!vertical>(pos, r.size.x);
 
@@ -112,7 +112,7 @@ namespace gen::options::audioCanvas {
         }
 
         inline void DrawClick(const u8 cell) {
-            const Rect r = rect;
+            cexpr(PNES_FIXED_VIEWPORT) Rect r = rect;
             DrawChange(ui::impl::SliderAmountForCell(r.size.x, cell));
         }
     }
@@ -123,7 +123,7 @@ namespace gen::options::audioCanvas {
                                   "column-walking path in ui::impl");
 
         inline void Draw() {
-            const Rect r = rect;
+            cexpr(PNES_FIXED_VIEWPORT) Rect r = rect;
             SFXText::Draw();
             ui::impl::DrawSliderBody<!vertical>(pos, r.size.x);
 
@@ -148,7 +148,7 @@ namespace gen::options::audioCanvas {
         }
 
         inline void DrawClick(const u8 cell) {
-            const Rect r = rect;
+            cexpr(PNES_FIXED_VIEWPORT) Rect r = rect;
             DrawChange(ui::impl::SliderAmountForCell(r.size.x, cell));
         }
     }

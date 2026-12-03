@@ -1,8 +1,6 @@
 ﻿#pragma once
 
 #include "types.hpp"
-#include "cursor.hpp"
-#include "dynamic.hpp"
 
 #include <intsh>
 #include <pnes/technology.hpp>
@@ -15,7 +13,7 @@ using namespace br0::intsh;
 #define LEVEL_BLANK_LOWER_PANEL 1
 #endif
 
-namespace level {
+namespace demo::level {
     // Fixed level height. With the 2-row HUD above it, its 58 tile rows fill two
     // stacked nametables exactly, so the whole height stays resident in VRAM.
     constexpr auto levelHeight = 29;
@@ -50,18 +48,18 @@ namespace level {
     }
 
     // One vblank's VRAM writes, built by StreamColumns and drained by the NMI.
-    // Op i: len > 0 is a vertical run of len tiles, taken in order from VramData;
-    // len == 0 is one attribute byte, VramOpVal. NES ops carry a ready PPU
+    // Op i: len > 0 is a vertical run of len tiles, taken in order from VRAMData;
+    // len == 0 is one attribute byte, VRAMOpVal. NES ops carry a ready PPU
     // address; elsewhere tile x, y.
-    constexpr u8 kVramOps  = 24;
-    constexpr u8 kVramData = 64;
+    constexpr u8 kVRAMOps  = 24;
+    constexpr u8 kVRAMData = 64;
 #ifdef TARGET_NES
-    extern u8 VramOpHi[kVramOps], VramOpLo[kVramOps];
+    extern u8 VRAMOpHi[kVRAMOps], VRAMOpLo[kVRAMOps];
 #else
-    extern u16 VramOpX[kVramOps], VramOpY[kVramOps];
+    extern u16 VRAMOpX[kVRAMOps], VRAMOpY[kVRAMOps];
 #endif
-    extern u8 VramOpLen[kVramOps], VramOpVal[kVramOps];
-    extern u8 VramData[kVramData];
+    extern u8 VRAMOpLen[kVRAMOps], VRAMOpVal[kVRAMOps];
+    extern u8 VRAMData[kVRAMData];
     extern atomic u8 vramOpCount;   // written last; the NMI zeroes it once drained
 
     // Tile columns streamed ahead of the view, off-screen. NES two-screen has no
@@ -73,7 +71,7 @@ namespace level {
 #endif
     // Tile columns drawn at setup: the view plus its lookahead, within the level.
     AI inline u16 SeedTileCols() {
-        cexpr u16 n = static_cast<u16>(video::viewport_tx() + kLookTiles);
+        cexpr(PNES_FIXED_VIEWPORT) u16 n = static_cast<u16>(video::viewport_tx() + kLookTiles);
         return n < nColumns * 2 ? n : static_cast<u16>(nColumns * 2);
     }
 

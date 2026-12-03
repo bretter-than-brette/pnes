@@ -14,7 +14,7 @@ namespace ui::impl {
     };
 
     constexpr u16 PageTx() {
-        cexpr u16 txMin = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
+        cexpr(PNES_FIXED_VIEWPORT) u16 txMin = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
         return static_cast<u16>((txMin + 3) & ~3);
     }
 
@@ -77,7 +77,7 @@ namespace gen::options {
     namespace videoCanvas {
         namespace reduceFlashesButton {
             inline void Draw() {
-                cexpr Rect r = rect;
+                cexpr(PNES_FIXED_VIEWPORT) Rect r = rect;
                 ui::impl::DrawTextBox(pos, r.size);
                 ui::impl::UpdateTextBox(Enabled() ? ui::impl::Enabled : ui::impl::Disabled, pos, r.size);
                 reduceFlashesText::Erase();
@@ -104,7 +104,7 @@ namespace gen::options {
 #if TARGET_NES
         namespace disableMusic {
             inline void Draw() {
-                const Rect r = rect;
+                constexpr Rect r = rect;
                 ui::impl::DrawTextBox(pos, r.size);
                 ui::impl::UpdateTextBox(Enabled() ? ui::impl::Enabled : ui::impl::Disabled, pos, r.size);
                 disableMusicText::Erase();
@@ -115,7 +115,7 @@ namespace gen::options {
 
         namespace disableSFX {
             inline void Draw() {
-                const Rect r = rect;
+                constexpr Rect r = rect;
                 ui::impl::DrawTextBox(pos, r.size);
                 ui::impl::UpdateTextBox(Enabled() ? ui::impl::Enabled : ui::impl::Disabled, pos, r.size);
                 disableSFXText::Erase();
@@ -126,7 +126,7 @@ namespace gen::options {
 #else
         namespace enableStereo {
             inline void Draw() {
-                const Rect r = rect;
+                cexpr(PNES_FIXED_VIEWPORT) Rect r = rect;
                 ui::impl::DrawTextBox(pos, r.size);
                 ui::impl::UpdateTextBox(Enabled() ? ui::impl::Enabled : ui::impl::Disabled, pos, r.size);
                 enableStereoText::Erase();

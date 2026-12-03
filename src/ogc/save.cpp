@@ -858,13 +858,13 @@ constexpr u8 kNoDevice = 0xFF;
 
 // `const DISC_INTERFACE*` because libogc declares __io_wiisd const and
 // __io_usbstorage non-const, and that is the one type both fit without a cast.
-const DISC_INTERFACE* const kIface[kDeviceCount] = { &__io_wiisd, &__io_usbstorage };
+constexpr const DISC_INTERFACE*  kIface[kDeviceCount] = { &__io_wiisd, &__io_usbstorage };
 
 // The GameCube's sector size, so @p size means the same prefix length on both
 // halves. Not a limit here, unlike kSectorMax -- a bigger save takes more units.
 constexpr std::size_t kAllocUnit = 8192;
 
-const u8 kZeros[256] = { };
+constexpr u8 kZeros[256] = { };
 
 bool started[kDeviceCount] = { };
 bool mountedByUs[kDeviceCount] = { };

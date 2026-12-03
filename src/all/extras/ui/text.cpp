@@ -62,7 +62,7 @@ namespace ui::text::detail {
 
 namespace ui::text {
     UI_BANK void Draw(const textBuffer* rows, const u16 address, const vec2<u8> box, const Alignment align) {
-        cexpr u16 rowWidth = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
+        cexpr(PNES_FIXED_VIEWPORT) u16 rowWidth = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
         u16 rowAddr = address;
         for (u8 i = 0; i < box.y; i++, rowAddr += rowWidth) {
             u16 useAddr;
@@ -88,7 +88,7 @@ namespace ui::text {
     UI_BANK void Clear(
         const textBuffer* rows, const u16 address, const vec2<u8> box, const Alignment align, const u8 clear
     ) {
-        cexpr u16 rowWidth = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
+        cexpr(PNES_FIXED_VIEWPORT) u16 rowWidth = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
         u16 rowAddr = address;
         for (u8 i = 0; i < box.y; i++, rowAddr += rowWidth) {
             u16 useAddr;

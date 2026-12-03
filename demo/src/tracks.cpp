@@ -5,10 +5,10 @@
 using namespace br0::intsh;
 
 #ifndef TARGET_NES
-const audio::music_t tracks[] = {
+constexpr audio::music_t tracks[] = {
     {.fp ="tracks/pc_audio.wav", .loop_start = 0}
 };
-const u8 nTracks = sizeof(tracks) / sizeof(audio::music_t);
+constexpr u8 nTracks = sizeof(tracks) / sizeof(audio::music_t);
 #else
 
 #ifdef __cplusplus

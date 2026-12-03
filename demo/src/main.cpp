@@ -2,9 +2,9 @@
 #include <pnes/apu.hpp>
 #include <pnes/audio.hpp>
 #include <pnes/mappers/mmc3.hpp>
-#include "header.hpp"
-#include "main.hpp"
 
+#include "main.hpp"
+#include "gamecontrol.hpp"
 #include "modes/level.hpp"
 #include "modes/pregame.hpp"
 #include "modes/title.hpp"
@@ -19,13 +19,13 @@ atomic u16 frameCounter = 0;
 
 // The demo entry point: one mode dispatch per present, with the NMI handler
 // each mode installs doing its vblank work.
-atomic auto gameMode = eGameModes::Pregame;
+// ReSharper disable once CppUseAuto
+atomic eGameModes gameMode = eGameModes::Pregame;
 
 SYSMEM oam::sprite_t OAMBuffer[64] __attribute__((aligned(256)));
 
 void (*pNMI)();
 void (*pIRQ)();
-
 
 NMI(FIXED) {
     const mmc3::select_latch_scope latch;
@@ -62,7 +62,7 @@ RESET {
         switch (gameMode) {
             case eGameModes::Level:
                 log("RESET: entering level::main");
-                mmc3::CallInBlock<level_code_tag>(level::main);
+                mmc3::CallInBlock<level_code_tag>(demo::level::main);
                 continue;
 
             case eGameModes::World:

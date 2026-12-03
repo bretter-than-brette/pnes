@@ -64,7 +64,7 @@ void PopulateSaveData() {
 save::Response SaveGame(void (* const pump)()) {
     saveData.version = saveVersion;
 
-    save::Response response { };
+    save::Response response;
     while (response = save::Save(&saveData, sizeof(saveData)), !response.done) {
         if (pump) pump();
         else      video::WaitForPresent();

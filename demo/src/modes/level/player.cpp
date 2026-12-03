@@ -7,11 +7,12 @@
 #include "../level.hpp"
 #include "../../banks.hpp"   // ACTORS
 #include "../../actor/animator.hpp"
+#include "../../types.hpp"
 #include <pnes/logger.hpp>
 
 using namespace demo;
 
-namespace level {
+namespace demo::level {
 
 // Player physics and the collision queries it drives. Runs three times per
 // frame against collision_map's occupancy planes.
@@ -20,8 +21,8 @@ ACTORS static u8 PlayerLastPort(const Player* p) { return p == &player1 ? lastPo
 
 ACTORS static void PlayerFollowCamera(Player* p) {
     Actor*       self = &p->actor;
-    const Actor* lead = &player1.actor;
-    cexpr auto   maxX = static_cast<i16>(video::viewport_px() - 16);
+    cexpr(TARGET_NES) auto lead = static_cast<const Actor*>(&player1.actor);
+    cexpr(PNES_FIXED_VIEWPORT) auto   maxX = static_cast<i16>(video::viewport_px() - 16);
 
     const i16 delta = static_cast<i16>(self->worldSpace.x - lead->worldSpace.x);
     i16       sx    = static_cast<i16>(lead->screen.x) + static_cast<i16>(delta >> 3);
@@ -72,7 +73,7 @@ ACTORS static bool EntersSolidCol(const u16 tx, const u16 py, const i8 dx) {
     return level::Blocked(e1, static_cast<u16>(py + kPlayerBox.collisionInsetY), {1, kPlayerBox.collisionShape.y}, false);
 }
 
-ACTORS static void PushCoinVram(const CoinPick& pick) {
+ACTORS static void PushCoinVRAM(const CoinPick& pick) {
     const u8  m  = pick.reveal;
     const u16 tx = static_cast<u16>(pick.col) << 1;
     const u16 ty = static_cast<u16>(kLevelNtRow + (pick.row << 1));
@@ -85,21 +86,21 @@ ACTORS static void PushCoinVram(const CoinPick& pick) {
     const u16 top    = ppu::CartesianToAddress({tx, ty});
     const u16 bottom = ppu::CartesianToAddress({tx, static_cast<u16>(ty + 1)});
 #endif
-    CoinVramPush(top,    Metatiles_UL[m], Metatiles_UR[m]);
-    CoinVramPush(bottom, Metatiles_BL[m], Metatiles_BR[m]);
+    CoinVRAMPush(top,    Metatiles_UL[m], Metatiles_UR[m]);
+    CoinVRAMPush(bottom, Metatiles_BL[m], Metatiles_BR[m]);
     CoinAttrPush(AttrAt(pick.col, pick.row));
 }
 
 ACTORS static void CollectCoinsFor(const Actor* self, const u8 who) {
     const u16 px = static_cast<u16>(ActorTX(self) + kPlayerBox.collisionInsetX);
-    if (CollectCoins(who, px, static_cast<u16>(ActorPY(self) + kPlayerBox.collisionInsetY), kPlayerBox.collisionShape)) PushCoinVram(coinPick);
+    if (CollectCoins(who, px, static_cast<u16>(ActorPY(self) + kPlayerBox.collisionInsetY), kPlayerBox.collisionShape)) PushCoinVRAM(coinPick);
 }
 
 NI ACTORS static void ShiftX(Player* p, const i16 dx, const int rawX) {
     Actor* self = &p->actor;
-    cexpr auto playerMaxXPos = (video::viewport_px() - 16);
+    cexpr(PNES_FIXED_VIEWPORT) auto playerMaxXPos = (video::viewport_px() - 16);
     if (p == &player1) {
-        cexpr auto playerScrollPos = (video::viewport_px() >> 1);
+        cexpr(PNES_FIXED_VIEWPORT) auto playerScrollPos = (video::viewport_px() >> 1);
         const u16 maxCam = maxCameraX;   // level-constant, hoisted -- see levels.hpp
         i16       sx     = static_cast<i16>(self->screen.x) + dx;
         const i16 excess = sx - static_cast<i16>(playerScrollPos);
@@ -128,15 +129,13 @@ NI ACTORS static void ShiftX(Player* p, const i16 dx, const int rawX) {
     }
 }
 
-ACTORS static void ProcessMovement(Player* p, const vec2<i8> moveForce, const u16 tx,
+ACTORS static void ProcessMovement(Player* p, const vec2<i8> &moveForce, const u16 tx,
                                    const bool blockedBelow) {
     Actor* self = &p->actor;
     {
         const int rawY = static_cast<int>(self->worldSpace.y) + moveForce.y;
-        const i16 dy   = static_cast<i16>(rawY >> 3) - static_cast<i16>(self->worldSpace.y >> 3);
-        if (dy) {
-            const bool hit = dy == 1 ? blockedBelow : EntersSolidRow(tx, ActorPY(self), static_cast<i8>(dy));
-            if (!hit) {
+        if (const i16 dy   = static_cast<i16>(rawY >> 3) - static_cast<i16>(self->worldSpace.y >> 3)) {
+            if (const bool hit = dy == 1 ? blockedBelow : EntersSolidRow(tx, ActorPY(self), static_cast<i8>(dy)); !hit) {
                 const u16 oldPy = ActorPY(self);
                 self->worldSpace.y = static_cast<u16>(rawY) & kWorldYMask;
                 if (dy > 0 && oldPy < kVoidPx && ActorPY(self) >= kVoidPx) playerDied = true;   // void out
@@ -334,12 +333,12 @@ ACTORS static void UpdateCameraY() {
 // Players to the level's spawns; the camera centres on player 1 as far as the level allows.
 NI ACTORS void PlacePlayers() {
     const u16 x      = levelSpawn[0].x;
-    cexpr u16 centre = static_cast<u16>(video::viewport_px() >> 1);   // ShiftX's scroll point
+    cexpr(PNES_FIXED_VIEWPORT) u16 centre = static_cast<u16>(video::viewport_px() >> 1);   // ShiftX's scroll point
     u16 cam = x > centre ? static_cast<u16>(x - centre) : 0;
     if (cam > maxCameraX) cam = maxCameraX;
     cameraX = cam;
 
-    cexpr u16 maxSx = static_cast<u16>(video::viewport_px() - 16);
+    cexpr(PNES_FIXED_VIEWPORT) u16 maxSx = static_cast<u16>(video::viewport_px() - 16);
     const u16 sx    = static_cast<u16>(x - cam);
     player1.actor.screen.x     = static_cast<oam::oam_t>(sx < maxSx ? sx : maxSx);
     player1.actor.worldSpace.x = static_cast<u16>((cam + player1.actor.screen.x) << 3);
@@ -362,4 +361,4 @@ ACTORS void UpdateActors() {
     UpdateCameraY();
 }
 
-}   // namespace level
+}   // namespace demo::level

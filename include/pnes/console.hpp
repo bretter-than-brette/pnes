@@ -73,7 +73,7 @@ inline bool SpawnTerminalReading(const std::string &fifoPath) {
     return posix_spawnp(&pid, "open", nullptr, nullptr,
                          const_cast<char *const *>(argv), environ) == 0;
 #else
-    static const char *kCandidates[] = {
+    static constexpr const char *kCandidates[] = {
         "x-terminal-emulator", // Debian/Ubuntu's configured default, if any
         "xterm", "konsole", "gnome-terminal", "xfce4-terminal",
         "alacritty", "kitty", nullptr

@@ -67,7 +67,7 @@ class Actor {
     void Start();
     void Update();
 
-    void Move(vec2<i8> delta);
+    void Move(const vec2<i8> &delta);
 };
 
 // Metasprite field providers. `i` is the cell index, 2 wide by 4 tall.

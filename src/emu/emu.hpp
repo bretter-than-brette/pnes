@@ -28,8 +28,8 @@ struct NtGeometry {
 };
 
 inline NtGeometry ComputeNtGeometry() {
-    const int twMin = static_cast<int>(video::viewport_tx()) < 32 ? 32 : static_cast<int>(video::viewport_tx());
-    const int th    = static_cast<int>(video::viewport_ty()) < 30 ? 30 : static_cast<int>(video::viewport_ty());
+    cexpr(PNES_FIXED_VIEWPORT) int twMin = static_cast<int>(video::viewport_tx()) < 32 ? 32 : static_cast<int>(video::viewport_tx());
+    cexpr(LANDSCAPE) int th    = static_cast<int>(video::viewport_ty()) < 30 ? 30 : static_cast<int>(video::viewport_ty());
 
     // Width is rounded up to a whole number of attribute bytes (4 tiles): an
     // attribute byte spans a 4x4 block, so a width that is not a multiple of 4
@@ -38,15 +38,15 @@ inline NtGeometry ComputeNtGeometry() {
     // wide, so nothing in the NES model ever had to think about it; the 3DS's
     // 50-tile viewport was the first width to break it. Up rather than down,
     // since down would make the plane narrower than the viewport.
-    const int tw = (twMin + 3) & ~3;
+    cexpr(PNES_FIXED_VIEWPORT) int tw = (twMin + 3) & ~3;
 
     const int gridW = static_cast<int>(video::nametable_grid_w());
     const int gridH = static_cast<int>(video::nametable_grid_h());
 
-    const int atW      = (tw + 3) >> 2;
-    const int atH      = (th + 3) >> 2;
-    const int ntBytes  = tw * th;
-    const int atBytes  = atW * atH;
+    cexpr(PNES_FIXED_VIEWPORT) int atW      = (tw + 3) >> 2;
+    cexpr(LANDSCAPE) int atH      = (th + 3) >> 2;
+    cexpr(PNES_FIXED_VIEWPORT) int ntBytes  = tw * th;
+    cexpr(PNES_FIXED_VIEWPORT) int atBytes  = atW * atH;
 
     return NtGeometry{
         gridW, gridH, tw, th, atW, atH, ntBytes, atBytes, ntBytes + atBytes,

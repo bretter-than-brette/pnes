@@ -5,6 +5,7 @@
 #include STRCAT(../../gen/gameOptions/GEN_TARGET_DIR/gameOptions.hpp)
 #include "../../chr/chr.h"
 #include "../../src/main.hpp"
+#include "../../src/types.hpp"
 #include "../../src/graphics/windows.hpp"
 #include "sounds.hpp"
 
@@ -31,7 +32,7 @@ namespace ui::impl {
     inline atomic u16 selectorBaseX = 0;
 
     inline void ParkSelector() {
-        OAMBuffer[SelectorSlot()].y = ParkedSpriteY();
+        OAMBuffer[SelectorSlot()].y = demo::ParkedSpriteY();
     }
 
     inline void PlaceSelector(const Rect& option) {
@@ -41,7 +42,7 @@ namespace ui::impl {
 
         const u8 slot = SelectorSlot();
         if (x < 0 || y < 0) {
-            OAMBuffer[slot].y = ParkedSpriteY();
+            OAMBuffer[slot].y = demo::ParkedSpriteY();
             return;
         }
         OAMBuffer[slot].tile       = kSelectorTile;
@@ -54,7 +55,7 @@ namespace ui::impl {
 
     inline void AnimateSelector() {
         const u8 slot = SelectorSlot();
-        if (OAMBuffer[slot].y == ParkedSpriteY()) return;
+        if (OAMBuffer[slot].y == demo::ParkedSpriteY()) return;
 
         const u16 base = selectorBaseX;
         OAMBuffer[slot].x = static_cast<oam::oam_t>(base + SwayOffset(frameCounter));

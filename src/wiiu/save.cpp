@@ -69,7 +69,7 @@ constexpr u8 kNoDevice = 0xFF;
 // backend. Not a limit -- a bigger save just takes more units.
 constexpr std::size_t kAllocUnit = 8192;
 
-const u8 kZeros[256] = { };
+constexpr u8 kZeros[256] = { };
 
 // wut's startup mounts the card, so this covers the one case it cannot: a card
 // pushed in after the title launched. __init_wut_devoptab runs once.

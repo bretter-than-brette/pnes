@@ -255,7 +255,9 @@ extern u16 wiiu_world_tx;
 #endif
 
 namespace video {
+/// ::PNES_FIXED_VIEWPORT marks branches whose viewport_tx() is a literal, for cexpr().
 #if defined(TARGET_NES)
+    #define PNES_FIXED_VIEWPORT 1
     constexpr u16 viewport_tx() { return 32; }
     constexpr u16 viewport_ty() { return 30; }
     constexpr u16 viewport_px() { return viewport_tx() << 3; }
@@ -270,6 +272,7 @@ namespace video {
     constexpr u16 viewport_py() { return viewport_ty() << 3; }
 
 #elif defined(TARGET_CTR)
+    #define PNES_FIXED_VIEWPORT 1
     // Both panels, as their bounding box: width is the wider (400px top), height
     // the sum. The hinge gap is not modelled, and panel_rect() owns the inset.
     constexpr u16 viewport_tx() { return 50; }
@@ -277,6 +280,7 @@ namespace video {
     constexpr u16 viewport_px() { return viewport_tx() << 3; }
     constexpr u16 viewport_py() { return viewport_ty() << 3; }
 #elif defined(TARGET_NDS)
+    #define PNES_FIXED_VIEWPORT 1
     // Both panels stacked: the NES's 32 tiles wide, 48 tall. The first target
     // TALLER than the NES, so nothing may assume viewport_ty() == 30.
     constexpr u16 viewport_tx() { return 32; }
@@ -284,6 +288,7 @@ namespace video {
     constexpr u16 viewport_px() { return viewport_tx() << 3; }
     constexpr u16 viewport_py() { return viewport_ty() << 3; }
 #elif defined(TARGET_GBA)
+    #define PNES_FIXED_VIEWPORT 1
     // The first target narrower than the NES as well as shorter, so this is a
     // window onto the same world rather than a compromised one.
     constexpr u16 viewport_tx() { return 30; }
@@ -291,6 +296,7 @@ namespace video {
     constexpr u16 viewport_px() { return viewport_tx() << 3; }
     constexpr u16 viewport_py() { return viewport_ty() << 3; }
 #elif defined(TARGET_NX)
+    #define PNES_FIXED_VIEWPORT 1
     // The Switch has no 4:3 mode, so unlike GX/3DS/Wii U this is a real constant.
     // 52x30 is ~16:9 and keeps 240 an integer 3x of 720p; a multiple of 4 tiles
     // keeps the 32px attribute regions aligned.
@@ -306,6 +312,7 @@ namespace video {
     constexpr u16 viewport_px() { return viewport_tx() << 3; }
     constexpr u16 viewport_py() { return viewport_ty() << 3; }
 #elif defined(TARGET_PS2)
+    #define PNES_FIXED_VIEWPORT 1
     // The GS scales a textured quad for free, so there is no reason to render
     // more or less than the NES's own 32x30.
     constexpr u16 viewport_tx() { return 32; }
@@ -313,6 +320,7 @@ namespace video {
     constexpr u16 viewport_px() { return viewport_tx() << 3; }
     constexpr u16 viewport_py() { return viewport_ty() << 3; }
 #elif defined(TARGET_PS3)
+    #define PNES_FIXED_VIEWPORT 1
     // No free scaling here (an RSX-mapped blit, no quad), but 240 goes into 720p
     // exactly 3 times, so NES-native scales with one source pixel per
     // destination pixel.
@@ -321,6 +329,7 @@ namespace video {
     constexpr u16 viewport_px() { return viewport_tx() << 3; }
     constexpr u16 viewport_py() { return viewport_ty() << 3; }
 #elif defined(TARGET_PSP)
+    #define PNES_FIXED_VIEWPORT 1
     // Width matches the 480px panel exactly, so there is no scale step at all.
     // Height cannot follow it to 272: the core's vertical walk wraps at
     // gridH * viewport_py(), so a taller viewport reads back into row 0 part-way
@@ -407,10 +416,10 @@ namespace ogc {
 /// plus its attribute plane. Must stay in step with ::emu::ComputeNtGeometry,
 /// which is the layout every read and write actually uses.
     constexpr unsigned nametable_plane_bytes() {
-        const unsigned txMin = viewport_tx() < 32 ? 32u : viewport_tx();
-        const unsigned tx = (txMin + 3u) & ~3u;
-        const unsigned ty = viewport_ty() < 30 ? 30u : viewport_ty();
-        const unsigned at_w = (tx + 3) / 4, at_h = (ty + 3) / 4;
+        cexpr(PNES_FIXED_VIEWPORT) unsigned txMin = viewport_tx() < 32 ? 32u : viewport_tx();
+        cexpr(PNES_FIXED_VIEWPORT) unsigned tx = (txMin + 3u) & ~3u;
+        cexpr(LANDSCAPE) unsigned ty = viewport_ty() < 30 ? 30u : viewport_ty();
+        cexpr(PNES_FIXED_VIEWPORT) unsigned at_w = (tx + 3) / 4, at_h = (ty + 3) / 4;
         return tx * ty + at_w * at_h;
     }
 

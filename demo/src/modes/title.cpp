@@ -10,7 +10,7 @@
 #include "../../ui/impl/singleChoice.hpp"
 #include "../../ui/impl/canvas.hpp"
 #include "../../ui/impl/sounds.hpp"
-#include "../main.hpp"
+#include "../types.hpp"
 #include "pnes/logger.hpp"
 #include "../banks.hpp"
 #include "../graphics/colours.hpp"
@@ -21,10 +21,10 @@
 #include "level.hpp"
 #include "level/levels.hpp"
 #include "pregame.hpp"
-#include "pnes/mappers/mmc3.hpp"
-#include "pnes/extras/raster.hpp"
-#include "pnes/extras/ui/text.hpp"
+#include <pnes/mappers/mmc3.hpp>
+#include <pnes/extras/raster.hpp>
 #include "../graphics/palette.hpp"
+#include "../gamecontrol.hpp"
 
 namespace title {
     static_assert(gen::title::TitleOptions::nOptions == End + 1,
@@ -64,7 +64,7 @@ namespace title {
 
     constexpr u8 kPlayerSprites = static_cast<u8>(gen::mary_standing::kSize) * 2;
 
-    constexpr bool StandingIsInSpriteTable() {
+    constexpr static bool StandingIsInSpriteTable() {
         for (u16 i = 0; i < gen::mary_standing::kSize; i++) {
             if ((gen::mary_standing::Get()[i] & 1) == 0) return false;
         }
@@ -116,23 +116,24 @@ namespace title {
     static void nmi_handler_lockAnimReverse();
     static void nmi_handler_fadeFromOptions();
 
-    // The handlers live in the title and options banks; the resident stub maps
-    // the right one, so an NMI is safe whatever bank the title loop is in. One
-    // byte picks handler and bank together, so a write can't be seen half-done.
-    enum NmiState : u8 {
-        kIdle, kDrawPlayMode, kDrawMenu, kMenuReturn,                     // title bank
-        kFadeToOptions, kLockOptions, kLockAnim, kLocked, kLockAnimReverse, kFadeFromOptions,   // options bank
-    };
+    namespace {
+        // The handlers live in the title and options banks; the resident stub maps
+        // the right one, so an NMI is safe whatever bank the title loop is in. One
+        // byte picks handler and bank together, so writes can't be seen half-done.
+        enum NmiState : u8 {
+            kIdle, kDrawPlayMode, kDrawMenu, kMenuReturn,                     // title bank
+            kFadeToOptions, kLockOptions, kLockAnim, kLocked, kLockAnimReverse, kFadeFromOptions,   // options bank
+        };
+    }
     constexpr u8 kFirstOptionsNmi = kFadeToOptions;
     static atomic NmiState nmiState;
-    static void (* const kTitleNmi[])() = { nmi_handler, nmi_handler_drawPlayMode, nmi_handler_drawMenu,
+    static constexpr void (*kTitleNmi[])() = { nmi_handler, nmi_handler_drawPlayMode, nmi_handler_drawMenu,
         nmi_handler_menuReturn };
-    static void (* const kOptionsNmi[])() = { nmi_handler_fadeToOptions, nmi_handler_lockOptions,
+    static constexpr void (*kOptionsNmi[])() = { nmi_handler_fadeToOptions, nmi_handler_lockOptions,
         nmi_handler_lockAnim, nmi_handler_locked, nmi_handler_lockAnimReverse, nmi_handler_fadeFromOptions };
 
     static void NmiStub() {
-        const u8 s = nmiState;
-        if (s < kFirstOptionsNmi) mmc3::CallInBlock<title_tag>([s] { kTitleNmi[s](); });
+        if (const u8 s = nmiState; s < kFirstOptionsNmi) mmc3::CallInBlock<title_tag>([s] { kTitleNmi[s](); });
         else                      mmc3::CallInBlock<options_tag>([s] { kOptionsNmi[s - kFirstOptionsNmi](); });
     }
 #if TARGET_GC
@@ -148,7 +149,9 @@ namespace title {
 
     constexpr u16 kScanlinesPerFrame = 4;
 
-    struct FadeRun { u8 offset; u8 count; };
+    namespace {
+        struct FadeRun { u8 offset; u8 count; };
+    }
     constexpr FadeRun kFadeEntries[] = {
         {ppu::BG_0,         4}, // BG_0 sub-palette, incl. the shared backdrop
         {ppu::BG_1 + 1,     3}, // BG_1 colours 1-3
@@ -179,8 +182,8 @@ namespace title {
 #endif
 
     static u8 SplitRow() {
-        if (video::panel_ty(0) < 30) return static_cast<u8>(video::panel_ty(0) - kMenuBandRows);
-        return (((viewport_my() + 1) >> 1) - 2) << 2;
+        if_cexpr(PNES_FIXED_VIEWPORT) (video::panel_ty(0) < 30) return static_cast<u8>(video::panel_ty(0) - kMenuBandRows);
+        return (((demo::viewport_my() + 1) >> 1) - 2) << 2;
     }
 
     static u16 PreviewScrollYForPixels(const u16 splitPixelRow) {
@@ -188,7 +191,7 @@ namespace title {
             (void)splitPixelRow;
             return static_cast<u16>(240 - video::panel_rect(0).h);
         }
-        const u16 ntHeight = video::viewport_py() < 240 ? 240 : video::viewport_py();
+        cexpr(LANDSCAPE) u16 ntHeight = video::viewport_py() < 240 ? 240 : video::viewport_py();
         return ntHeight - splitPixelRow;
     }
 
@@ -219,10 +222,10 @@ namespace title {
                 static_cast<u16>(kMenuBandOriginPy - (static_cast<u16>(SplitRow()) << 3))};
     }
 
-    AI inline u8 SplitDelay()   { return ::video::Is50Hz() ? 10 : 33; }
+    AI static u8 SplitDelay()   { return video::Is50Hz() ? 10 : 33; }
     static void ApplySplit();
 
-    AI inline u8 SplitLatency() { return ::video::Is50Hz() ? 5 : 4; }
+    AI static u8 SplitLatency() { return video::Is50Hz() ? 5 : 4; }
 
     static void ArmSplitIRQForPixels(const u16 splitPixelRow) {
         if constexpr (kUiOnOwnPanel && !kUiBankSplit) {
@@ -303,8 +306,9 @@ namespace title {
 #endif
 
     static constexpr u8 kButtonStateBytes =
-        static_cast<u8>(sizeof(gen::options::button_state) /
-                        sizeof(gen::options::button_state[0]));
+            // ReSharper disable once CppUseStdSize
+            static_cast<u8>(sizeof(gen::options::button_state) /
+                            sizeof(gen::options::button_state[0]));
 
     static void ReadButtonState(u8 (&out)[kButtonStateBytes]) {
         for (u8 i = 0; i < kButtonStateBytes; i++) out[i] = gen::options::button_state[i];
@@ -345,10 +349,10 @@ namespace title {
     // The add comes BEFORE the shift, which is what makes it exact: shifting
     // first quantizes the scroll separately and loses up to a whole tile.
     static vec2<u16> ClickTile() {
-        cexpr vec2<u16> px = input::click.Get();
-        const vec2<u16> scroll = ui::impl::CanvasScroll();
-        return { static_cast<u16>((px.x + scroll.x) >> 3),
-                 static_cast<u16>((px.y + scroll.y) >> 3) };
+        const auto [clickX, clickY] = input::click.Get();
+        const auto [x, y]           = ui::impl::CanvasScroll();
+        return { static_cast<u16>((clickX + x) >> 3),
+                 static_cast<u16>((clickY + y) >> 3) };
     }
 
     static void EnterCanvasFromClick(void (* const pass)(u8)) {
@@ -366,7 +370,7 @@ namespace title {
         if (!canvasClickPending) return;
         canvasClickPending = false;
 
-        const vec2<u16> at{canvasClickX, canvasClickY};
+        const vec2 at{canvasClickX, canvasClickY};
 #if TARGET_GC
         const bool wideBefore = WidescreenBit();
 #endif
@@ -494,8 +498,8 @@ namespace title {
 
 #ifndef TARGET_NES
         namespace ac = gen::options::audioCanvas;
-        const Rect mr = ac::musicSlider::rect;
-        const Rect sr = ac::SFXSlider::rect;
+        cexpr(PNES_FIXED_VIEWPORT) Rect mr = ac::musicSlider::rect;
+        cexpr(PNES_FIXED_VIEWPORT) Rect sr = ac::SFXSlider::rect;
 
         // A stored handle position is not portable between track widths, and
         // the save holds the position rather than the proportion -- travel moves
@@ -506,8 +510,8 @@ namespace title {
         // It is also what resolves "full volume" on a cold boot: pregame parks
         // both amounts at 0xFF -- the right-hand end, whatever that turns out to
         // be -- which nothing there could compute.
-        const u8 mTravel = ui::impl::SliderTravel(mr.size.x);
-        const u8 sTravel = ui::impl::SliderTravel(sr.size.x);
+        cexpr(PNES_FIXED_VIEWPORT) u8 mTravel = ui::impl::SliderTravel(mr.size.x);
+        cexpr(PNES_FIXED_VIEWPORT) u8 sTravel = ui::impl::SliderTravel(sr.size.x);
         if (mTravel && ac::musicSlider::amount >= mTravel) {
             ac::musicSlider::amount = static_cast<u8>(mTravel - 1);
         }
@@ -566,7 +570,7 @@ namespace title {
 
                     if (playModeActive) {
 #ifdef PLAYER2_SUPPORTED
-                        level::multiplayer = gen::gameOptions::gameOptions::option != 0;
+                        demo::level::multiplayer = gen::gameOptions::gameOptions::option != 0;
 #endif
                         levelFade = 1;   // fade out first; audio keeps ticking
                         fadeFrameCounter = 0;
@@ -600,27 +604,12 @@ namespace title {
                     nmiState = kDrawMenu;
                 }
             } else if (nmiState == kLocked) {
-                // The options page, once it has settled: every branch below
-                // resolves against the resting scroll, which is not where the
-                // frame is until this handler has the screen.
-                //
-                // Two levels: LEFT/RIGHT pick a Canvas at the column level, and
-                // inside one every press goes to its Pass(). That split is what
-                // lets a vertical Canvas spend UP/DOWN on focus and pass
-                // LEFT/RIGHT to a horizontal slider.
-                //
-                // A click is offered the page first, and only on a frame the
-                // controller said nothing: a frame carrying both is a player
-                // whose thumb and finger disagree, and a press is unambiguous
-                // about which control it means. `repeated` is in the guard as
-                // well as `pressed`, since a held direction produces no strobe
-                // on most of its frames.
                 bool clickPosted = false;
                 if constexpr (input::has_click) {
                     if (!pressed && !repeated && input::click.Down()) {
-                        const vec2<u16> at = ClickTile();
-                        canvasClickX = at.x;
-                        canvasClickY = at.y;
+                        const auto [x, y] = ClickTile();
+                        canvasClickX = x;
+                        canvasClickY = y;
                         canvasClickPending = true;
                         clickPosted = true;
                     }
@@ -691,7 +680,7 @@ namespace title {
                     log("title::main: first WaitForPresent returned");
                 }
             }
-            if (quit) return;
+            if_cexpr(TARGET_NES) (quit) return;
 
             DriveAudio();
         }
@@ -763,7 +752,7 @@ namespace title {
             u8* dst = paletteFadePhases[0];
             *dst++ = BGColours[0]; *dst++ = BGColours[1]; *dst++ = BGColours[2]; *dst++ = BGColours[3];
             *dst++ = BGColours[5]; *dst++ = BGColours[6]; *dst++ = BGColours[7];
-            *dst++ = maryColors[0]; *dst++ = maryColors[1]; *dst++ = maryColors[2];
+            *dst++ = maryColors[0]; *dst++ = maryColors[1]; *dst = maryColors[2];
         });
         for (u8 phase = 1; phase < kFadePhaseCount; ++phase) {
             for (u8 i = 0; i < sizeof(paletteFadePhases[0]); ++i) {
@@ -774,9 +763,9 @@ namespace title {
 
     static void WritePaletteFadePhase(const u8 phase) {
         const u8* src = paletteFadePhases[phase];
-        for (const FadeRun& run : kFadeEntries) {
-            ppu::pal::WriteFromBuffer(run.offset, src, run.count);
-            src += run.count;
+        for (const auto&[offset, count] : kFadeEntries) {
+            ppu::pal::WriteFromBuffer(offset, src, count);
+            src += count;
         }
     }
 
@@ -868,14 +857,14 @@ namespace title {
         oam::RefreshSprites(OAMBuffer);
         mmc3::AcknowledgeScanlineIRQ();
 
-        bool stillFading = false;
+        bool stillFading;
         if constexpr (!kUiOnOwnPanel) {
             stillFading = true;
             if (++fadeFrameCounter >= kFadeStepFrames) {
                 fadeFrameCounter = 0;
                 stillFading = StepPaletteFade();
             }
-        }
+        } else stillFading = false;
 
         ppu::SetScroll({0, PreviewScrollY()});
         BankPreviewTiles();
@@ -977,14 +966,14 @@ namespace title {
         ui::impl::AnimateSelector();
         oam::RefreshSprites(OAMBuffer);
 
-        bool stillFading = false;
+        bool stillFading;
         if constexpr (!kUiOnOwnPanel) {
             stillFading = true;
             if (++fadeFrameCounter >= kFadeStepFrames) {
                 fadeFrameCounter = 0;
                 stillFading = StepPaletteFadeIn();
             }
-        }
+        } else stillFading = false;
 
         ppu::SetScroll({0, PreviewScrollY()});
         BankPreviewTiles();
@@ -1016,7 +1005,7 @@ namespace title {
     }
 
     static oam::oam_t Clear(const u16) {
-        return ParkedSpriteY();
+        return demo::ParkedSpriteY();
     }
 
     static oam::oam_t StandingTile(const u16 i) {
@@ -1040,7 +1029,7 @@ namespace title {
     }
 
     TITLE static NI void DrawLevelPreview() {
-        using namespace level;
+        using namespace demo::level;
 
         if (const bool loaded = mmc3::CallInBlock<level_code_tag>([] { return LoadLevel(0); }); !loaded) return;
 
@@ -1055,11 +1044,11 @@ namespace title {
 
         // Framed as the level will open: camera centred on player 1, whose feet
         // sit two rows above the preview's bottom (the part the split shows).
-        cexpr u16 centre = static_cast<u16>(video::viewport_px() >> 1);
+        cexpr(PNES_FIXED_VIEWPORT) u16 centre = static_cast<u16>(video::viewport_px() >> 1);
         u16 cam = levelSpawn[0].x > centre ? static_cast<u16>(levelSpawn[0].x - centre) : 0;
         if (cam > maxCameraX) cam = maxCameraX;
         const u16 firstCol = static_cast<u16>(cam >> 4);
-        cexpr u16 wantMt   = static_cast<u16>((video::viewport_tx() + 1) >> 1);
+        cexpr(PNES_FIXED_VIEWPORT) u16 wantMt   = static_cast<u16>((video::viewport_tx() + 1) >> 1);
         const u16 colsWide = nColumns - firstCol < wantMt ? static_cast<u16>(nColumns - firstCol) : wantMt;
 
         const u16 feetRow  = static_cast<u16>((levelSpawn[0].y + 16) >> 4);
@@ -1085,7 +1074,7 @@ namespace title {
         });
 
         // Each player where its spawn falls in the drawn patch.
-        cexpr auto maxX = static_cast<i16>(video::viewport_px() - 16);
+        cexpr(PNES_FIXED_VIEWPORT) auto maxX = static_cast<i16>(video::viewport_px() - 16);
         for (u8 i = 0; i < 2; ++i) {
             const i16 x = static_cast<i16>(levelSpawn[i].x - (firstCol << 4));
             standingX[i]    = static_cast<oam::oam_t>(x < 0 ? 0 : (x > maxX ? maxX : x));
@@ -1099,12 +1088,12 @@ namespace title {
     }
 
     static void PlaceStandingSprites() {
-        const u16 spriteScroll = (!kUiOnOwnPanel && video::panel_ty(0) < 30)
+        cexpr(TARGET_GBA) u16 spriteScroll = (!kUiOnOwnPanel && video::panel_ty(0) < 30)
             ? 0
             : PreviewScrollY();
-        const auto screenY = [spriteScroll](const i16 ntY) {
+        cexpr(TARGET_GBA) auto screenY = [spriteScroll](const i16 ntY) {
             const i16 y = static_cast<i16>(ntY - static_cast<i16>(spriteScroll));
-            return y < 0 ? ParkedSpriteY() : static_cast<oam::oam_t>(y);
+            return y < 0 ? demo::ParkedSpriteY() : static_cast<oam::oam_t>(y);
         };
         PlaceStandingY(kPlayerOneSlot, screenY(standingNtY[0]));
 #ifdef PLAYER2_SUPPORTED
@@ -1113,9 +1102,9 @@ namespace title {
     }
 
     static void ParkStandingSprites() {
-        PlaceStandingY(kPlayerOneSlot, ParkedSpriteY());
+        PlaceStandingY(kPlayerOneSlot, demo::ParkedSpriteY());
 #ifdef PLAYER2_SUPPORTED
-        PlaceStandingY(kPlayerTwoSlot, ParkedSpriteY());
+        PlaceStandingY(kPlayerTwoSlot, demo::ParkedSpriteY());
 #endif
     }
 
@@ -1141,7 +1130,7 @@ namespace ui::impl {
         return 0;
 #else
         namespace ac = gen::options::audioCanvas;
-        const Rect r = ac::SFXSlider::rect;
+        cexpr(PNES_FIXED_VIEWPORT) Rect r = ac::SFXSlider::rect;
         if (!r.size.x) return ac::SFXSlider::amount ? 255 : 0;
         return SliderCoefficient(r.size.x, ac::SFXSlider::amount);
 #endif

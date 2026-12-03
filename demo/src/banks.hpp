@@ -120,5 +120,5 @@ decltype(auto) InColdBank(Block &&block) {
 
 #define ACTORS CREATE_SEGMENT_KEYWORD(".prg_rom_actors")
 
-MMC3_BIND(level::UpdateActors, actor);
-MMC3_BIND(level::FeedOAM, actor);
+MMC3_BIND(demo::level::UpdateActors, actor);
+MMC3_BIND(demo::level::FeedOAM, actor);

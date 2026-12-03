@@ -11,6 +11,17 @@ using namespace br0::intsh;
 
 namespace demo {
 
+    constexpr u8 viewport_mx() { return video::viewport_tx() >> 1; }
+    constexpr u8 viewport_my() { return video::viewport_ty() >> 1; }
+
+    constexpr oam::oam_t ParkedSpriteY() {
+#ifdef TARGET_NES
+        return 0xf0;
+#else
+        return video::viewport_py();
+#endif
+    }
+
 template <typename int_type, auto number>
 class Framerated {
     static_assert(std::is_arithmetic_v<int_type>,

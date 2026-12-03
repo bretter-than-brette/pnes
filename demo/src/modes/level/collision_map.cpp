@@ -9,7 +9,7 @@
 
 using namespace br0::intsh;
 
-namespace level {
+namespace demo::level {
 
 // Composite-metatile window: ViewMap[slot*levelHeight + row] holds the metatile
 // for that cell (dynamic over static). Queries read the cells directly.
@@ -112,7 +112,7 @@ NI LEVEL_CODE void ColMapSeed(const u16 leftCol, Cursor stat, DynamicCursor dyn)
     colLeftDyn    = dyn;
     ColMapBasePx  = static_cast<u16>(leftCol << 4);
     coinGate[0].dry = coinGate[1].dry = false;
-    cexpr auto width = ColMapWidth();
+    cexpr(TARGET_NES) auto width = ColMapWidth();
     #pragma clang loop unroll(disable)   // unrolled, this was 4.6KB of level-code bank
     for (u8 i = 0; i < width; i++) {
         SlotCol[i] = ViewMap + kSlotOffset[i];
@@ -221,7 +221,7 @@ AI static u8 SlotOfPx(const u16 dpx) {
 // here. w, h <= 17 (two cells). False when entirely off-field.
 struct CellBox { u8 a, b, rowT, rowB; };   // a, b: left/right slots, b == a for one column
 
-AI static bool BoxFor(const u16 px, const u16 py, const vec2<u8> d, CellBox& box) {
+AI static bool BoxFor(const u16 px, const u16 py, const vec2<u8> &d, CellBox& box) {
     const u8 hi = static_cast<u8>(py >> 8);
     if (hi >= 4) return false;                                     // far below the world
     const u8 lo = static_cast<u8>(py);
@@ -297,4 +297,4 @@ NI FIXED bool CollectCoins(const u8 who, const u16 px, const u16 py, const vec2<
     return false;
 }
 
-}   // namespace level
+}   // namespace demo::level

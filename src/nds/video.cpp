@@ -396,7 +396,7 @@ void build_sprites() {
 void band_emit(int y0, int y1, u16 xs, u16 ys) {
     const emu::NtGeometry geo = emu::ComputeNtGeometry();
     const int worldH = geo.worldH;
-    const int vph    = video::viewport_py();
+    cexpr(TARGET_DSI) int vph    = video::viewport_py();
     const int a = y0 < 0 ? 0 : y0;
     const int b = y1 > vph ? vph : y1;
 

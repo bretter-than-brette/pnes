@@ -11,6 +11,7 @@
 
 #include "../banks.hpp"
 #include "../main.hpp"
+#include "../types.hpp"
 
 #include "../../chr/chr.h"
 #include "../graphics/colours.hpp"
@@ -20,7 +21,6 @@
 #include "../graphics/windows.hpp"
 
 #include "level/collision_map.hpp"
-#include "level/dynamic.hpp"
 #include "level/levels.hpp"
 #include "pnes/logger.hpp"
 
@@ -28,7 +28,7 @@
 #include "../../animations/gen/mary_walking.hpp"
 using namespace demo;
 
-namespace level {
+namespace demo::level {
     bool paused;
 
     u8 port1;
@@ -73,31 +73,31 @@ namespace level {
         mmc3::ScheduleScanlineIRQ(kVBlankIrqRow - kHudSplitRow - video::Is50Hz(), {.x = 0, .y = video::viewport_py()});
     }
 
-    constexpr u8 kCoinVramRec = 4;                   // address hi, lo, then a tile pair
-    constexpr u8 kCoinVramCap = 8 * kCoinVramRec;    // 4 coins, 2 records each
-    static u8 CoinVram[kCoinVramCap];
-    static u8 CoinVramLen;                  // bytes used
+    constexpr u8 kCoinVRAMRec = 4;                   // address hi, lo, then a tile pair
+    constexpr u8 kCoinVRAMCap = 8 * kCoinVRAMRec;    // 4 coins, 2 records each
+    static u8 CoinVRAM[kCoinVRAMCap];
+    static u8 CoinVRAMLen;                  // bytes used
 
     // A collected coin's attribute byte, rebuilt so its reveal shows in its own palette.
     constexpr u8 kCoinAttrCap = 4;
     static AttrWrite CoinAttr[kCoinAttrCap];
     static u8 CoinAttrLen;
 
-    static void CoinVramReset() { CoinVramLen = 0; CoinAttrLen = 0; }
+    static void CoinVRAMReset() { CoinVRAMLen = 0; CoinAttrLen = 0; }
     static bool suppressNmiScroll;
 
-    ACTORS void CoinVramPush(const u16 address, const u8 v0, const u8 v1) {
-        if (CoinVramLen + kCoinVramRec > kCoinVramCap) return;
-        CoinVram[CoinVramLen++] = static_cast<u8>(address >> 8);
-        CoinVram[CoinVramLen++] = static_cast<u8>(address & 0xFF);
-        CoinVram[CoinVramLen++] = v0;
-        CoinVram[CoinVramLen++] = v1;
+    ACTORS void CoinVRAMPush(const u16 address, const u8 v0, const u8 v1) {
+        if (CoinVRAMLen + kCoinVRAMRec > kCoinVRAMCap) return;
+        CoinVRAM[CoinVRAMLen++] = static_cast<u8>(address >> 8);
+        CoinVRAM[CoinVRAMLen++] = static_cast<u8>(address & 0xFF);
+        CoinVRAM[CoinVRAMLen++] = v0;
+        CoinVRAM[CoinVRAMLen++] = v1;
     }
 
     ACTORS void CoinAttrPush(const AttrWrite& w) {
         if (CoinAttrLen >= kCoinAttrCap) return;
         CoinAttr[CoinAttrLen] = w;
-        ++CoinAttrLen;   // after the write: vblank may read it any time
+        ++CoinAttrLen;   // after write: vblank may read it any time
     }
 
 
@@ -131,7 +131,6 @@ namespace level {
     static oam::oam_t SpriteY2(u16 i);
     static oam::oam_t SpriteX2(u16 i);
 #endif
-    static i16 ClampRow(u16 y);
 
     static u8 fadeIn;      // darkness still to lift
     static u8 fadeTick;
@@ -204,7 +203,7 @@ namespace level {
         // The view and its lookahead, wherever the camera starts; the rest streams in play.
         mmc3::CallInBlock<level_code_tag>([] { ColMapSeedAt(cameraX >> 4); StreamSeed(0); });
         ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;   // its flush would split ours mid-address
-        mmc3::CallInBlock<level_code_tag>([] { while (StreamColumns(), vramOpCount) FlushVramOps(); });
+        mmc3::CallInBlock<level_code_tag>([] { while (StreamColumns(), vramOpCount) FlushVRAMOps(); });
         ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
 
         suppressNmiScroll = false;
@@ -277,7 +276,7 @@ namespace level {
             paused     = false;
             cameraX    = 0;
             cameraY    = 0;
-            CoinVramReset();
+            CoinVRAMReset();
             player1    = Player{};
 #ifdef PLAYER2_SUPPORTED
             player2    = Player{};
@@ -289,7 +288,7 @@ namespace level {
 #ifdef PLAYER2_SUPPORTED
         const u8 shuffleBegin = multiplayer ? 4 : 2;
 #else
-        const u8 shuffleBegin = 2;
+        constexpr u8 shuffleBegin = 2;
 #endif
 
         static_assert(gen::mary_standing::kWidth == 2 && gen::mary_standing::kHeight == 1
@@ -340,27 +339,27 @@ namespace level {
     }
 
     // Drains StreamColumns' batch: the NMI's job in play, setup's while it draws.
-    FIXED void FlushVramOps() {
+    FIXED void FlushVRAMOps() {
         if (const u8 n = vramOpCount) SHADOW(ppu::PPUMASK) {
             ppu::PPUMASK = 0;
-            u8 d = 0;   // runs take their tiles from VramData in order
+            u8 d = 0;   // runs take their tiles from VRAMData in order
 #ifdef TARGET_NES
             ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::POLARITY;   // runs go down a column
             for (u8 i = 0; i < n; ++i) {
                 (void)tech::peek(ppu::raw::PPUSTATUS);
-                tech::poke(ppu::raw::PPUADDR, VramOpHi[i]);
-                tech::poke(ppu::raw::PPUADDR, VramOpLo[i]);
-                const u8 len = VramOpLen[i];
-                if (!len) { tech::poke(ppu::raw::PPUDATA, VramOpVal[i]); continue; }
+                tech::poke(ppu::raw::PPUADDR, VRAMOpHi[i]);
+                tech::poke(ppu::raw::PPUADDR, VRAMOpLo[i]);
+                const u8 len = VRAMOpLen[i];
+                if (!len) { tech::poke(ppu::raw::PPUDATA, VRAMOpVal[i]); continue; }
                 const u8 end = static_cast<u8>(d + len);
-                do { tech::poke(ppu::raw::PPUDATA, VramData[d]); } while (++d != end);
+                do { tech::poke(ppu::raw::PPUDATA, VRAMData[d]); } while (++d != end);
             }
             ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::POLARITY;   // back to +1; pattern-table bits untouched
 #else
             for (u8 i = 0; i < n; ++i) {
-                const vec2<u16> p{VramOpX[i], VramOpY[i]};
-                if (VramOpLen[i]) { ppu::WriteFromBufferToNameTable(p, VramData + d, VramOpLen[i], 1); d = static_cast<u8>(d + VramOpLen[i]); }
-                else              ppu::WriteSingleToAttributeTable(p, VramOpVal[i]);
+                const vec2<u16> p{VRAMOpX[i], VRAMOpY[i]};
+                if (VRAMOpLen[i]) { ppu::WriteFromBufferToNameTable(p, VRAMData + d, VRAMOpLen[i], 1); d = static_cast<u8>(d + VRAMOpLen[i]); }
+                else              ppu::WriteSingleToAttributeTable(p, VRAMOpVal[i]);
             }
 #endif
             vramOpCount = 0;
@@ -376,13 +375,13 @@ namespace level {
         hudScroll = ppu::CartesianToScroll(
             {.x = rasterCameraX, .y = static_cast<u16>(kHudSplitRow + rasterCameraY)});
 
-        FlushVramOps();
+        FlushVRAMOps();
 
-        if (CoinVramLen) SHADOW(ppu::PPUMASK) {
+        if (CoinVRAMLen) SHADOW(ppu::PPUMASK) {
             ppu::PPUMASK = 0;
-            for (u8 i = 0; i < CoinVramLen; i += kCoinVramRec)
-                ppu::WriteFromBufferToNameTable(static_cast<u16>((CoinVram[i] << 8) | CoinVram[i + 1]),
-                                                &CoinVram[i + 2], 2, 0);
+            for (u8 i = 0; i < CoinVRAMLen; i += kCoinVRAMRec)
+                ppu::WriteFromBufferToNameTable(static_cast<u16>((CoinVRAM[i] << 8) | CoinVRAM[i + 1]),
+                                                &CoinVRAM[i + 2], 2, 0);
             for (u8 i = 0; i < CoinAttrLen; ++i)
 #ifdef TARGET_NES
                 ppu::WriteSingleToAttributeTable(CoinAttr[i].addr, CoinAttr[i].value);
@@ -390,7 +389,7 @@ namespace level {
                 ppu::WriteSingleToAttributeTable(CoinAttr[i].pos, CoinAttr[i].value);
 #endif
         }
-        CoinVramReset();
+        CoinVRAMReset();
 
         if (palette::pending) SHADOW(ppu::PPUMASK) {   // IRQ vblank starts a row early
             ppu::PPUMASK = 0;
@@ -442,13 +441,6 @@ namespace level {
     static oam::oam_t SpriteY2(const u16 i) { return AdjustSpriteY(&player2.actor, i); }
     static oam::oam_t SpriteX2(const u16 i) { return AdjustSpriteX(&player2.actor, i); }
 #endif
-
-    static i16 ClampRow(const u16 y) {
-        if (y & 0x8000) return 0;
-        const i16 r = static_cast<i16>(y >> 4) - kHudRows;
-        if (r < 0) return 0;
-        return r < levelHeight ? r : levelHeight - 1;
-    }
 
     static FIXED void ApplyHudSplit() {
         // Scroll and level tiles land together; HUDSplitDelay times both.

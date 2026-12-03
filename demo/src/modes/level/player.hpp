@@ -7,7 +7,7 @@
 #  define PLAYER2_SUPPORTED
 #endif
 
-namespace level {
+namespace demo::level {
 
 
 
@@ -37,4 +37,4 @@ struct Player {
     void Update();
 };
 
-}   // namespace level
+}   // namespace demo::level

@@ -74,7 +74,7 @@ constexpr u8 kNoDevice = 0xFF;
 // backend. Not a limit -- a bigger save just takes more units.
 constexpr std::size_t kAllocUnit = 8192;
 
-const u8 kZeros[256] = { };
+constexpr u8 kZeros[256] = { };
 
 char savePath[kPathMax]  = { };
 char saveDevice[16]      = { };
@@ -478,7 +478,7 @@ u8 FreeDevices(const std::size_t size) {
     if (freeValid && freeSize == size) return freeMask;
     if (!Ready()) return 0;
 
-    const u8 present = static_cast<u8>(1u << kBootDevice);
+    constexpr u8 present = static_cast<u8>(1u << kBootDevice);
 
     SceDevInf    inf = { };
     SceDevctlCmd cmd = { &inf };

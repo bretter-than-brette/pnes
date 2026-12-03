@@ -5,7 +5,7 @@
 
 using namespace br0::intsh;
 
-namespace level {
+namespace demo::level {
 
 // The dynamic (coin) plane: RLE in RAM so it can be edited as coins are taken,
 // composited over the static plane by collision_map.
@@ -45,4 +45,4 @@ void RemoveDynamic(const DynHit& h, const Cursor &under);
 
 void LoadDynamicLayer(const u8* dynLengthsROM, const u8* dynDataROM, u16 runCount);
 
-}   // namespace level
+}   // namespace demo::level

@@ -10,26 +10,6 @@ inline constexpr float silentStackAmount __attribute__((used, section(".pnes_log
 
 #endif
 
-enum class eGameModes : u8 {
-    Title,  // title screen
-    World,  // world map, level select
-    Level,  // gameplay, platforming in level
-    Pregame,
-};
-
-constexpr u8 viewport_mx() { return video::viewport_tx() >> 1; }
-constexpr u8 viewport_my() { return video::viewport_ty() >> 1; }
-
-constexpr oam::oam_t ParkedSpriteY() {
-#ifdef TARGET_NES
-    return 0xf0;
-#else
-    return video::viewport_py();
-#endif
-}
-
-extern atomic eGameModes gameMode;
-
 extern void (*pNMI)();
 extern void (*pIRQ)();
 

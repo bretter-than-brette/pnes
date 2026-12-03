@@ -1,7 +1,5 @@
 #pragma once
 
-#include <pnes/save.hpp>
-
 namespace pregame {
 // The pregame mode: what runs between boot and the title screen.
     void main();

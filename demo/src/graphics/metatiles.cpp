@@ -306,10 +306,10 @@ void LoadMetatilePlanes() {
     Metatiles_ATTR = kMetatiles_ATTR_rom;
 }
 #else
-const std::array<u8, 256> Metatiles_UL   = MetatilePlane(0);
-const std::array<u8, 256> Metatiles_BL   = MetatilePlane(1);
-const std::array<u8, 256> Metatiles_UR   = MetatilePlane(2);
-const std::array<u8, 256> Metatiles_BR   = MetatilePlane(3);
-const std::array<u8, 256> Metatiles_ATTR = MetatilePlane(4);
+constexpr std::array<u8, 256> Metatiles_UL   = MetatilePlane(0);
+constexpr std::array<u8, 256> Metatiles_BL   = MetatilePlane(1);
+constexpr std::array<u8, 256> Metatiles_UR   = MetatilePlane(2);
+constexpr std::array<u8, 256> Metatiles_BR   = MetatilePlane(3);
+constexpr std::array<u8, 256> Metatiles_ATTR = MetatilePlane(4);
 #endif
 

@@ -1,14 +1,13 @@
 #include "dynamic.hpp"
 
 #include "levels.hpp"
-#include "../../graphics/metatiles.hpp"
 
 #include <array>
 #include <intsh>
 
 using namespace br0::intsh;
 
-namespace level {
+namespace demo::level {
 // Coin edits to the dynamic plane, and the VRAM queue that pushes the resulting
 // tile writes out in vblank.
 
@@ -20,7 +19,7 @@ namespace level {
     DynamicCursor dynEdgeR;
     DynamicCursor dynEdgeL;
 
-    void DynamicCursor::Move(i8 amt) {
+    void DynamicCursor::Move(const i8 amt) {
         const u8* dlp = lp;
         u8*       ddp = dp;
         u8 p = progress;
@@ -42,7 +41,7 @@ namespace level {
         lp = dlp; dp = ddp; progress = p;
     }
 
-    void DynamicCursor::Seek(i16 amt) {
+    void DynamicCursor::Seek(const i16 amt) {
         const u8* dlp = lp;
         u8*       ddp = dp;
         u8 p = progress;
@@ -99,7 +98,7 @@ namespace level {
             (void)beneath;                    // STUB: queue a nametable patch of `beneath`
         }
 
-        void RuleCoin(const DynHit& self, Cursor under) {
+        void RuleCoin(const DynHit& self, const Cursor under) {
             RuleReveal(self, under);
         }
 
@@ -127,4 +126,4 @@ namespace level {
             DynData[i] = dynDataROM ? dynDataROM[i] : 0;
     }
 
-}   // namespace level
+}   // namespace demo::level

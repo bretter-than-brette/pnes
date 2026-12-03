@@ -5,6 +5,7 @@
 #include STRCAT(../../gen/options/GEN_TARGET_DIR/options.hpp)
 #include "../../chr/chr.h"
 #include "../../src/main.hpp"
+#include "../../src/types.hpp"
 #include "../../src/graphics/windows.hpp"
 #include "singleChoice.hpp"
 #include "sounds.hpp"
@@ -66,14 +67,14 @@ namespace ui::impl {
     }
 
     inline void AnimateCorners() {
-        if (OAMBuffer[CornerSlot() + UpperLeft].y == ParkedSpriteY()) return;
+        if (OAMBuffer[CornerSlot() + UpperLeft].y == demo::ParkedSpriteY()) return;
         ApplyCornerHone(HoneOffset(frameCounter));
     }
 
     inline void ParkCorners() {
         const u8 slot = CornerSlot();
         for (u8 i = 0; i < kCorners; i++) {
-            OAMBuffer[slot + i].y = ParkedSpriteY();
+            OAMBuffer[slot + i].y = demo::ParkedSpriteY();
         }
     }
 

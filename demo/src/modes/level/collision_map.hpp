@@ -2,13 +2,12 @@
 
 #include "cursor.hpp"
 #include "dynamic.hpp"                 // DynamicCursor (dynamic-plane producer edge)
-#include "../../graphics/metatiles.hpp"   // MetatileCollision (query decodes per cell)
 #include <pnes/video.hpp>      // video::viewport_tx (window width tracks the viewport)
 #include <pnes/types.hpp>      // vec2
 #include <intsh>
 using namespace br0::intsh;
 
-namespace level {
+namespace demo::level {
 
 // Shared composite-metatile window, one byte per cell.
 //
@@ -24,7 +23,7 @@ namespace level {
 //
 // The window is the viewport plus 4 columns either side, centred on the camera,
 // and it is a ring -- a world column maps base-relative to the leftmost column
-// held, so the non-power-of-2 width needs a subtract and one conditional wrap
+// held, so the non-power-of-2 width needs subtract and one conditional wrap
 // rather than a modulo.
 
 #ifdef TARGET_NES
@@ -61,4 +60,4 @@ extern CoinPick coinPick;
 
 bool CollectCoins(u8 who, u16 px, u16 py, vec2<u8> dimensions);   // who: 0 or 1, the player
 
-}   // namespace level
+}   // namespace demo::level

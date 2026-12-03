@@ -319,7 +319,7 @@ static u8 sprite_palette_mask() {
 
 static void draw_sprites(const bool behind, const video::PanelRect &pr, const int si) {
     const oam::sprite_t *oam = emu::OamShadow();
-    const int  vpy    = video::viewport_py();
+    constexpr int  vpy    = video::viewport_py();
     const int  vpw    = video::viewport_px();
     const bool tall   = ppu::PPUCTRL & ppu::ctrl::SPRITE_SIZE;
     const int  atlas0 = (ppu::PPUCTRL & ppu::ctrl::SPRITE_ADDR) ? 256 : 0;

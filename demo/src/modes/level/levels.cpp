@@ -4,15 +4,16 @@
 #include "../../banks.hpp"     // ACTORS, level_graphics_tag
 #include <pnes/mappers/mmc3.hpp>  // mmc3::CallInBlock
 #include <pnes/video.hpp>
+#include "types.hpp"
 
 #include <intsh>
 #include <pnes/technology.hpp>
 
-#include "types.hpp"
 #include "../level.hpp"         // cameraX, cameraY
+#include "../../types.hpp"
 using namespace br0::intsh;
 
-namespace level {
+namespace demo::level {
     u16 nColumns;
     u16 maxCameraX;   // derived from nColumns; see levels.hpp
     vec2<u16> levelSpawn[2];
@@ -47,7 +48,7 @@ namespace level {
     static_assert(sizeof(DynLengths_1_1) <= DynRunCapacity,
                   "1-1's dynamic plane has more runs than DynRunCapacity: thin its coins");
 
-    const Level Levels[] = {
+    constexpr Level Levels[] = {
         {TileData_1_1, sizeof(TileData_1_1) / levelHeight,
          DynData_1_1, DynLengths_1_1, sizeof(DynLengths_1_1),
          Spawns_1_1, sizeof(Spawns_1_1) / (3 * sizeof(u16))}
@@ -88,7 +89,7 @@ namespace level {
 #else
     AI static u16 PageRows()  { return video::viewport_ty() < 30 ? 30 : video::viewport_ty(); }
     AI static u16 RingTiles() {
-        const u16 w = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
+        cexpr(PNES_FIXED_VIEWPORT) u16 w = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
         return static_cast<u16>(((w + 3) & ~3u) * 2);
     }
 #endif
@@ -208,26 +209,26 @@ namespace level {
 
     // --- Streaming -----------------------------------------------------------
 #ifdef TARGET_NES
-    u8 VramOpHi[kVramOps], VramOpLo[kVramOps];
+    u8 VRAMOpHi[kVRAMOps], VRAMOpLo[kVRAMOps];
 #else
-    u16 VramOpX[kVramOps], VramOpY[kVramOps];
+    u16 VRAMOpX[kVRAMOps], VRAMOpY[kVRAMOps];
 #endif
-    u8 VramOpLen[kVramOps], VramOpVal[kVramOps];
-    u8 VramData[kVramData];
+    u8 VRAMOpLen[kVRAMOps], VRAMOpVal[kVRAMOps];
+    u8 VRAMData[kVRAMData];
 
     static u8 budget;
     static u8 nOps, nData;
 
 #ifdef TARGET_NES
     AI static void PutOp(const u16 a, const u8 len, const u8 val) {
-        VramOpHi[nOps] = static_cast<u8>(a >> 8);
-        VramOpLo[nOps] = static_cast<u8>(a);
+        VRAMOpHi[nOps] = static_cast<u8>(a >> 8);
+        VRAMOpLo[nOps] = static_cast<u8>(a);
 #else
     AI static void PutOp(const u16 x, const u16 y, const u8 len, const u8 val) {
-        VramOpX[nOps] = x; VramOpY[nOps] = y;
+        VRAMOpX[nOps] = x; VRAMOpY[nOps] = y;
 #endif
-        VramOpLen[nOps] = len;
-        VramOpVal[nOps] = val;
+        VRAMOpLen[nOps] = len;
+        VRAMOpVal[nOps] = val;
         ++nOps;
     }
     atomic u8 vramOpCount;
@@ -365,23 +366,23 @@ namespace level {
     }
 
     NI LEVEL_CODE static u8 FitTiles() {
-        if (nOps >= kVramOps || budget <= kRunCost) return 0;
+        if (nOps >= kVRAMOps || budget <= kRunCost) return 0;
         const u8 fit  = static_cast<u8>(budget - kRunCost);
-        const u8 room = static_cast<u8>(kVramData - nData);
+        const u8 room = static_cast<u8>(kVRAMData - nData);
         return fit < room ? fit : room;
     }
 
-    // Tiles of rows [row, row + n) into VramData[d...], a metatile (two rows) per step.
+    // Tiles of rows [row, row + n) into VRAMData[d...], a metatile (two rows) per step.
     template<const auto& Top, const auto& Bot>
     AI static void FillRun(const u8* src, u8 row, u8 d, u8 n) {
         u8 mt = static_cast<u8>(row >> 1);
-        if (row & 1) { VramData[d++] = Bot[src[mt++]]; --n; }
+        if (row & 1) { VRAMData[d++] = Bot[src[mt++]]; --n; }
         for (; n >= 2; n = static_cast<u8>(n - 2), d = static_cast<u8>(d + 2)) {
             const u8 m = src[mt++];
-            VramData[d] = Top[m];
-            VramData[d + 1] = Bot[m];
+            VRAMData[d] = Top[m];
+            VRAMData[d + 1] = Bot[m];
         }
-        if (n) VramData[d] = Top[src[mt]];
+        if (n) VRAMData[d] = Top[src[mt]];
     }
 
     // Queues level tile rows [r, r + n) of the job's column; must not span a page.
@@ -395,7 +396,7 @@ namespace level {
         const u8* src = jobSrc;
         const u8 d = nData;
         if (!src) {
-            for (u8 i = 0; i < n; ++i) VramData[d + i] = 0;
+            for (u8 i = 0; i < n; ++i) VRAMData[d + i] = 0;
         } else if (jobCol & 1) {
             FillRun<Metatiles_BL, Metatiles_BR>(src, r, d, n);
         } else {
@@ -464,7 +465,7 @@ namespace level {
                 EmitRun(jobRow, static_cast<u8>(n));
                 jobRow = static_cast<u8>(jobRow + n);
             } else if (jobAttr < nAttrRows) {
-                if (nOps >= kVramOps || budget < kAttrCost) break;
+                if (nOps >= kVRAMOps || budget < kAttrCost) break;
                 EmitAttr(jobAttr++);
             } else {
                 jobActive = false;

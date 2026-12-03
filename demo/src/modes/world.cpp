@@ -1,5 +1,5 @@
 #include "world.hpp"
-#include "../main.hpp"
+#include "../gamecontrol.hpp"
 
 namespace world {
     // Not banked: 6 bytes, and level owns both switchable windows so there is

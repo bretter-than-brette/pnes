@@ -67,7 +67,7 @@ constexpr u8 kNoDevice = 0xFF;
 // backend. Not a limit -- a bigger save just takes more units.
 constexpr std::size_t kAllocUnit = 8192;
 
-const u8 kZeros[256] = { };
+constexpr u8 kZeros[256] = { };
 
 // libctru's startup mounts the card, so this almost never runs. osGetTime reads
 // the shared config page; a tick count would need a clock rate that differs

@@ -44,12 +44,25 @@ using namespace br0::intsh;
 /// through one call site in a trampoline is a prime LTO inlining target.
 #define NI __attribute__((noinline))
 
-/// constexpr on NES, where every byte folded away counts; plain const elsewhere.
-#ifdef TARGET_NES
-  #define cexpr constexpr
-#else
-  #define cexpr const
-#endif
+/// 1 if macro @p sym is defined as 1 or empty, else 0 (undefined, 0, other).
+/// Pastes `PNES_ON_<value>`; only the two defined below inject the extra `1,`.
+#define PNES_ON_1 ,
+#define PNES_ON_  ,
+#define PNES_ENABLED(sym)         PNES_ENABLED_(sym)
+#define PNES_ENABLED_(val)        PNES_ENABLED__(PNES_ON_##val)
+#define PNES_ENABLED__(probe)     PNES_ENABLED_PICK(probe 1, 0, ~)
+#define PNES_ENABLED_PICK(_, v, ...) v
+
+#define PNES_SELECT_1(yes, no) yes
+#define PNES_SELECT_0(yes, no) no
+/// @p yes where ::PNES_ENABLED(@p sym), otherwise @p no.
+#define PNES_SELECT(sym, yes, no) CAT(PNES_SELECT_, PNES_ENABLED(sym))(yes, no)
+
+/// `cexpr(TARGET_NES)`: constexpr where @p sym is enabled, plain const elsewhere.
+/// A misspelt symbol silently means const.
+#define cexpr(sym)    PNES_SELECT(sym, constexpr, const)
+/// `if_cexpr(TARGET_NES) (cond)`: `if constexpr` where @p sym is enabled, else `if`.
+#define if_cexpr(sym) if PNES_SELECT(sym, constexpr, )
 
 /// 1 where screen geometry is resolved at runtime, 0 where it is a compile-time
 /// constant. A generated UI node's position is constexpr on the latter and a
