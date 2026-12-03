@@ -21,8 +21,13 @@ local function startStackTracking(stackTop, stackBottom, silentStackAmount)
     local totalBytes = stackTop - stackBottom + 1
     local maxDepth = 0
 
-    local function onStackPointerWrite()
-        local sp = emu.read16(0, emu.memType.nesMemory, false)
+    -- SP mirrored from the written values: no emu.read16 call per write.
+    local spLo = emu.read(0, emu.memType.nesMemory, false)
+    local spHi = emu.read(1, emu.memType.nesMemory, false)
+
+    local function onStackPointerWrite(address, value)
+        if address == 0 then spLo = value else spHi = value end
+        local sp = spHi * 256 + spLo
         if sp > stackTop or sp < stackBottom then return end
 
         local depth = stackTop - sp
@@ -36,10 +41,19 @@ local function startStackTracking(stackTop, stackBottom, silentStackAmount)
         end
     end
 
+    local function resyncSp()
+        spLo = emu.read(0, emu.memType.nesMemory, false)
+        spHi = emu.read(1, emu.memType.nesMemory, false)
+    end
+
     emu.addMemoryCallback(onStackPointerWrite, emu.callbackType.write,
         0, 1, emu.cpuType.nes, emu.memType.nesMemory)
+    emu.addEventCallback(resyncSp, emu.eventType.stateLoaded)
 
-    return function() maxDepth = 0 end
+    return function()
+        maxDepth = 0
+        resyncSp()
+    end
 end
 
 -- Named, contiguous regions of prg_ram, built once in startMemoryTracking, so a
@@ -92,32 +106,17 @@ local BOUNDARY_TAG_BYTES = 2 -- at EACH end (header, footer)
 
 local HEAP_GRANULE = 8
 
-local function heapCellTouched(touched, start, stop)
-    for i = start, stop do
-        if touched[i] then return true end
-    end
-    return false
-end
-
--- One boolean per reserved byte, set the first time that byte is written. A bit
--- staying set after free() reuses the byte is intentional: this tracks the
--- cumulative footprint ever touched, which is the real answer to "how big does
--- the reservation need to be".
+-- One flag per HEAP_GRANULE-byte qword, set the first time any byte in it is
+-- written. Never cleared on free(): this is the cumulative footprint.
 --
--- BOUNDARY_TAG_BYTES excludes malloc's own bookkeeping from both ends --
--- confirmed by disassembling a real build: a 2-byte header at the start of the
--- initial free chunk and a matching footer at its end. Only exact for that
--- initial state, since every free chunk gets its own pair once the heap
--- fragments; it then undercounts overhead rather than overcounting.
-local function heapRunLengthEncoding(touched, heapSize)
+-- BOUNDARY_TAG_BYTES excludes malloc's 2-byte header/footer on the initial free
+-- chunk; once the heap fragments it undercounts overhead rather than over.
+local function heapRunLengthEncoding(touched, totalQwords)
     local parts = {}
-    local usedRuns, usedQwords = 0, 0
+    local usedRuns = 0
     local runIsUsed, runLen = nil, 0
-    local i = 1
-    while i <= heapSize do
-        local cellEnd = math.min(i + HEAP_GRANULE - 1, heapSize)
-        local isUsed = heapCellTouched(touched, i, cellEnd)
-        if isUsed then usedQwords = usedQwords + 1 end
+    for q = 0, totalQwords - 1 do
+        local isUsed = touched[q] == true
         if runIsUsed == nil then
             runIsUsed, runLen = isUsed, 1
         elseif isUsed == runIsUsed then
@@ -127,13 +126,12 @@ local function heapRunLengthEncoding(touched, heapSize)
             parts[#parts + 1] = string.format("%s(%d)", runIsUsed and "u" or "e", runLen)
             runIsUsed, runLen = isUsed, 1
         end
-        i = cellEnd + 1
     end
     if runIsUsed ~= nil then
         if runIsUsed then usedRuns = usedRuns + 1 end
         parts[#parts + 1] = string.format("%s(%d)", runIsUsed and "u" or "e", runLen)
     end
-    return table.concat(parts, " "), usedRuns, usedQwords
+    return table.concat(parts, " "), usedRuns
 end
 
 local function startHeapTracking(heapStart, heapSize, silentHeapAmount)
@@ -148,29 +146,29 @@ local function startHeapTracking(heapStart, heapSize, silentHeapAmount)
     local silentQwords = math.ceil(silentHeapAmount / HEAP_GRANULE)
 
     local touched = {}
-    local lastReportedQwords = 0
+    local usedQwords = 0
 
+    -- Hot path: one table lookup for any already-touched qword. The O(heap)
+    -- RLE only runs when a new qword appears, so at most totalQwords times.
     local function onHeapWrite(address)
-        local offset = address - usableStart + 1
-        if touched[offset] then return end
-        touched[offset] = true
+        local q = (address - usableStart) // HEAP_GRANULE
+        if touched[q] then return end
+        touched[q] = true
+        usedQwords = usedQwords + 1
 
-        local pattern, usedRuns, usedQwords = heapRunLengthEncoding(touched, usableSize)
-        if usedQwords ~= lastReportedQwords then
-            lastReportedQwords = usedQwords
-            if usedQwords > silentQwords then
-                local pct = math.floor(100 * usedQwords / totalQwords)
-                emu.log(string.format("app: heap usage (%d/%d qwords) %d%%",
-                    usedQwords, totalQwords, pct))
-                if usedRuns > 1 then
-                    emu.log("app: heap frag " .. pattern)
-                end
+        if usedQwords > silentQwords then
+            local pct = math.floor(100 * usedQwords / totalQwords)
+            emu.log(string.format("app: heap usage (%d/%d qwords) %d%%",
+                usedQwords, totalQwords, pct))
+            local pattern, usedRuns = heapRunLengthEncoding(touched, totalQwords)
+            if usedRuns > 1 then
+                emu.log("app: heap frag " .. pattern)
             end
+        end
 
-            if usedQwords == totalQwords then
-                emu.log("app: heap exhausted -- every usable qword is now committed to some "
-                    .. "chunk; grow __heap_default_limit (see demo/link.ld) or reduce allocations.")
-            end
+        if usedQwords == totalQwords then
+            emu.log("app: heap exhausted -- every usable qword is now committed to some "
+                .. "chunk; grow __heap_default_limit (see demo/link.ld) or reduce allocations.")
         end
     end
 
@@ -179,7 +177,7 @@ local function startHeapTracking(heapStart, heapSize, silentHeapAmount)
 
     return function()
         touched = {}
-        lastReportedQwords = 0
+        usedQwords = 0
     end
 end
 
@@ -217,11 +215,12 @@ local PROFILE_HUD_REFRESH_FRAMES = 15
 local PROFILE_DUMP_KEY = nil  -- a Mesen key name, e.g. "F12": dumps to the log
 local PROFILE_RESET_KEY = nil -- a Mesen key name: clears all samples
 local PROFILE_CYCLE_KEYS = { "cpu.cycleCount", "masterClock" }
+local PROFILE_HIST_BUCKET = 16 -- cycles per histogram bucket (~0.05% of a frame)
 
 local profileByLma = {}
 local profileNames = {}
 local profileStats = {}
-local profileCycleKey = nil
+local readCycles = nil
 local profileFrameCycles = nil
 local profileHasFrameMarker = false
 local onProfileHit = nil
@@ -231,22 +230,44 @@ local function newProfileStat()
              frames = 0, totalCalls = 0, total = 0, max = 0, hist = {} }
 end
 
-local function readCycles()
-    return emu.getState()[profileCycleKey]
-end
-
--- Cycles of the k-th worst frame, k being `share` of all frames.
-local function worstShare(st, share)
-    local k = math.max(1, math.ceil(st.frames * share))
-    local seen = 0
-    for v = st.max, 0, -1 do
-        local c = st.hist[v]
-        if c then
-            seen = seen + c
-            if seen >= k then return v end
+-- getState() copies the whole emulator state, so only fall back to it.
+local function pickCycleReader()
+    if emu.getCpuCycleCount then
+        for _, args in ipairs({ { emu.cpuType.nes }, {} }) do
+            local ok, v = pcall(emu.getCpuCycleCount, table.unpack(args))
+            if ok and type(v) == "number" then
+                return function() return emu.getCpuCycleCount(table.unpack(args)) end,
+                    "getCpuCycleCount()"
+            end
         end
     end
-    return 0
+    local state = emu.getState()
+    for _, key in ipairs(PROFILE_CYCLE_KEYS) do
+        if type(state[key]) == "number" then
+            return function() return emu.getState()[key] end, "getState()[\"" .. key .. "\"]"
+        end
+    end
+    return nil
+end
+
+-- Cycles of the k-th worst frame for each `share`, in one pass over the
+-- bucketed histogram. Accurate to PROFILE_HIST_BUCKET cycles.
+local function worstShares(st, shareA, shareB)
+    local kA = math.max(1, math.ceil(st.frames * shareA))
+    local kB = math.max(1, math.ceil(st.frames * shareB))
+    local a, b = nil, nil
+    local seen = 0
+    for bucket = st.max // PROFILE_HIST_BUCKET, 0, -1 do
+        local c = st.hist[bucket]
+        if c then
+            seen = seen + c
+            local v = math.min(st.max, (bucket + 1) * PROFILE_HIST_BUCKET - 1)
+            if not a and seen >= kA then a = v end
+            if not b and seen >= kB then b = v end
+            if a and b then break end
+        end
+    end
+    return a or 0, b or 0
 end
 
 local function framePercent(v)
@@ -271,7 +292,8 @@ local function closeProfileFrame()
             st.totalCalls = st.totalCalls + st.calls
             st.total = st.total + v
             if v > st.max then st.max = v end
-            st.hist[v] = (st.hist[v] or 0) + 1
+            local bucket = v // PROFILE_HIST_BUCKET
+            st.hist[bucket] = (st.hist[bucket] or 0) + 1
         end
         st.sum, st.calls = 0, 0
     end
@@ -310,10 +332,10 @@ local function dumpProfile(reason)
     for _, name in ipairs(profileNames) do
         local st = profileStats[name]
         if st.frames > 0 then
+            local p1, p01 = worstShares(st, 0.01, 0.001)
             emu.log(string.format("profile: %-16s %7d %6.2f | %s | %s | %s | %s",
                 name, st.frames, st.totalCalls / st.frames,
-                cell(st.total / st.frames), cell(worstShare(st, 0.01)),
-                cell(worstShare(st, 0.001)), cell(st.max)))
+                cell(st.total / st.frames), cell(p1), cell(p01), cell(st.max)))
         else
             emu.log(string.format("profile: %-16s       0 -- never completed", name))
         end
@@ -333,13 +355,11 @@ local function dropOpenProfileScopes()
 end
 
 local function startProfiling(profiles)
-    local state = emu.getState()
-    for _, key in ipairs(PROFILE_CYCLE_KEYS) do
-        if type(state[key]) == "number" then profileCycleKey = key break end
-    end
-    if not profileCycleKey then
-        emu.log("profile: getState() has none of " .. table.concat(PROFILE_CYCLE_KEYS, ", ")
-            .. " -- profiling disabled")
+    local cycleSource
+    readCycles, cycleSource = pickCycleReader()
+    if not readCycles then
+        emu.log("profile: no getCpuCycleCount(), and getState() has none of "
+            .. table.concat(PROFILE_CYCLE_KEYS, ", ") .. " -- profiling disabled")
         return nil
     end
 
@@ -364,8 +384,8 @@ local function startProfiling(profiles)
         end
         return a < b
     end)
-    emu.log("profile: " .. #profileNames .. " scope(s) via getState()[\"" .. profileCycleKey
-        .. "\"]" .. (profileHasFrameMarker and "" or
+    emu.log("profile: " .. #profileNames .. " scope(s) via " .. cycleSource
+        .. (profileHasFrameMarker and "" or
         " -- no " .. PROFILE_FRAME_MARKER .. " marker, so samples close at each video frame"))
 
     local hudLines = {}
@@ -387,10 +407,10 @@ local function startProfiling(profiles)
         for _, name in ipairs(profileNames) do
             local st = profileStats[name]
             if st.frames > 0 then
+                local p1, p01 = worstShares(st, 0.01, 0.001)
                 hudLines[#hudLines + 1] = string.format("%-15s %5.1f %5.1f %5.1f %5.1f",
                     name:sub(1, 15), framePercent(st.total / st.frames),
-                    framePercent(worstShare(st, 0.01)), framePercent(worstShare(st, 0.001)),
-                    framePercent(st.max))
+                    framePercent(p1), framePercent(p01), framePercent(st.max))
             end
         end
     end
@@ -432,6 +452,94 @@ local function startProfiling(profiles)
     emu.addEventCallback(resetProfileSamples, emu.eventType.reset)
 
     return resetProfileSamples
+end
+
+-- Exec callbacks sit only on the CPU addresses a log/profile point can occupy,
+-- never across the whole PRG window: a Lua call per executed instruction is
+-- what used to choke Mesen. Each LMA's offset is watched in every window, and
+-- the hit resolves its real LMA through the current bank mapping.
+local WINDOW_BASE  = 0x6000
+local WINDOW_COUNT = 5
+local WINDOW_SIZE  = 0x2000
+
+local function readArgValue(arg)
+    if arg.size == 1 then return emu.read(arg.address, emu.memType.nesMemory, arg.signed)
+    elseif arg.size == 2 then return emu.read16(arg.address, emu.memType.nesMemory, arg.signed)
+    else return emu.read32(arg.address, emu.memType.nesMemory, arg.signed)
+    end
+end
+
+local function formatMessage(message, args)
+    if not args or #args == 0 then return message end
+    local i = 0
+    return (message:gsub("%%[duxX]", function(spec)
+        i = i + 1
+        local arg = args[i]
+        if not arg then return spec end
+        local value = readArgValue(arg)
+        if spec == "%x" then return string.format("%x", value) end
+        if spec == "%X" then return string.format("%X", value) end
+        return tostring(value)
+    end))
+end
+
+local function onExec(address)
+    local mapped = emu.convertAddress(address, emu.memType.nesMemory, emu.cpuType.nes)
+    if not mapped or mapped.memType ~= emu.memType.nesPrgRom then return end
+    local lma = mapped.address
+
+    local marks = profileByLma[lma]
+    if marks then onProfileHit(marks) end
+
+    local bucket = logByLma[lma]
+    if not bucket then return end
+
+    local shouldBreak = false
+    for _, entry in ipairs(bucket) do
+        if entry.kind == "pause" then
+            emu.log("app: pause() hit at " .. entry.file .. ":" .. entry.line)
+            shouldBreak = true
+        else
+            local message = formatMessage(entry.message, entry.args)
+            emu.log("log: " .. message)
+            emu.displayMessage("log", message)
+        end
+    end
+    if shouldBreak then emu.breakExecution() end
+end
+
+-- Contiguous offsets merge into one range, keeping the callback count low.
+local function watchLmas()
+    local offsets, sorted = {}, {}
+    local function add(lma)
+        local off = lma % WINDOW_SIZE
+        if not offsets[off] then
+            offsets[off] = true
+            sorted[#sorted + 1] = off
+        end
+    end
+    for lma in pairs(logByLma) do add(lma) end
+    for lma in pairs(profileByLma) do add(lma) end
+    table.sort(sorted)
+
+    local ranges = {}
+    for _, off in ipairs(sorted) do
+        local last = ranges[#ranges]
+        if last and off == last[2] + 1 then
+            last[2] = off
+        else
+            ranges[#ranges + 1] = { off, off }
+        end
+    end
+
+    for w = 0, WINDOW_COUNT - 1 do
+        local base = WINDOW_BASE + w * WINDOW_SIZE
+        for _, r in ipairs(ranges) do
+            emu.addMemoryCallback(onExec, emu.callbackType.exec,
+                base + r[1], base + r[2], emu.cpuType.nes, emu.memType.nesMemory)
+        end
+    end
+    emu.log(string.format("app: watching %d address range(s) per PRG window", #ranges))
 end
 
 local RETRY_INTERVAL_FRAMES = 60
@@ -476,7 +584,10 @@ local function tryLoadLogData()
     local resetProfiling = nil
     if root.profiles and #root.profiles > 0 then
         resetProfiling = startProfiling(root.profiles)
+        if not resetProfiling then profileByLma = {} end
     end
+
+    watchLmas()
 
     local resetRef
     resetRef = emu.addEventCallback(function()
@@ -512,90 +623,3 @@ if not loaded then
         .. "will keep retrying.")
     retryCallbackRef = emu.addEventCallback(onStartFrame, emu.eventType.startFrame)
 end
-
-local WINDOW_BASE  = 0x6000
-local WINDOW_COUNT = 5
-local WINDOW_SIZE  = 0x2000
-local WINDOW_END   = WINDOW_BASE + WINDOW_COUNT * WINDOW_SIZE - 1
-
-local windowLmaBase = {}
-
-local function refreshWindowMap()
-    for i = 0, WINDOW_COUNT - 1 do
-        local cpuAddr = WINDOW_BASE + i * WINDOW_SIZE
-        local mapped = emu.convertAddress(cpuAddr, emu.memType.nesMemory, emu.cpuType.nes)
-        if mapped and mapped.memType == emu.memType.nesPrgRom then
-            windowLmaBase[i] = mapped.address
-        else
-            windowLmaBase[i] = nil
-        end
-    end
-end
-
-refreshWindowMap()
-
--- Write callbacks run before the write lands, so a bank select seen here still
--- maps to the old bank. Flag it and refresh on the next exec instead.
-local windowMapDirty = false
-
-local function markWindowMapDirty()
-    windowMapDirty = true
-end
-
-local function readArgValue(arg)
-    if arg.size == 1 then return emu.read(arg.address, emu.memType.nesMemory, arg.signed)
-    elseif arg.size == 2 then return emu.read16(arg.address, emu.memType.nesMemory, arg.signed)
-    else return emu.read32(arg.address, emu.memType.nesMemory, arg.signed)
-    end
-end
-
-local function formatMessage(message, args)
-    if not args or #args == 0 then return message end
-    local i = 0
-    return (message:gsub("%%[duxX]", function(spec)
-        i = i + 1
-        local arg = args[i]
-        if not arg then return spec end
-        local value = readArgValue(arg)
-        if spec == "%x" then return string.format("%x", value) end
-        if spec == "%X" then return string.format("%X", value) end
-        return tostring(value)
-    end))
-end
-
-local function onExec(address)
-    if windowMapDirty then
-        windowMapDirty = false
-        refreshWindowMap()
-    end
-
-    local index  = math.floor((address - WINDOW_BASE) / WINDOW_SIZE)
-    local base   = windowLmaBase[index]
-    if not base then return end
-
-    local lma = base + ((address - WINDOW_BASE) % WINDOW_SIZE)
-    local marks = profileByLma[lma]
-    if marks then onProfileHit(marks) end
-
-    local bucket = logByLma[lma]
-    if not bucket then return end
-
-    local shouldBreak = false
-    for _, entry in ipairs(bucket) do
-        if entry.kind == "pause" then
-            emu.log("app: pause() hit at " .. entry.file .. ":" .. entry.line)
-            shouldBreak = true
-        else
-            local message = formatMessage(entry.message, entry.args)
-            emu.log("log: " .. message)
-            emu.displayMessage("log", message)
-        end
-    end
-    if shouldBreak then emu.breakExecution() end
-end
-
-emu.addMemoryCallback(markWindowMapDirty, emu.callbackType.write,
-    WINDOW_BASE, WINDOW_END, emu.cpuType.nes, emu.memType.nesMemory)
-
-emu.addMemoryCallback(onExec, emu.callbackType.exec,
-    WINDOW_BASE, WINDOW_END, emu.cpuType.nes, emu.memType.nesMemory)
