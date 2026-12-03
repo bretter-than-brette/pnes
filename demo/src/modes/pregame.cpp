@@ -13,6 +13,7 @@
 
 #include "../main.hpp"   // ::gameMode, eGameModes -- this mode names its successor
 #include "../graphics/colours.hpp"
+#include "../graphics/palette.hpp"
 #include "../graphics/windows.hpp"
 #include "../../chr/chr.h"
 #include "../../ui/impl/singleChoice.hpp"
@@ -328,8 +329,8 @@ void InitPregameScreen() {
 
     ppu::Flush(kBlankTile, 0xff);
 
-    ppu::pal::WriteFromBuffer(ppu::BG_3 + 1, titleScreenColours, 3);
-    ppu::pal::WriteFromBuffer(ppu::SPRITE_1 + 1, titleScreenColours, 3);
+    palette::Write(ppu::BG_3 + 1, titleScreenColours, 3);
+    palette::Write(ppu::SPRITE_1 + 1, titleScreenColours, 3);
 
     mmc3::AcknowledgeScanlineIRQ();
 

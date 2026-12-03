@@ -23,6 +23,7 @@
 #include "pregame.hpp"
 #include "pnes/mappers/mmc3.hpp"
 #include "pnes/extras/ui/text.hpp"
+#include "../graphics/palette.hpp"
 
 namespace title {
     static_assert(gen::title::TitleOptions::nOptions == End + 1,
@@ -161,6 +162,9 @@ namespace title {
     constexpr u8 kFadeStepFrames = 2;
 
     static u8 fadeFrameCounter;
+
+    static u8 levelFade;   // nonzero: fading to the level, at this darkness next
+    constexpr u8 kLevelFadeFrames = 4;
 
     constexpr u8 kMenuBandRows = 6;
 
@@ -466,8 +470,8 @@ namespace title {
         mmc3::SwitchCHRBank<mmc3::BankOf<padLma>()>(mmc3::chr5Control);
         mmc3::SetMirroring(false);
         ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);
-        ppu::pal::WriteFromBuffer(13, titleScreenColours, 3);
-        ppu::pal::WriteFromBuffer(ppu::SPRITE_1 + 1, titleScreenColours, 3);
+        palette::Write(13, titleScreenColours, 3);
+        palette::Write(ppu::SPRITE_1 + 1, titleScreenColours, 3);
 
         log("title::main: before DrawLevelPreview");
         DrawLevelPreview();
@@ -519,6 +523,7 @@ namespace title {
         gen::title::Make();
         gen::gameOptions::Make();
         playModeActive = false;
+        levelFade = 0;
 
         gen::title::TitleOptions::Draw();
         DrawTitleSelector();
@@ -539,7 +544,17 @@ namespace title {
             prevInputs = inputs;
             const u8 repeated = CanvasRepeat(inputs, pressed);
 
-            if (!optionsLocked) {
+            if (levelFade) {
+                if (++fadeFrameCounter >= kLevelFadeFrames) {
+                    fadeFrameCounter = 0;
+                    if (levelFade > palette::kFadeSteps) {   // black has been shown
+                        ppu::PPUMASK = 0;
+                        gameMode = eGameModes::Level;
+                        return;
+                    }
+                    palette::Stage(levelFade++);
+                }
+            } else if (!optionsLocked) {
                 if (playModeActive) gen::gameOptions::gameOptions::Pass(pressed);
                 else                gen::title::TitleOptions::Pass(pressed);
 
@@ -550,13 +565,9 @@ namespace title {
 #ifdef PLAYER2_SUPPORTED
                         level::multiplayer = gen::gameOptions::gameOptions::option != 0;
 #endif
-                        ppu::PPUMASK = 0;
-                        gameMode = eGameModes::Level;
-                        DriveAudio();
-                        return;
-                    }
-
-                    switch (gen::title::TitleOptions::option) {
+                        levelFade = 1;   // fade out first; audio keeps ticking
+                        fadeFrameCounter = 0;
+                    } else switch (gen::title::TitleOptions::option) {
                         case NewGame:
                         case Continue:
                             playModeActive = true;
@@ -580,7 +591,7 @@ namespace title {
                     }
                 }
 
-                if (pressed & input::B && playModeActive) {
+                if (pressed & input::B && playModeActive && !levelFade) {
                     ui::impl::PostSfx(sfx::deselect);
                     playModeActive = false;
                     nmiState = kDrawMenu;
@@ -688,6 +699,7 @@ namespace title {
     }
 
     TITLE void nmi_handler() {
+        palette::Flush();
         ui::impl::AnimateSelector();
         oam::RefreshSprites(OAMBuffer);
 
@@ -1059,9 +1071,9 @@ namespace title {
             oam::PopulateFromProvider(OAMBuffer, kPlayerTwoSlot, oam::attributes,
                                       Zero, kPlayerSprites);
 #endif
-            ppu::pal::WriteFromBuffer(ppu::SPRITE_0 + 1, SIZED_OBJ(maryColors));
-            ppu::pal::WriteFromBuffer(0, BGColours, 4);
-            ppu::pal::WriteFromBuffer(5, BGColours + 5, 3);
+            palette::Write(ppu::SPRITE_0 + 1, SIZED_OBJ(maryColors));
+            palette::Write(0, BGColours, 4);
+            palette::Write(5, BGColours + 5, 3);
         });
 
         // Each player where its spawn falls in the drawn patch.

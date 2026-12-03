@@ -13,6 +13,7 @@
 
 #include "../../chr/chr.h"
 #include "../graphics/colours.hpp"
+#include "../graphics/palette.hpp"
 #include "../graphics/metatiles.hpp"
 #include "../graphics/strings.hpp"
 #include "../graphics/windows.hpp"
@@ -124,12 +125,22 @@ namespace level {
     static oam::oam_t SpriteX2(u16 i);
 #endif
     static i16 ClampRow(u16 y);
+
+    static u8 fadeIn;      // darkness still to lift
+    static u8 fadeTick;
+
+    // Setup's frame wait: audio keeps ticking so nothing hangs mid-note.
+    static COLD void SetupWait() {
+        video::WaitForPresent();
+        mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); });
+    }
+
     static COLD NI void EnterLevelSetup() {
         suppressNmiScroll = true;   // see ::suppressNmiScroll's own comment
         pNMI = nmi_handler;
         pIRQ = irq_handler;
 
-        video::WaitForPresent();
+        SetupWait();
 
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::dynamicLevelTiles::__lma>()>(mmc3::chr2Control); // R2, PPU $0000
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::staticLevelTiles::__lma>()>(mmc3::chr3Control);  // R3, PPU $0400
@@ -165,15 +176,19 @@ namespace level {
         oam::PopulateFromProvider(OAMBuffer, 0, oam::attributes, Zero, 64);
 
 
-        video::WaitForPresent();
+        SetupWait();
         CallLevelGraphics([] {
-            ppu::pal::WriteFromBuffer(ppu::BG_0,         SIZED_OBJ(BGColours));
-            ppu::pal::WriteFromBuffer(13,                SIZED_OBJ(hudColours));   // BG palette 3 (HUD), same colours as the title screen's
-            ppu::pal::WriteFromBuffer(ppu::SPRITE_0 + 1, SIZED_OBJ(maryColors));
+            palette::Set(ppu::BG_0,         SIZED_OBJ(BGColours));
+            palette::Set(13,                SIZED_OBJ(hudColours));   // BG palette 3 (HUD), same colours as the title screen's
+            palette::Set(ppu::SPRITE_0 + 1, SIZED_OBJ(maryColors));
             ppu::WriteFromBufferToNameTable(
         {.x = static_cast<u16>(video::viewport_tx() - tech::nes_str::length(msg_mary)), .y = 0}, SIZED_STR(msg_mary), 0
             );
         });
+
+        palette::Stage(palette::kFadeSteps);   // black now; play fades it in
+        palette::Flush();
+        fadeIn = palette::kFadeSteps;
 
         constexpr u8 coinUI[] = {windows::ui + blob::ui::hud_coin, windows::ui + (blob::ui::font + 0), windows::ui + (blob::ui::font + 0)};
         ppu::WriteFromBufferToNameTable({.x = static_cast<u16>(video::viewport_tx() - sizeof(coinUI)), .y = 1}, SIZED_OBJ(coinUI), 0);
@@ -204,7 +219,7 @@ namespace level {
         mmc3::Call<FeedOAM>();
         oam::RefreshSprites(OAMBuffer);   /* seed the first frame's sprite snapshot */
 
-        video::WaitForPresent();
+        SetupWait();
         ppu::EnableRendering(ppu::ctrl::SPRITE_SIZE | ppu::ctrl::SPRITE_ADDR, ppu::mask::BG_L | ppu::mask::SPRITE_L);
 
         apu::DisableFrameIRQ();
@@ -223,6 +238,8 @@ namespace level {
                 if (port1 & input::START && (port1 ^ lastPort1) & input::START) {
                     paused = !paused;
                 }
+
+                if (fadeIn && !(++fadeTick & 1)) palette::Stage(--fadeIn);
 
                 mmc3::Call<UpdateActors>();
                 { debug::Zone zone{debug::colour::DARK};   profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
@@ -363,6 +380,11 @@ namespace level {
 #endif
         }
         CoinVramReset();
+
+        if (palette::pending) SHADOW(ppu::PPUMASK) {   // IRQ vblank starts a row early
+            ppu::PPUMASK = 0;
+            palette::Flush();
+        }
 
         if (!suppressNmiScroll) ppu::SetScroll({.x = 0, .y = 0});
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
