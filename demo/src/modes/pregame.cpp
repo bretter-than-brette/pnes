@@ -329,8 +329,8 @@ void InitPregameScreen() {
 
     ppu::Flush(kBlankTile, 0xff);
 
-    palette::Write(ppu::BG_3 + 1, titleScreenColours, 3);
-    palette::Write(ppu::SPRITE_1 + 1, titleScreenColours, 3);
+    palette::Set(ppu::BG_3 + 1, titleScreenColours, 3);
+    palette::Set(ppu::SPRITE_1 + 1, titleScreenColours, 3);
 
     mmc3::AcknowledgeScanlineIRQ();
 
@@ -342,12 +342,16 @@ void InitPregameScreen() {
 
     ppu::SetScroll(SceneOriginPixels());
 
-    ppu::EnableRendering(ppu::ctrl::SPRITE_ADDR | ppu::ctrl::GEN_NMI,
-                         ppu::mask::BG_L | ppu::mask::SPRITE_L);
+    palette::Stage(0);   // the NMI shows it, and turns rendering on with it
+    ppu::PPUCTRL = ppu::ctrl::SPRITE_ADDR | ppu::ctrl::GEN_NMI;
     irq::EnableInterrupts();
 }
 
 void nmi_handler() {
+    if (palette::pending) {
+        palette::Flush();
+        ppu::PPUMASK = ppu::mask::BG_L | ppu::mask::SPRITE_L;
+    }
     ui::impl::AnimateSelector();
     oam::RefreshSprites(OAMBuffer);
 }

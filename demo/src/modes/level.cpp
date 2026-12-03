@@ -186,8 +186,8 @@ namespace level {
             );
         });
 
-        palette::Stage(palette::kFadeSteps);   // black now; play fades it in
-        palette::Flush();
+        palette::Stage(palette::kFadeSteps);   // black; play fades it in
+        SetupWait();                            // the NMI writes it
         fadeIn = palette::kFadeSteps;
 
         constexpr u8 coinUI[] = {windows::ui + blob::ui::hud_coin, windows::ui + (blob::ui::font + 0), windows::ui + (blob::ui::font + 0)};

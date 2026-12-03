@@ -470,8 +470,8 @@ namespace title {
         mmc3::SwitchCHRBank<mmc3::BankOf<padLma>()>(mmc3::chr5Control);
         mmc3::SetMirroring(false);
         ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);
-        palette::Write(13, titleScreenColours, 3);
-        palette::Write(ppu::SPRITE_1 + 1, titleScreenColours, 3);
+        palette::Set(13, titleScreenColours, 3);
+        palette::Set(ppu::SPRITE_1 + 1, titleScreenColours, 3);
 
         log("title::main: before DrawLevelPreview");
         DrawLevelPreview();
@@ -529,7 +529,8 @@ namespace title {
         DrawTitleSelector();
 
         ppu::SetScroll({0, 0xff});
-        ppu::EnableRendering(ppu::ctrl::SPRITE_ADDR | ppu::ctrl::GEN_NMI, ppu::mask::BG_L | ppu::mask::SPRITE_L);
+        palette::Stage(0);   // the NMI shows it, and turns rendering on with it
+        ppu::PPUCTRL = ppu::ctrl::SPRITE_ADDR | ppu::ctrl::GEN_NMI;
         irq::EnableInterrupts();
         log("title::main: entering input loop");
 
@@ -699,7 +700,10 @@ namespace title {
     }
 
     TITLE void nmi_handler() {
-        palette::Flush();
+        if (palette::pending) {
+            palette::Flush();
+            ppu::PPUMASK = ppu::mask::BG_L | ppu::mask::SPRITE_L;
+        }
         ui::impl::AnimateSelector();
         oam::RefreshSprites(OAMBuffer);
 
@@ -1071,9 +1075,9 @@ namespace title {
             oam::PopulateFromProvider(OAMBuffer, kPlayerTwoSlot, oam::attributes,
                                       Zero, kPlayerSprites);
 #endif
-            palette::Write(ppu::SPRITE_0 + 1, SIZED_OBJ(maryColors));
-            palette::Write(0, BGColours, 4);
-            palette::Write(5, BGColours + 5, 3);
+            palette::Set(ppu::SPRITE_0 + 1, SIZED_OBJ(maryColors));
+            palette::Set(0, BGColours, 4);
+            palette::Set(5, BGColours + 5, 3);
         });
 
         // Each player where its spawn falls in the drawn patch.

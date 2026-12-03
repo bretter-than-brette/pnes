@@ -11,6 +11,7 @@
 #include "modes/world.hpp"
 #include "../ui/impl/sounds.hpp"
 #include "banks.hpp"
+#include "graphics/palette.hpp"
 #include <pnes/logger.hpp>
 
 
@@ -44,6 +45,7 @@ IRQ(FIXED) {
 
 RESET {
     log("RESET: entered");
+    palette::Init();
     apu::DisableFrameIRQ();
     apu::DisableDMCIRQ();
 
