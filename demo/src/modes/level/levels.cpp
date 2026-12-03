@@ -16,6 +16,7 @@ namespace level {
     u16 nColumns;
     u16 maxCameraX;   // derived from nColumns; see levels.hpp
     vec2<u16> levelSpawn[2];
+    u8 levelSpawnFlags[2];
 
     const u8* TileData;   // static plane: flat column-major ROM array, see types.hpp
 
@@ -49,7 +50,7 @@ namespace level {
     const Level Levels[] = {
         {TileData_1_1, sizeof(TileData_1_1) / levelHeight,
          DynData_1_1, DynLengths_1_1, sizeof(DynLengths_1_1),
-         Spawns_1_1, sizeof(Spawns_1_1) / (2 * sizeof(u16))}
+         Spawns_1_1, sizeof(Spawns_1_1) / (3 * sizeof(u16))}
     };
 
     NI LEVEL_CODE bool LoadLevel(const u16 n) {
@@ -68,7 +69,8 @@ namespace level {
         const u16* sp = Levels[n].Spawns;   // LEVEL_DATA: readable now window 2 holds it
         for (u8 i = 0; i < 2; ++i) {
             const u8 k = i < Levels[n].nSpawns ? i : 0;   // one-player export: player 2 shares 1's
-            levelSpawn[i] = { sp[k * 2], sp[k * 2 + 1] };
+            levelSpawn[i]      = { sp[k * 3], sp[k * 3 + 1] };
+            levelSpawnFlags[i] = static_cast<u8>(sp[k * 3 + 2]);
         }
         return true;
     }

@@ -40,7 +40,7 @@ namespace level {
 
     constexpr u8 kHudSplitRow   = 16;
     FIXED static u8 HudSplitMMC3()  { return 16 - (video::Is50Hz() ? 5 : 4); }
-    FIXED static u8 HUDSplitDelay() { return video::Is50Hz() ? 80 : 80; }
+    FIXED static u8 HUDSplitDelay() { return video::Is50Hz() ? 255 : 80; }
 
 #ifdef TARGET_NDS
     constexpr u16 kLowerPanelRow = video::panel_rect(1).y;                  // 192
@@ -212,8 +212,10 @@ namespace level {
 
         mmc3::CallInBlock<actor_tag>([] {
             player1.Start();
+            player1.actor.horizontalFacingDir = levelSpawnFlags[0] & kSpawnFaceLeft;
 #ifdef PLAYER2_SUPPORTED
             player2.Start();
+            player2.actor.horizontalFacingDir = levelSpawnFlags[1] & kSpawnFaceLeft;
 #endif
         });
         mmc3::Call<FeedOAM>();

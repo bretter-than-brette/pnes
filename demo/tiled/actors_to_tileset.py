@@ -4,7 +4,7 @@
 Reads the raw sprite CHR and palette straight from the source tree (no build,
 no Pillow) and writes tilesheets/actors.png + actors.tsx:
     tile 0  PlayerSpawn, player 1 -- facing right (as drawn)
-    tile 1  PlayerSpawn, player 2 -- mirrored, facing left
+    tile 1  PlayerSpawn, player 2 -- flipped vertically
 Each sprite is 8x16 mode: the .chr holds left column (top, bottom) then right.
 """
 
@@ -19,7 +19,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 DEMO = SCRIPT_DIR.parent
 REPO = DEMO.parent
 
-# (chr file, palette symbol in colours.cpp, mirrored, tile class, properties)
+# (chr file, palette symbol in colours.cpp, flipped vertically, tile class, properties)
 ACTORS = [
     ("chr/assets/sprites/player/player_standing.chr", "maryColors", False, "PlayerSpawn", {"player": 1}),
     ("chr/assets/sprites/player/player_standing.chr", "maryColors", True,  "PlayerSpawn", {"player": 2}),
@@ -45,7 +45,7 @@ def decode_tile(data: bytes, i: int) -> list[list[int]]:
     return [[((lo[y] >> (7 - x)) & 1) | (((hi[y] >> (7 - x)) & 1) << 1) for x in range(8)] for y in range(8)]
 
 
-def actor_pixels(chr_path: Path, mirrored: bool) -> list[list[int]]:
+def actor_pixels(chr_path: Path, flipped: bool) -> list[list[int]]:
     data = chr_path.read_bytes()
     px = [[0] * TILE for _ in range(TILE)]
     for col in range(2):
@@ -54,7 +54,7 @@ def actor_pixels(chr_path: Path, mirrored: bool) -> list[list[int]]:
             for y in range(8):
                 for x in range(8):
                     px[half * 8 + y][col * 8 + x] = t[y][x]
-    return [row[::-1] for row in px] if mirrored else px
+    return px[::-1] if flipped else px
 
 
 def write_png(path: Path, rows: list[bytes], w: int, h: int) -> None:
@@ -71,9 +71,9 @@ def main() -> None:
     rgb = nes_rgb()
     w, h = TILE * len(ACTORS), TILE
     rows = [bytearray(w * 4) for _ in range(h)]
-    for n, (chr_file, pal_sym, mirrored, _, _) in enumerate(ACTORS):
+    for n, (chr_file, pal_sym, flipped, _, _) in enumerate(ACTORS):
         pal = palette(pal_sym)   # colours 1-3; colour 0 is transparent
-        for y, line in enumerate(actor_pixels(DEMO / chr_file, mirrored)):
+        for y, line in enumerate(actor_pixels(DEMO / chr_file, flipped)):
             for x, c in enumerate(line):
                 if not c:
                     continue

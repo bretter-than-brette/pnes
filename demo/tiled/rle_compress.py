@@ -139,13 +139,19 @@ def tile_classes(tmx: Path) -> dict[int, tuple[str, dict[str, str]]]:
     return out
 
 
-def load_spawns(tmx: Path, players: int) -> list[tuple[int, int]]:
-    """Sprite top-left (map px, HUD excluded) per player, from PlayerSpawn objects.
-    Tile objects and points mark the feet: bottom-centre (actors.tsx objectalignment)."""
+SPAWN_FACE_LEFT = 1   # levels.hpp kSpawnFaceLeft
+H_FLIP          = 0x80000000
+
+
+def load_spawns(tmx: Path, players: int) -> list[tuple[int, int, int]]:
+    """Sprite top-left (map px, HUD excluded) and load flags per player, from PlayerSpawn
+    objects. Tile objects and points mark the feet: bottom-centre (actors.tsx objectalignment).
+    A horizontally flipped tile object faces left."""
     classes = tile_classes(tmx)
-    found : dict[int, tuple[int, int]] = {}
+    found : dict[int, tuple[int, int, int]] = {}
     for obj in ElementTree.parse(tmx).getroot().iter("object"):
-        gid = int(obj.get("gid", "0")) & FLIP_MASK
+        raw = int(obj.get("gid", "0"))
+        gid = raw & FLIP_MASK
         cls, props = classes.get(gid, ("", {}))
         cls   = obj.get("type") or obj.get("class") or cls
         props = {**props, **{p.get("name"): p.get("value") for p in obj.iter("property")}}
@@ -156,11 +162,12 @@ def load_spawns(tmx: Path, players: int) -> list[tuple[int, int]]:
             tl = (x, y)
         else:                                        # tile object or point: bottom-centre of a 16px sprite
             tl = (x - 8, y - 16)
-        found[int(props.get("player", "1"))] = (round(tl[0]), round(tl[1]))
+        flags = SPAWN_FACE_LEFT if raw & H_FLIP else 0
+        found[int(props.get("player", "1"))] = (round(tl[0]), round(tl[1]), flags)
 
     if 1 not in found:
         print(f"  WARNING: {tmx.stem} has no player 1 PlayerSpawn; spawning at 0,0")
-        found[1] = (0, 0)
+        found[1] = (0, 0, 0)
     for n in range(2, players + 1):
         if n not in found:
             print(f"  WARNING: {tmx.stem} has no player {n} PlayerSpawn; using player 1's")
@@ -228,9 +235,9 @@ def __main__() -> None:
             f"{tmj.stem}_h":  str(height),   # rows per column, checked against levelHeight
         }
 
-        # Spawns: sprite top-left in map px, one "x, y," pair per player.
-        spawns = load_spawns(tmj, 2 if opts.multiplayer else 1) if tmj.suffix == ".tmx" else [(0, 0)]
-        pairs  = [f"{x}, {y},\n" for x, y in spawns]
+        # Spawns: one "x, y, flags," row per player; x, y the sprite top-left in map px.
+        spawns = load_spawns(tmj, 2 if opts.multiplayer else 1) if tmj.suffix == ".tmx" else [(0, 0, 0)]
+        pairs  = [f"{x}, {y}, {f},\n" for x, y, f in spawns]
         files  = [(output_path / name, body) for name, body in outputs.items()]
         files.append((output_path / f"{tmj.stem}_spawn", pairs[0]))
         if opts.multiplayer:

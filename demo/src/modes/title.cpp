@@ -100,7 +100,6 @@ namespace title {
     }
 
     static oam::oam_t Clear(u16 _);
-    static oam::oam_t Zero(u16 _);
     static oam::oam_t StandingTile(u16 i);
     static NI void DrawLevelPreview();
     static void PlaceStandingSprites();
@@ -217,7 +216,7 @@ namespace title {
                 static_cast<u16>(kMenuBandOriginPy - (static_cast<u16>(SplitRow()) << 3))};
     }
 
-    AI inline u8 SplitDelay()   { return ::video::Is50Hz() ? 58 : 88; }
+    AI inline u8 SplitDelay()   { return ::video::Is50Hz() ? 58 : 80; }
     static void ApplySplit();
 
     AI inline u8 SplitLatency() { return ::video::Is50Hz() ? 5 : 4; }
@@ -1010,18 +1009,17 @@ namespace title {
         return ParkedSpriteY();
     }
 
-    static oam::oam_t Zero(const u16) {
-        return 0;
-    }
-
     static oam::oam_t StandingTile(const u16 i) {
         const u8 pair = gen::mary_standing::Get()[i / 2] & 0xFE;
         return static_cast<oam::oam_t>(pair + (i % 2));
     }
 
-    static void PlaceStandingX(const u8 slot, const oam::oam_t x) {
-        for (u16 i = 0; i < kPlayerSprites; i++) {
-            OAMBuffer[slot + i].x = static_cast<oam::oam_t>(x + (i / 2) * 8);
+    // Facing left swaps the two columns and flips each.
+    static void PlaceStandingX(const u8 slot, const oam::oam_t x, const bool left) {
+        static_assert(kPlayerSprites == 4, "assumes a 2x2 standing sprite");
+        for (u8 i = 0; i < kPlayerSprites; i++) {
+            OAMBuffer[slot + i].x          = static_cast<oam::oam_t>(x + ((i / 2) ^ left) * 8);
+            OAMBuffer[slot + i].attributes = left ? 0x40 : 0;
         }
     }
 
@@ -1067,13 +1065,9 @@ namespace title {
         CallLevelGraphics([] {
             oam::PopulateFromProvider(OAMBuffer, kPlayerOneSlot, oam::tile,
                                       StandingTile, kPlayerSprites);
-            oam::PopulateFromProvider(OAMBuffer, kPlayerOneSlot, oam::attributes,
-                                      Zero, kPlayerSprites);
 #ifdef PLAYER2_SUPPORTED
             oam::PopulateFromProvider(OAMBuffer, kPlayerTwoSlot, oam::tile,
                                       StandingTile, kPlayerSprites);
-            oam::PopulateFromProvider(OAMBuffer, kPlayerTwoSlot, oam::attributes,
-                                      Zero, kPlayerSprites);
 #endif
             palette::Set(ppu::SPRITE_0 + 1, SIZED_OBJ(maryColors));
             palette::Set(0, BGColours, 4);
@@ -1087,9 +1081,9 @@ namespace title {
             standingX[i]    = static_cast<oam::oam_t>(x < 0 ? 0 : (x > maxX ? maxX : x));
             standingNtY[i]  = static_cast<i16>(levelSpawn[i].y - (firstRow << 4) + tyBase * 8);
         }
-        PlaceStandingX(kPlayerOneSlot, standingX[0]);
+        PlaceStandingX(kPlayerOneSlot, standingX[0], levelSpawnFlags[0] & kSpawnFaceLeft);
 #ifdef PLAYER2_SUPPORTED
-        PlaceStandingX(kPlayerTwoSlot, standingX[1]);
+        PlaceStandingX(kPlayerTwoSlot, standingX[1], levelSpawnFlags[1] & kSpawnFaceLeft);
 #endif
         PlaceStandingSprites();
     }

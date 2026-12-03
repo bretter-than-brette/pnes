@@ -69,7 +69,7 @@
 </data>
  </layer>
  <objectgroup id="4" name="Actors">
-  <object id="14" gid="257" x="1524" y="432" width="16" height="16"/>
-  <object id="15" gid="258" x="1556" y="432" width="16" height="16"/>
+  <object id="14" gid="2147483905" x="1524" y="432" width="16" height="16"/>
+  <object id="15" gid="2147483906" x="1556" y="432" width="16" height="16"/>
  </objectgroup>
 </map>
