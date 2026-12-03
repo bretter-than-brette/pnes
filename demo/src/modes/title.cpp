@@ -84,9 +84,6 @@ namespace title {
     static_assert(kCornerSlot + ui::impl::kCorners <= 64,
                   "the title screen's OAM reservations run past the sprite table");
 
-    constexpr oam::oam_t kPlayerOneX = 32;
-    constexpr oam::oam_t kPlayerTwoX = kPlayerOneX + gen::mary_standing::kWidth * 8 * 2;
-
     static_assert(gen::mary_standing::kHeight == 1,
                   "the title's standing pose is more than one sprite tall: its rows need "
                   "offsetting by the sprite height, which the Y placement here does not do");
@@ -141,7 +138,8 @@ namespace title {
 
     static u16 kMenuNT;
 
-    static u16 maryGroundNtRow;
+    static oam::oam_t standingX[2];   // preview sprite x per player, from the spawns
+    static i16 standingNtY[2];        // their top, in preview nametable px
 
     static u16 lockAnimScanline;
 
@@ -1031,12 +1029,23 @@ namespace title {
         constexpr u8 coinUI[] = {windows::ui + blob::ui::hud_coin, windows::ui + (blob::ui::font + 0), windows::ui + (blob::ui::font + 0)};
         ppu::WriteFromBufferToNameTable({static_cast<u16>(video::viewport_tx() - sizeof(coinUI)), 1}, SIZED_OBJ(coinUI), 0);
 
-        const u16 wantMt    = static_cast<u16>((video::viewport_tx() + 1) >> 1);
-        const u16 colsWide  = nColumns < wantMt ? nColumns : wantMt;
+        // Framed as the level will open: camera centred on player 1, whose feet
+        // sit two rows above the preview's bottom (the part the split shows).
+        const u16 centre = static_cast<u16>(video::viewport_px() >> 1);
+        u16 cam = levelSpawn[0].x > centre ? static_cast<u16>(levelSpawn[0].x - centre) : 0;
+        if (cam > maxCameraX) cam = maxCameraX;
+        const u16 firstCol = static_cast<u16>(cam >> 4);
+        const u16 wantMt   = static_cast<u16>((video::viewport_tx() + 1) >> 1);
+        const u16 colsWide = nColumns - firstCol < wantMt ? static_cast<u16>(nColumns - firstCol) : wantMt;
+
+        const u16 feetRow  = static_cast<u16>((levelSpawn[0].y + 16) >> 4);
+        u16 firstRow = feetRow > kPreviewRows - 2 ? static_cast<u16>(feetRow - (kPreviewRows - 2)) : 0;
+        if (firstRow > levelHeight - kPreviewRows) firstRow = levelHeight - kPreviewRows;
 
         const u16 previewTileCols = static_cast<u16>(colsWide * 2);
-        mmc3::CallInBlock<cold_tag>([previewTileCols] {   // the level's bottom rows, ground included
-            PopulateNameTableColumns(previewTileCols, levelHeight - kPreviewRows, kPreviewRows);
+        const u8  previewRow      = static_cast<u8>(firstRow);
+        mmc3::CallInBlock<cold_tag>([firstCol, previewTileCols, previewRow] {
+            PopulateNameTableColumns(firstCol, previewTileCols, previewRow, kPreviewRows);
         });
 
         CallLevelGraphics([] {
@@ -1055,10 +1064,16 @@ namespace title {
             ppu::pal::WriteFromBuffer(5, BGColours + 5, 3);
         });
 
-        maryGroundNtRow = tyBase * 8 + (kPreviewRows - 2) * 16;
-        PlaceStandingX(kPlayerOneSlot, kPlayerOneX);
+        // Each player where its spawn falls in the drawn patch.
+        const auto maxX = static_cast<i16>(video::viewport_px() - 16);
+        for (u8 i = 0; i < 2; ++i) {
+            const i16 x = static_cast<i16>(levelSpawn[i].x - (firstCol << 4));
+            standingX[i]    = static_cast<oam::oam_t>(x < 0 ? 0 : (x > maxX ? maxX : x));
+            standingNtY[i]  = static_cast<i16>(levelSpawn[i].y - (firstRow << 4) + tyBase * 8);
+        }
+        PlaceStandingX(kPlayerOneSlot, standingX[0]);
 #ifdef PLAYER2_SUPPORTED
-        PlaceStandingX(kPlayerTwoSlot, kPlayerTwoX);
+        PlaceStandingX(kPlayerTwoSlot, standingX[1]);
 #endif
         PlaceStandingSprites();
     }
@@ -1067,11 +1082,13 @@ namespace title {
         const u16 spriteScroll = (!kUiOnOwnPanel && video::panel_ty(0) < 30)
             ? 0
             : PreviewScrollY();
-        const i16 rawFeetY    = static_cast<i16>(maryGroundNtRow) - 16 - static_cast<i16>(spriteScroll);
-        const auto feetY      = rawFeetY < 0 ? ParkedSpriteY() : static_cast<oam::oam_t>(rawFeetY);
-        PlaceStandingY(kPlayerOneSlot, feetY);
+        const auto screenY = [spriteScroll](const i16 ntY) {
+            const i16 y = static_cast<i16>(ntY - static_cast<i16>(spriteScroll));
+            return y < 0 ? ParkedSpriteY() : static_cast<oam::oam_t>(y);
+        };
+        PlaceStandingY(kPlayerOneSlot, screenY(standingNtY[0]));
 #ifdef PLAYER2_SUPPORTED
-        PlaceStandingY(kPlayerTwoSlot, feetY);
+        PlaceStandingY(kPlayerTwoSlot, screenY(standingNtY[1]));
 #endif
     }
 

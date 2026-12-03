@@ -87,7 +87,8 @@ namespace level {
     // so a collected coin's reveal and its neighbours' palettes are all current.
     AttrWrite AttrAt(u16 col, u8 row);
 
-    // Draws tile columns [0, nTileCols) immediately (rendering off): metatile
-    // rows [firstRow, firstRow + nRows) at nametable row 2 down, attributes included.
-    void PopulateNameTableColumns(u16 nTileCols, u8 firstRow, u8 nRows);
+    // Draws level metatile columns from firstCol, nTileCols tile columns, immediately
+    // (rendering off) at nametable x 0: metatile rows [firstRow, firstRow + nRows)
+    // at nametable row 2 down, attributes included.
+    void PopulateNameTableColumns(u16 firstCol, u16 nTileCols, u8 firstRow, u8 nRows);
 }

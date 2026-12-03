@@ -161,13 +161,14 @@ namespace level {
         }
     }
 
-    NI COLD void PopulateNameTableColumns(const u16 nTileCols, const u8 firstRow, const u8 nRows) {
+    NI COLD void PopulateNameTableColumns(const u16 firstCol, const u16 nTileCols, const u8 firstRow, const u8 nRows) {
         u8 colA[levelHeight], colB[levelHeight];
         u8* prev = colA;   // even column of the current pair
         u8* col  = colB;
         u8 tiles[kLevelTileRows];
         DynamicCursor dyn{ DynLengths, DynData, 0 };
-        const u8* stat = TileData;
+        const u8* stat = TileData + firstCol * levelHeight;
+        for (u16 c = 0; c < firstCol; ++c) dyn.Move(levelHeight);
         const u16 nMt  = static_cast<u16>((nTileCols + 1) >> 1);
 
         for (u16 c = 0; c < nMt; ++c) {
