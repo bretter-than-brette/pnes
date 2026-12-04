@@ -76,7 +76,10 @@ static save::eError loggedErr;
 void main() {
     log("pregame::main: entered");
 
+#ifndef TARGET_NES
+    // On NES saveData IS the battery RAM; seeding here would wipe it.
     PopulateSaveData();
+#endif
     save::Response response;
 
     retry:

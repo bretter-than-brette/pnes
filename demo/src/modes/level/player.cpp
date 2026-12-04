@@ -260,7 +260,7 @@ ACTORS void Player::Update() {
     self->moveForce.x = vx;
 
     if (grounded && (port & ~lastPort & input::A)) {
-        self->moveForce.y = static_cast<i8>(-(Abs(vx) >= MaxWalk() ? RunJumpInit() : JumpInit()));
+        self->moveForce.y = static_cast<i8>(-(Abs(vx) > MaxWalk() ? RunJumpInit() : JumpInit()));
         yForce = 0;
         grounded = false;
     }
