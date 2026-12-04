@@ -40,14 +40,16 @@ static constexpr int ATLAS_H       = (512 / ATLAS_TILES_X) * 8;  // 256
 
 static C3D_RenderTarget *panel_target[2];
 
-struct AtlasSet {
-    C3D_Tex tex[8];          // [0..3] background palettes, [4..7] sprite palettes
-    bool    inited[8];       // texture memory allocated
-    bool    baked[8];        // contents match `bases` + the live palette
-    u32     bases[512];      // ::ppu::ResolveTile(ti * 16) for every tile slot
-    bool    valid;           // `bases` holds a real state
-    u32     used;            // frame stamp of last use, for the LRU eviction
-};
+namespace {
+    struct AtlasSet {
+        C3D_Tex tex[8];          // [0..3] background palettes, [4..7] sprite palettes
+        bool    inited[8];       // texture memory allocated
+        bool    baked[8];        // contents match `bases` + the live palette
+        u32     bases[512];      // ::ppu::ResolveTile(ti * 16) for every tile slot
+        bool    valid;           // `bases` holds a real state
+        u32     used;            // frame stamp of last use, for the LRU eviction
+    };
+}
 static constexpr int CHR_SETS = 3;
 static AtlasSet  chr_set[CHR_SETS];
 static u32       frame_stamp;            // ++ per frame, the LRU clock
@@ -75,10 +77,12 @@ static constexpr u32 nes_rgb[64] = {
     0xFFB4E8F0, 0xFFB8B8B8, 0xFF000000, 0xFF000000,
 };
 
-// Gathered per band and bucketed, so each atlas is one texture bind and one
-// batch. A single band can cover the whole screen with every cell in one
-// bucket, so each bucket needs a full band's worth of capacity.
-struct Cell { u16 tile; i16 sx; i16 vy0; u8 c0; u8 w; u8 r0; u8 h; };
+namespace {
+    // Gathered per band and bucketed, so each atlas is one texture bind and one
+    // batch. A single band can cover the whole screen with every cell in one
+    // bucket, so each bucket needs a full band's worth of capacity.
+    struct Cell { u16 tile; i16 sx; i16 vy0; u8 c0; u8 w; u8 r0; u8 h; };
+}
 static constexpr int MAX_CELLS = (video::panel_tx(0) + 1) * (video::panel_ty(0) + 1);
 static Cell  bg_bucket[4][MAX_CELLS];
 static int   bg_count[4];
@@ -106,11 +110,11 @@ static void bake_atlas(u32 *buf, const u32 *bases, const int p, const bool spr) 
     }
 }
 
-static void upload_atlas(u32 *buf, C3D_Tex *tex) {
+static void upload_atlas(u32 *buf, const C3D_Tex *tex) {
     GSPGPU_FlushDataCache(buf, ATLAS_W * ATLAS_H * sizeof(u32));
     C3D_SyncDisplayTransfer(
         buf,             GX_BUFFER_DIM(ATLAS_W, ATLAS_H),
-        (u32 *)tex->data, GX_BUFFER_DIM(ATLAS_W, ATLAS_H),
+        static_cast<u32 *>(tex->data), GX_BUFFER_DIM(ATLAS_W, ATLAS_H),
         GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(1) |
         GX_TRANSFER_RAW_COPY(0) |
         GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) |
@@ -174,7 +178,7 @@ static void note_palette() {
 }
 
 static inline float row_v(const int texel_row) {
-    return 1.0f - (float)texel_row / ATLAS_H;
+    return 1.0f - static_cast<float>(texel_row) / ATLAS_H;
 }
 
 static inline void draw_bg_cell(C3D_Tex *tex, const Cell &c, const video::PanelRect &pr) {
@@ -184,12 +188,12 @@ static inline void draw_bg_cell(C3D_Tex *tex, const Cell &c, const video::PanelR
     Tex3DS_SubTexture sub;
     sub.width  = c.w;
     sub.height = c.h;
-    sub.left   = (float)ax / ATLAS_W;
-    sub.right  = (float)(ax + c.w) / ATLAS_W;
+    sub.left   = static_cast<float>(ax) / ATLAS_W;
+    sub.right  = static_cast<float>(ax + c.w) / ATLAS_W;
     sub.top    = row_v(top_row);
     sub.bottom = row_v(top_row + c.h);
     C2D_Image img{ tex, &sub };
-    C2D_DrawImageAt(img, (float)(c.sx - pr.x), (float)(c.vy0 - pr.y), 0.0f);
+    C2D_DrawImageAt(img, static_cast<float>(c.sx - pr.x), static_cast<float>(c.vy0 - pr.y), 0.0f);
 }
 
 static inline void draw_spr_tile(C3D_Tex *tex, const int tile, const int sx,
@@ -204,13 +208,13 @@ static inline void draw_spr_tile(C3D_Tex *tex, const int tile, const int sx,
 
     const int ax = (tile & 15) * 8;
     const int ay = (tile >> 4) * 8;
-    float ul = (float)ax / ATLAS_W, ur = (float)(ax + 8) / ATLAS_W;
+    float ul = static_cast<float>(ax) / ATLAS_W, ur = static_cast<float>(ax + 8) / ATLAS_W;
     float vt = row_v(ay),           vb = row_v(ay + 8);
     if (flipH) { const float t = ul; ul = ur; ur = t; }
     if (flipV) { const float t = vt; vt = vb; vb = t; }
 
-    const float fxl = (float)(vx0 - sx) / 8.0f, fxr = (float)(vx1 - sx) / 8.0f;
-    const float fyl = (float)(vy0 - sy) / 8.0f, fyr = (float)(vy1 - sy) / 8.0f;
+    const float fxl = static_cast<float>(vx0 - sx) / 8.0f, fxr = static_cast<float>(vx1 - sx) / 8.0f;
+    const float fyl = static_cast<float>(vy0 - sy) / 8.0f, fyr = static_cast<float>(vy1 - sy) / 8.0f;
 
     Tex3DS_SubTexture sub;
     sub.width  = static_cast<u16>(vx1 - vx0);
@@ -220,15 +224,17 @@ static inline void draw_spr_tile(C3D_Tex *tex, const int tile, const int sx,
     sub.top    = vt + (vb - vt) * fyl;
     sub.bottom = vt + (vb - vt) * fyr;
     C2D_Image img{ tex, &sub };
-    C2D_DrawImageAt(img, (float)(vx0 - pr.x), (float)(vy0 - pr.y), 0.0f);
+    C2D_DrawImageAt(img, static_cast<float>(vx0 - pr.x), static_cast<float>(vy0 - pr.y), 0.0f);
 }
 
-struct BandRec { i16 y0, y1; u16 xs, ys; u8 set; };
+namespace {
+    struct BandRec { i16 y0, y1; u16 xs, ys; u8 set; };
+}
 static constexpr int MAX_BANDS = 64;
 static BandRec band_rec[MAX_BANDS];
 static int     band_n;
 
-static void plan_band(const int y0, const int y1, const u16 xs, const u16 ys) {
+static void plan_band(const int y0, const int y1, const vec2<u16> scroll) {
     const int si = chr_set_now();
     for (int p = 0; p < 4; p++) ensure_atlas(si, p, false);
 
@@ -236,7 +242,7 @@ static void plan_band(const int y0, const int y1, const u16 xs, const u16 ys) {
         band_rec[band_n - 1].y1 = static_cast<i16>(y1);
         return;
     }
-    band_rec[band_n++] = BandRec{ static_cast<i16>(y0), static_cast<i16>(y1), xs, ys,
+    band_rec[band_n++] = BandRec{ static_cast<i16>(y0), static_cast<i16>(y1), scroll.x, scroll.y,
                                   static_cast<u8>(si) };
 }
 
@@ -247,7 +253,7 @@ static void draw_bg_band(const BandRec &b, const video::PanelRect &pr) {
     if (y1 <= y0) return;
 
     const u16 xs = b.xs, ys = b.ys;
-    const int vpw      = video::viewport_px();
+    constexpr int vpw      = video::viewport_px();
     const emu::NtGeometry geo = emu::ComputeNtGeometry();
     const int world_w  = geo.worldW;
     const int world_h  = geo.worldH;
@@ -320,7 +326,7 @@ static u8 sprite_palette_mask() {
 static void draw_sprites(const bool behind, const video::PanelRect &pr, const int si) {
     const oam::sprite_t *oam = emu::OamShadow();
     constexpr int  vpy    = video::viewport_py();
-    const int  vpw    = video::viewport_px();
+    constexpr int  vpw    = video::viewport_px();
     const bool tall   = ppu::PPUCTRL & ppu::ctrl::SPRITE_SIZE;
     const int  atlas0 = (ppu::PPUCTRL & ppu::ctrl::SPRITE_ADDR) ? 256 : 0;
 
@@ -347,7 +353,7 @@ static void draw_sprites(const bool behind, const video::PanelRect &pr, const in
     }
 }
 
-static void band_noop(int, int, u16, u16) {}
+static void band_noop(int, int, vec2<u16>) {}
 
 namespace video {
 
@@ -419,7 +425,7 @@ void irq::init() {
     panel_target[1] = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
 
 
-    atlas_scratch = (u32 *)linearAlloc(ATLAS_W * ATLAS_H * sizeof(u32));
+    atlas_scratch = static_cast<u32 *>(linearAlloc(ATLAS_W * ATLAS_H * sizeof(u32)));
 
     emu::InitMemory(video::vram_bytes());
 }

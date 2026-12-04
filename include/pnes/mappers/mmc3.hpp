@@ -267,14 +267,14 @@ public:
     static FIXED TReturn Long(TFunc fn, u8 window = 0);
 
     template <auto Fn, typename... Args>
-    static FIXED auto Call(Args &&...args) -> typename function_traits<decltype(Fn)>::return_type;
+    static FIXED auto Call(Args &&...args) -> function_traits<decltype(Fn)>::return_type;
 
     /// Call it wherever the function is still nameable, then store the result
     /// freely -- a table of these dispatches on a runtime index with each entry's
     /// own bank. constexpr, which needs the tag's section() to be constexpr too.
     template <auto Fn>
     static constexpr auto GetCallable() ->
-        typename function_traits<decltype(Fn)>::callable_type;
+        function_traits<decltype(Fn)>::callable_type;
 
     template <typename Ret, typename... Args, typename... Actual>
     static FIXED Ret Call(const callable_t<Ret, Args...> &c, Actual &&...args);
@@ -363,10 +363,10 @@ FIXED TReturn mmc3::Long(TFunc fn, const u8 window) {
 }
 
 template <auto Fn, typename... Args>
-FIXED auto mmc3::Call(Args &&...args) -> typename function_traits<decltype(Fn)>::return_type {
-    using TReturn = typename function_traits<decltype(Fn)>::return_type;
+FIXED auto mmc3::Call(Args &&...args) -> function_traits<decltype(Fn)>::return_type {
+    using TReturn = function_traits<decltype(Fn)>::return_type;
 #ifdef TARGET_NES
-    using L = typename bank_of<Fn>::layout;
+    using L = bank_of<Fn>::layout;
     return Detail::CallInSection<TReturn>(
         L::section(),
         [&]() -> TReturn { return Fn(std::forward<Args>(args)...); });
@@ -377,9 +377,9 @@ FIXED auto mmc3::Call(Args &&...args) -> typename function_traits<decltype(Fn)>:
 
 template <auto Fn>
 constexpr auto mmc3::GetCallable() ->
-    typename function_traits<decltype(Fn)>::callable_type {
+    function_traits<decltype(Fn)>::callable_type {
 #ifdef TARGET_NES
-    using L = typename bank_of<Fn>::layout;
+    using L = bank_of<Fn>::layout;
     const section_t s = L::section();
     const u16 vma = static_cast<u16>(s.rom_address);
     const u8 window = static_cast<u8>((vma - Detail::kWindowBase) / Detail::kWindowSize);

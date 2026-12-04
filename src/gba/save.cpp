@@ -14,9 +14,9 @@ namespace {
 
 // The save file starts at the base of SRAM. 32 KB is the usual battery chip.
 constexpr std::size_t kSize = 0x8000;
-volatile u8* const sram = reinterpret_cast<volatile u8*>(SRAM);
+const auto sram = reinterpret_cast<volatile u8*>(SRAM);
 
-constexpr const char* kPath = "SRAM";
+constexpr auto kPath = "SRAM";
 
 // Emulators and flashcarts pick the save type by scanning the ROM for this,
 // word-aligned. Referenced below so --gc-sections keeps it.
@@ -37,7 +37,7 @@ save::Response CopyOut(const void* const src, const std::size_t size) {
 save::Response CopyIn(void* const tar, const std::size_t size) {
     KeepTag();
     if (size > kSize) return Done(save::too_large);
-    u8* const to = static_cast<u8*>(tar);
+    const auto to = static_cast<u8*>(tar);
     for (std::size_t i = 0; i < size; i++) to[i] = sram[i];
     return Done(save::found);
 }

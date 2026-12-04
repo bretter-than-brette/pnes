@@ -59,9 +59,9 @@ void GenerateFrame(u32* fb, int stride);
 /// Every backend's WaitForPresent ends with this: emulated VBlank IRQ + GEN_NMI.
 void EndOfFrame();
 
-void InitMemory(unsigned vram_bytes);
+void InitMemory(unsigned VRAM_bytes);
 
-using band_emit_fn = void (*)(int y0, int y1, u16 xscroll, u16 yscroll);
+using band_emit_fn = void (*)(int y0, int y1, vec2<u16> scroll);
 
 /// Drives the frame's raster IRQ timeline without per-pixel work, for the
 /// backends that let their own hardware draw the tilemap: fires each queued IRQ

@@ -241,6 +241,7 @@ void note_missing_dsp_firmware(const Result rc) {
 } // namespace
 
 void audio::Init(u8) {
+    // ReSharper disable once CppDeclaratorNeverUsed
     const Result romfs_rc = romfsInit();
     log("Init: romfsInit -> 0x%08lX", static_cast<unsigned long>(romfs_rc));
 
@@ -308,7 +309,7 @@ void audio::TrackPause(const u8 pause) {
     ndspChnSetPaused(MUSIC_VOICE, music_paused);
 }
 
-void audio::SfxPlay(const u8 index, const u8 channel, const u8 volume) {
+void audio::SfxPlay(const u8 index, const u8 channel, const u8 atVolume) {
 #ifndef NDEBUG
     static int logged = 0;
     if (logged < 8) {
@@ -329,7 +330,7 @@ void audio::SfxPlay(const u8 index, const u8 channel, const u8 volume) {
         ndspChnWaveBufClear(id);
         ndspChnSetPaused(id, false);
     }
-    set_voice_level(id, static_cast<float>(volume) / 255.0f);
+    set_voice_level(id, static_cast<float>(atVolume) / 255.0f);
 
     sfx_wavebuf[channel] = {};
     sfx_wavebuf[channel].data_pcm16 = sfx_info[index].data;

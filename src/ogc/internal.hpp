@@ -14,7 +14,6 @@
 using namespace br0::intsh;
 
 extern void nmi_vector();
-extern int quit;
 
 void ogc_input_init();
 

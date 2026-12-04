@@ -27,7 +27,7 @@
 #define STB_VORBIS_NO_STDIO
 #include <stb_vorbis.c>
 
-static const unsigned char ogg_data[] = {
+static constexpr unsigned char ogg_data[] = {
 #embed <pc_audio.ogg>   // resolved via --embed-dir (set in the ps3 CMake branch)
 };
 static constexpr int ogg_len = static_cast<int>(sizeof(ogg_data));
@@ -217,7 +217,7 @@ void audio::TrackPause(const u8 pause) {
     paused = !paused;
 }
 
-void audio::SfxPlay(u8 /*index*/, u8 /*channel*/, u8 /*volume*/) {}
+void audio::SfxPlay(u8 /*index*/, u8 /*channel*/, u8 /*volume*/atVolume) {}
 void audio::SfxSamplePlay(u8 /*index*/) {}
 void audio::SfxStop(u8 /*channel*/) {}
 void audio::SfxPause(u8 /*channel*/, u8 /*pause*/) {}

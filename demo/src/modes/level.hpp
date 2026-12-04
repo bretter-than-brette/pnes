@@ -1,5 +1,4 @@
 #pragma once
-#include <pnes/pnes.hpp>
 
 #include "level/player.hpp"
 #include "level/levels.hpp"   // AttrWrite

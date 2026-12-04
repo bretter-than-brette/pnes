@@ -21,7 +21,6 @@
 using namespace br0::intsh;
 
 extern void nmi_vector();
-extern int quit;
 
 void ps3_setup_exit_callback();
 

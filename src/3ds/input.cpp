@@ -34,7 +34,7 @@ void input::PollControllers(u8* port1, u8* port2) {
     hidTouchRead(&touch);
 
     constexpr video::PanelRect bottom = video::panel_rect(1);
-    input::click.Set({static_cast<u16>(touch.px + bottom.x),
+    click.Set({static_cast<u16>(touch.px + bottom.x),
                       static_cast<u16>(touch.py + bottom.y)},
                      (held & KEY_TOUCH) != 0);
 }

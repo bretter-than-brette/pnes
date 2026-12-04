@@ -15,10 +15,17 @@
 #include <intsh>
 using namespace br0::intsh;
 #include <cstddef>
-#include <array>
 
 #include "types.hpp"
 #include "technology.hpp"
+
+#if defined(LANDSCAPE) && defined(PORTRAIT)
+#error "Must not define both Mirroring"
+#endif
+
+#if !defined(LANDSCAPE) && !defined(PORTRAIT)
+#error "Must define Mirroring"
+#endif
 
 // SDL3 is the desktop backend only. Every console backend emulates the PPU too
 // but presents through its own graphics API and must not see these headers.
@@ -460,30 +467,30 @@ namespace video {
 namespace ppu {
     void EnableRendering(u8 ppuCtrl_, u8 ppuMask_);
 
-    scroll_t CartesianToScroll(vec2<u16> pos);
+    scroll_t CartesianToScroll(const vec2<u16> &pos);
 
-    void SetScroll(vec2<u16> pos);
+    void SetScroll(const vec2<u16> &pos);
 
 /// The first three writes of the four-write sequence. They only stage `t`, and
 /// the PPU renders from `v`, so nothing here is visible and the timing does not
 /// matter -- which is the whole point of the pair. Also keeps the PPUCTRL
 /// shadow's select bits in step. Off-NES there is no `t`, so this does nothing.
-    void StageScroll(scroll_t s);
+    void StageScroll(const scroll_t &s);
 
 /// The fourth write. The raster-critical one -- the scroll changes at the exact
 /// dot this store lands on -- so put the split's cycle delay before it. Must be
 /// paired with a StageScroll of the same value.
-    void LatchScroll(scroll_t s);
+    void LatchScroll(const scroll_t &s);
 
-    void WriteFromBufferToNameTable(vec2<u16> pos, const u8* source, u8 sBuffer, u8 polarity);
+    void WriteFromBufferToNameTable(const vec2<u16> &pos, const u8* source, u8 sBuffer, u8 polarity);
 
     void WriteFromBufferToNameTable(u16 address, const u8* source, u8 sBuffer, u8 polarity);
 
-    void WriteRepeatedToNameTable(vec2<u16> pos, u8 value, u8 amt, u8 polarity);
+    void WriteRepeatedToNameTable(const vec2<u16> &pos, u8 value, u8 amt, u8 polarity);
 
     void WriteRepeatedToNameTable(u16 address, u8 value, u8 amt, u8 polarity);
 
-    void WriteSingleToNameTable(vec2<u16> pos, u8 value);
+    void WriteSingleToNameTable(const vec2<u16> &pos, u8 value);
 
 /// The (x,y)->address projection is the costly part of a write, so this lets a
 /// caller pay it once off the hot path via ::ppu::CartesianToAddress and replay
@@ -496,15 +503,15 @@ namespace ppu {
     template <typename Idx>
     void WriteFromProviderToNameTable(u16 address, u8 (*fn)(Idx), u8 amt, u8 polarity);
 
-    void WriteFromBufferToAttributeTable(vec2<u16> pos, const u8* source, u8 sBuffer, u8 polarity);
+    void WriteFromBufferToAttributeTable(const vec2<u16> &pos, const u8* source, u8 sBuffer, u8 polarity);
 
     void WriteFromBufferToAttributeTable(u16 address, const u8* source, u8 sBuffer, u8 polarity);
 
-    void WriteRepeatedToAttributeTable(vec2<u16> pos, u8 value, u8 amt, u8 polarity);
+    void WriteRepeatedToAttributeTable(const vec2<u16> &pos, u8 value, u8 amt, u8 polarity);
 
     void WriteRepeatedToAttributeTable(u16 address, u8 value, u8 amt, u8 polarity);
 
-    void WriteSingleToAttributeTable(vec2<u16> pos, u8 value);
+    void WriteSingleToAttributeTable(const vec2<u16> &pos, u8 value);
 
     void WriteSingleToAttributeTable(u16 address, u8 value);
 
@@ -538,11 +545,11 @@ typedef struct {
   vec2<u16> pos;   /**< Pixel position at which to fire. */
 } spriteZeroHandler_t;
 
-void SetSpriteZeroHandler(vec2<u16> pos, void (*fn)(void));
+void SetSpriteZeroHandler(const vec2<u16> &pos, void (*fn)(void));
 #define SET_SPRITE_ZERO_HANDLER(px, py, fn) ::video::SetSpriteZeroHandler({px, py}, fn)
 #endif
 
-void WaitThenReactToSpriteZero(vec2<u16> pos, void (*fn)(), atomic u8* latch);
+void WaitThenReactToSpriteZero(const vec2<u16> &pos, void (*fn)(), atomic u8* latch);
 
 /**
  * @brief As above, but any invocable rather than a bare function pointer, so the

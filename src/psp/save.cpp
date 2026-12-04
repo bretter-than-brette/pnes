@@ -271,8 +271,7 @@ void MakeDirs(const char* const path) {
 void DirOf(char* const dir) {
     const std::size_t n = std::strlen(savePath);
     std::memcpy(dir, savePath, n + 1);
-    char* const slash = std::strrchr(dir, '/');
-    if (slash) *slash = '\0';
+    if (char* const slash = std::strrchr(dir, '/')) *slash = '\0';
 }
 
 // One function both ways, so the length check cannot disagree between them.

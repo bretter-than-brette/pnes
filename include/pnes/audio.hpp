@@ -47,7 +47,7 @@ typedef struct {
 } sfx_t;
 #endif
 
-/// ::SfxPlay's channel is an index into these, and nothing checks it. Differs by
+/// SfxPlay's channel is an index into these, and nothing checks it. Differs by
 /// platform deliberately: an APU stream costs real channel hardware.
 #ifdef TARGET_NES
 #if !defined(FAMISTUDIO_CFG_SFX_STREAMS)
@@ -109,7 +109,7 @@ void TrackVolume(u8 percent);
 /// engine does. @p volume is a byte this layer does not interpret: 0-255 linear
 /// on SDL3/Switch/Wii U, straight to ASND on GC/Wii, /255 for ndsp on 3DS,
 /// discarded on NES.
-void SfxPlay(u8 index, u8 channel, u8 volume) ;
+void SfxPlay(u8 index, u8 channel, u8 atVolume) ;
 
 /// Not supported on NES, and a call site there warns rather than going silent:
 /// FamiStudio's engine exposes eight entry points and not one cancels an effect.
@@ -119,7 +119,7 @@ PNES_SFX_UNSUPPORTED void SfxStop(u8 channel);
 PNES_SFX_UNSUPPORTED void SfxPause(u8 channel, u8 pause);
 
 /// On NES this drives the DMC channel, so @p index selects from the DPCM sample
-/// list the MUSIC export carries -- not an ::sfxs index. Elsewhere every effect
+/// list the MUSIC export carries -- not sfx index. Elsewhere, every effect
 /// is already a one-shot and this forwards to ::SfxPlay.
 void SfxSamplePlay(u8 index);
 

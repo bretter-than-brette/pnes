@@ -1,5 +1,4 @@
 #pragma once
-#include <pnes>
 #include "modes/level/types.hpp"
 
 class Actor {

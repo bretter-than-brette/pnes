@@ -1,5 +1,4 @@
 #pragma once
-#include <pnes/pnes.hpp>
 
 // A shadow of palette RAM, so any palette can fade without being known ahead.
 // The PPU only takes it in vblank, via Flush.

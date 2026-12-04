@@ -61,7 +61,7 @@ extern "C" void _start();
 extern "C" const char __mmc3_boot_bank_window1[];
 extern "C" const char __mmc3_boot_bank_window2[];
 
-AI static inline u8 BootBank(const char *symbol) {
+AI static u8 BootBank(const char *symbol) {
     return static_cast<u8>(reinterpret_cast<__UINTPTR_TYPE__>(symbol));
 }
 

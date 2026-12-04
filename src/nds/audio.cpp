@@ -21,7 +21,7 @@ void audio::TrackPause(u8 /*pause*/) {}
 void audio::TrackStop() {}
 void audio::TrackVolume(u8 /*percent*/) {}
 
-void audio::SfxPlay(u8 /*index*/, u8 /*channel*/, u8 /*volume*/) {}
+void audio::SfxPlay(u8 /*index*/, u8 /*channel*/, u8 /*volume*/atVolume) {}
 void audio::SfxSamplePlay(u8 /*index*/) {}
 void audio::SfxStop(u8 /*channel*/) {}
 void audio::SfxPause(u8 /*channel*/, u8 /*pause*/) {}

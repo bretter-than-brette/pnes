@@ -121,13 +121,13 @@ static void load_sfx() {
     for (u8 i = 0; i < nSfx; i++) load_one_sfx(i, &offset);
 }
 
-void audio::SfxPlay(const u8 index, const u8 channel, const u8 volume) {
+void audio::SfxPlay(const u8 index, const u8 channel, const u8 atVolume) {
     if (index >= nSfx || channel >= N_SFX_VOICES || sfx_info[index].length == 0) return;
     SDL_LockAudioDevice(dev);
     sfx_voices[channel] = {
         .pos    = sfx_info[index].offset,
         .end    = sfx_info[index].offset + sfx_info[index].length,
-        .gain   = volume,
+        .gain   = atVolume,
         .active = true
     };
     SDL_UnlockAudioDevice(dev);

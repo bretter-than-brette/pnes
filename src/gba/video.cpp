@@ -247,7 +247,7 @@ IWRAM_CODE void build_sprites() {
 // switch lands on the lines below it.
 // A nametable is 30 rows but its screenblock 32, so world Y is walked per line
 // and mapped onto the plane, skipping each screenblock's last two rows.
-IWRAM_CODE void band_emit(int y0, int y1, u16 xs, u16 ys) {
+IWRAM_CODE void band_emit(int y0, int y1, vec2<u16> scroll) {
     const u16 cnt = bgcnt_for(acquire_slot());
     const int a = y0 < 0 ? 0 : y0;
     const int b = y1 > SCREEN_H ? SCREEN_H : y1;
@@ -257,18 +257,18 @@ IWRAM_CODE void band_emit(int y0, int y1, u16 xs, u16 ys) {
     const int ntH   = geo.tileH * 8;
     const int planeMask = (ppu::nametableCount > 2 ? 512 : 256) - 1;
 
-    const int w = (static_cast<int>(ys) + (a - y0)) % geo.worldH;
+    const int w = (static_cast<int>(scroll.y) + (a - y0)) % geo.worldH;
     int nt = w / ntH, r = w % ntH;
 
     for (int sy = a; sy < b; sy++) {
-        sh_h[sy] = xs;
+        sh_h[sy] = scroll.x;
         sh_v[sy] = static_cast<u16>((nt * 256 + r - sy) & planeMask);
         sh_cnt[sy] = cnt;
         if (++r == ntH) { r = 0; if (++nt == geo.gridH) nt = 0; }
     }
 }
 
-void band_noop(int, int, u16, u16) {}
+void band_noop(int, int, vec2<u16>) {}
 
 // Programs the band scroll tables into the scroll registers line by line, which
 // is what reproduces the NES's mid-frame raster scroll.

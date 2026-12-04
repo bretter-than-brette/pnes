@@ -16,7 +16,7 @@ local.cmake.example has a worked example."
 #define UI_BANK MODULE_PLACEMENT(PNES_UI_SECTION) MINSIZE
 
 namespace ui::text::detail {
-    UI_BANK textBuffer* Make(const u8* buff, const vec2<u8> box, const u8 splitter, const u8 terminator) {
+    UI_BANK textBuffer* Make(const u8* buff, const vec2<u8> &box, const u8 splitter, const u8 terminator) {
         const auto rows = new textBuffer[box.y]();
 
         // The length the caller used to pass, measured here instead by scanning
@@ -61,7 +61,7 @@ namespace ui::text::detail {
 }
 
 namespace ui::text {
-    UI_BANK void Draw(const textBuffer* rows, const u16 address, const vec2<u8> box, const Alignment align) {
+    UI_BANK void Draw(const textBuffer* rows, const u16 address, const vec2<u8> &box, const Alignment align) {
         cexpr(PNES_FIXED_VIEWPORT) u16 rowWidth = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
         u16 rowAddr = address;
         for (u8 i = 0; i < box.y; i++, rowAddr += rowWidth) {
@@ -86,7 +86,7 @@ namespace ui::text {
     }
 
     UI_BANK void Clear(
-        const textBuffer* rows, const u16 address, const vec2<u8> box, const Alignment align, const u8 clear
+        const textBuffer* rows, const u16 address, const vec2<u8> &box, const Alignment align, const u8 clear
     ) {
         cexpr(PNES_FIXED_VIEWPORT) u16 rowWidth = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
         u16 rowAddr = address;

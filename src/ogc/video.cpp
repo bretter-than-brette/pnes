@@ -120,10 +120,12 @@ static constexpr u32 nes_rgb[64] = {
     0xFFB4E8F0, 0xFFB8B8B8, 0xFF000000, 0xFF000000,
 };
 
-// One bucket must hold a whole band's cells, not band_cells/4 -- a single
-// palette can cover the screen. Sized for the 104x30 worst case (240p
-// double-strike at 16:9); too small overflows into adjacent statics.
-struct Cell { u16 atlas; i16 sx; i16 sy; };
+namespace {
+    // One bucket must hold a whole band's cells, not band_cells/4 -- a single
+    // palette can cover the screen. Sized for the 104x30 worst case (240p
+    // double-strike at 16:9); too small overflows into adjacent statics.
+    struct Cell { u16 atlas; i16 sx; i16 sy; };
+}
 static constexpr int MAX_CELLS = 105 * 31;
 static Cell  bg_bucket[4][MAX_CELLS];
 static int   bg_count[4];
@@ -204,7 +206,7 @@ static void build_tluts() {
     GX_SetCopyClear(c, GX_MAX_Z24);
 }
 
-static inline void quad(const int ax, const int ay, const int sx, const int sy,
+static void quad(const int ax, const int ay, const int sx, const int sy,
                         const bool flipH, const bool flipV) {
     const f32 u0 = static_cast<f32>(ax)     / ATLAS_W;
     const f32 u1 = static_cast<f32>(ax + 8) / ATLAS_W;
@@ -220,7 +222,8 @@ static inline void quad(const int ax, const int ay, const int sx, const int sy,
     GX_Position2f32(x0, y1); GX_TexCoord2f32(ul, vb);
 }
 
-static void draw_bg_band(const int y0, const int y1, const u16 xs, const u16 ys) {
+// ReSharper disable once CppPassValueParameterByConstReference
+static void draw_bg_band(const int y0, const int y1, const vec2<u16> scroll) {
     sync_chr_atlas();
 
     const int vpw      = video::viewport_px();
@@ -231,11 +234,11 @@ static void draw_bg_band(const int y0, const int y1, const u16 xs, const u16 ys)
 
     bg_count[0] = bg_count[1] = bg_count[2] = bg_count[3] = 0;
 
-    const int sx0 = -(static_cast<int>(xs) & 7);
-    const int sy0 = y0 - (static_cast<int>(ys) & 7);
+    const int sx0 = -(static_cast<int>(scroll.x) & 7);
+    const int sy0 = y0 - (static_cast<int>(scroll.y) & 7);
 
     for (int syt = sy0; syt < y1; syt += 8) {
-        const int world_y = static_cast<int>(ys) + (syt - y0);
+        const int world_y = static_cast<int>(scroll.y) + (syt - y0);
         const int wym       = ((world_y % world_h) + world_h) % world_h;
         const int trow      = wym / 8;
         const int local_row = trow % geo.tileH;
@@ -245,7 +248,7 @@ static void draw_bg_band(const int y0, const int y1, const u16 xs, const u16 ys)
         const int row32     = local_row * geo.tileW;
 
         for (int sxt = sx0; sxt < vpw; sxt += 8) {
-            const int world_x = static_cast<int>(xs) + sxt;
+            const int world_x = static_cast<int>(scroll.x) + sxt;
             const int wxm       = ((world_x % world_w) + world_w) % world_w;
             const int tcol      = wxm / 8;
             const int local_col = tcol % geo.tileW;
@@ -332,7 +335,7 @@ static void draw_sprites(const bool behind) {
     }
 }
 
-static void band_noop(int, int, u16, u16) {}
+static void band_noop(int, int, vec2<u16>) {}
 
 
 static inline void gx_mode_tiles() {

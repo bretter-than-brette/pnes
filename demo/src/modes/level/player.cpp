@@ -9,6 +9,7 @@
 #include "../../actor/animator.hpp"
 #include "../../types.hpp"
 #include <pnes/logger.hpp>
+#include <pnes/input.hpp>
 
 using namespace demo;
 

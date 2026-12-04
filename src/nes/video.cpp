@@ -90,7 +90,7 @@ VIDEO_BANK void Flush(const u8 nt, const u8 at) {
 }
 
 __attribute__((hot))
-AI void SetScroll(const vec2<u16> pos) {
+AI void SetScroll(const vec2<u16> &pos) {
     const u16 x = pos.x;
     u16 y = pos.y;
 
@@ -149,7 +149,7 @@ AI void WriteFromBufferToNameTable(
 
 __attribute__((hot))
 AI void WriteFromBufferToNameTable(
-    const vec2<u16> pos, const u8* source, const u8 sBuffer, const u8 polarity
+    const vec2<u16> &pos, const u8* source, const u8 sBuffer, const u8 polarity
 ) {
     WriteFromBufferToNameTable(xy_to_nt_addr(pos.x, pos.y), source, sBuffer, polarity);
 }
@@ -173,7 +173,7 @@ AI void WriteRepeatedToNameTable(
 
 __attribute__((hot))
 AI void WriteRepeatedToNameTable(
-    const vec2<u16> pos, const u8 value, const u8 amt, const u8 polarity
+    const vec2<u16> &pos, const u8 value, const u8 amt, const u8 polarity
 ) {
     WriteRepeatedToNameTable(xy_to_nt_addr(pos.x, pos.y), value, amt, polarity);
 }
@@ -187,7 +187,7 @@ AI void WriteSingleToNameTable(const u16 address, const u8 value) {
 }
 
 __attribute__((hot))
-VIDEO_BANK void WriteSingleToNameTable(const vec2<u16> pos, const u8 value) {
+VIDEO_BANK void WriteSingleToNameTable(const vec2<u16> &pos, const u8 value) {
     WriteSingleToNameTable(xy_to_nt_addr(pos.x, pos.y), value);
 }
 
@@ -251,7 +251,7 @@ AI void WriteFromBufferToAttributeTable(
 
 __attribute__((hot))
 AI void WriteFromBufferToAttributeTable(
-    const vec2<u16> pos, const u8* source, const u8 sBuffer, const u8 polarity
+    const vec2<u16> &pos, const u8* source, const u8 sBuffer, const u8 polarity
 ) {
     WriteFromBufferToAttributeTable(xy_to_at_addr(pos.x, pos.y), source, sBuffer, polarity);
 }
@@ -263,7 +263,7 @@ AI void WriteSingleToAttributeTable(const u16 address, const u8 value) {
     tech::poke(raw::PPUDATA, value);
 }
 
-AI void WriteSingleToAttributeTable(const vec2<u16> pos, const u8 value) {
+AI void WriteSingleToAttributeTable(const vec2<u16> &pos, const u8 value) {
     WriteSingleToAttributeTable(xy_to_at_addr(pos.x, pos.y), value);
 }
 
@@ -311,7 +311,7 @@ VIDEO_BANK u16 CartesianToAddress(const vec2<u16>& pos) {
     return xy_to_nt_addr(pos.x, pos.y);
 }
 
-AI scroll_t CartesianToScroll(const vec2<u16> pos) {
+AI scroll_t CartesianToScroll(const vec2<u16> &pos) {
     const u16 px = pos.x;
     auto y = pos.y;
 
@@ -328,7 +328,7 @@ AI scroll_t CartesianToScroll(const vec2<u16> pos) {
 }
 
 __attribute__((hot))
-AI void StageScroll(const scroll_t s) {
+AI void StageScroll(const scroll_t &s) {
     PPUCTRL = PPUCTRL & 0xFC | s.data[0] >> 2;
 
     tech::peek(raw::PPUSTATUS);   // reset w; the sequence is positional
@@ -338,7 +338,7 @@ AI void StageScroll(const scroll_t s) {
 }
 
 __attribute__((hot))
-AI void LatchScroll(const scroll_t s) {
+AI void LatchScroll(const scroll_t &s) {
     tech::poke(raw::PPUADDR, s.data[3]);
 }
 
@@ -414,7 +414,7 @@ VIDEO_BANK void StreamFromVideoMemory(const u16 offset, atomic u8* target, const
 }   // namespace ppu
 
 __attribute__((hot))
-VIDEO_BANK void video::WaitThenReactToSpriteZero(const vec2<u16> pos, void (*fn)(), atomic u8* latch) {
+VIDEO_BANK void video::WaitThenReactToSpriteZero(const vec2<u16> &pos, void (*fn)(), atomic u8* latch) {
     (void)pos;
 
     while (!*latch) {

@@ -6,6 +6,10 @@
  */
 #pragma once
 
+#if !defined(__GNUC__) && !defined(__clang__)
+#error "pnes requires GCC or Clang. MSVC is not supported."
+#endif
+
 #ifdef TARGET_NES
 constexpr bool is_nes = true;
 #else

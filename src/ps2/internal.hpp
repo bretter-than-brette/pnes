@@ -19,7 +19,6 @@
 #include <tamtypes.h>
 
 extern void nmi_vector();
-extern int quit;
 
 void input_init();
 

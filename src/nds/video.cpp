@@ -393,7 +393,7 @@ void build_sprites() {
 // emu::band_emit_fn. Records this band's scroll into the per-scanline tables
 // rather than drawing anything: the HBlank ISR is what applies it.
 
-void band_emit(int y0, int y1, u16 xs, u16 ys) {
+void band_emit(int y0, int y1, vec2<u16> scroll) {
     const emu::NtGeometry geo = emu::ComputeNtGeometry();
     const int worldH = geo.worldH;
     cexpr(TARGET_DSI) int vph    = video::viewport_py();
@@ -402,8 +402,8 @@ void band_emit(int y0, int y1, u16 xs, u16 ys) {
 
     const int bi = g_bands < MAX_BANDS ? g_bands++ : MAX_BANDS - 1;
     Band& band = g_band[bi];
-    band.xs = xs;
-    band.ys = ys;
+    band.xs = scroll.x;
+    band.ys = scroll.y;
     band.y0 = static_cast<u16>(y0);
     for (int w = 0; w < CHR_WINDOWS; w++)
         band.base[w] = ppu::ResolveTile(static_cast<u16>(w * 0x400));
@@ -413,18 +413,18 @@ void band_emit(int y0, int y1, u16 xs, u16 ys) {
         const int line  = sy % SCREEN_H;
         if (panel >= PANELS) continue;
 
-        const int w = (static_cast<int>(ys) + (sy - y0)) % worldH;
+        const int w = (static_cast<int>(scroll.y) + (sy - y0)) % worldH;
     // & 0x1FF: a DS text BG is 512px tall, so the grid's upper rows are not
     // resident and a scroll past them shows blank.
         const int phys = w & 0x1FF;
-        sh_h[panel][line] = xs;
+        sh_h[panel][line] = scroll.x;
         sh_v[panel][line] = static_cast<u16>((phys - line) & 0x1FF);
         s_band_of[sy] = static_cast<u16>(bi);
         s_worldy[sy]  = static_cast<u16>(w);
     }
 }
 
-void band_noop(int, int, u16, u16) {}
+void band_noop(int, int, vec2<u16>) {}
 
 void hblank_scroll() {
     const unsigned next = REG_VCOUNT + 1u;

@@ -13,6 +13,5 @@
 using namespace br0::intsh;
 
 extern void nmi_vector();
-extern int quit;
 
 #endif // GBA_INTERNAL_H

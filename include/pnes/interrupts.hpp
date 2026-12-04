@@ -8,8 +8,20 @@
 #pragma once
 #include <intsh>
 using namespace br0::intsh;
-#include <cstddef>
 #include "types.hpp"
+
+/// llvm-mos only; elsewhere it vanishes so host tools can still parse NES code.
+#ifndef __mos__
+    #define interrupt_norecurse
+#endif
+
+/// The game loop's exit flag. A literal 0 on NES, where nothing can close the
+/// game, so `while (!quit)` folds away.
+#ifdef TARGET_NES
+#define quit 0
+#else
+extern int quit;
+#endif
 
 /// Use in place of a return type. On NES: `extern "C"` keeps the symbol stable
 /// for the linker script, `used` stops LTO discarding a function only the vector

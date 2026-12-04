@@ -2,7 +2,6 @@
 // Shared declarations for the demo: the mode enum the main loop dispatches on,
 // the parked-sprite Y every mode uses to hide an actor, and the handful of
 // cross-mode values that have nowhere better to live.
-#include <pnes/pnes.hpp>
 
 #ifdef TARGET_NES
 inline constexpr float silentHeapAmount  __attribute__((used, section(".pnes_log"))) = 0.0f;

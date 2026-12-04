@@ -76,7 +76,7 @@ public:
 #ifdef TARGET_NES
         constexpr u8 bit = (addr == 0xe000) ? 0 : 1;
         reg = bank & 0x0F;
-        chrHighBits = (chrHighBits.get() & ~(u8(1) << bit)) | (((bank >> 4) & 1) << bit);
+        chrHighBits = (chrHighBits.get() & ~(static_cast<u8>(1) << bit)) | (((bank >> 4) & 1) << bit);
 #else
         (void)reg;
         constexpr u8 idx = (addr == 0xe000) ? 0 : 1;
@@ -134,7 +134,7 @@ public:
     template <typename T> struct function_traits;
 
     template <auto Fn, typename... Args>
-    static FIXED auto Call(Args &&...args) -> typename function_traits<decltype(Fn)>::return_type;
+    static FIXED auto Call(Args &&...args) -> function_traits<decltype(Fn)>::return_type;
 
     template <auto Fn, typename Block>
     static FIXED auto CallBlock(Block &&block) -> decltype(block());
@@ -144,7 +144,7 @@ public:
     /// own bank. constexpr, which needs the tag's section() to be constexpr too.
     template <auto Fn>
     static constexpr auto GetCallable() ->
-        typename function_traits<decltype(Fn)>::callable_type;
+        function_traits<decltype(Fn)>::callable_type;
 
     template <typename Ret, typename... Args, typename... Actual>
     static FIXED Ret Call(const callable_t<Ret, Args...> &c, Actual &&...args);
@@ -235,10 +235,10 @@ FIXED TReturn VRC1::Long(TFunc fn, const u8 window) {
 }
 
 template <auto Fn, typename... Args>
-FIXED auto VRC1::Call(Args &&...args) -> typename function_traits<decltype(Fn)>::return_type {
-    using TReturn = typename function_traits<decltype(Fn)>::return_type;
+FIXED auto VRC1::Call(Args &&...args) -> function_traits<decltype(Fn)>::return_type {
+    using TReturn = function_traits<decltype(Fn)>::return_type;
 #ifdef TARGET_NES
-    using L = typename bank_of<Fn>::layout;
+    using L = bank_of<Fn>::layout;
     return Detail::CallInSection<TReturn>(
         L::section(),
         [&]() -> TReturn { return Fn(std::forward<Args>(args)...); });
@@ -250,7 +250,7 @@ FIXED auto VRC1::Call(Args &&...args) -> typename function_traits<decltype(Fn)>:
 template <auto Fn, typename Block>
 FIXED auto VRC1::CallBlock(Block &&block) -> decltype(block()) {
 #ifdef TARGET_NES
-    using L = typename bank_of<Fn>::layout;
+    using L = bank_of<Fn>::layout;
     return Detail::CallInSection<decltype(block())>(
         L::section(), std::forward<Block>(block));
 #else
@@ -260,9 +260,9 @@ FIXED auto VRC1::CallBlock(Block &&block) -> decltype(block()) {
 
 template <auto Fn>
 constexpr auto VRC1::GetCallable() ->
-    typename function_traits<decltype(Fn)>::callable_type {
+    function_traits<decltype(Fn)>::callable_type {
 #ifdef TARGET_NES
-    using L = typename bank_of<Fn>::layout;
+    using L = bank_of<Fn>::layout;
     const section_t s = L::section();
     const u16 vma = static_cast<u16>(s.rom_address);
     const u8 window = static_cast<u8>((vma - Detail::kWindowBase) / Detail::kWindowSize);

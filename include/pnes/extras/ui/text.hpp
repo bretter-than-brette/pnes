@@ -27,7 +27,7 @@ namespace ui::text {
     /// truncates rather than running away. @p Map and @p Splitter are template
     /// parameters because a charmap is only ever constant-evaluated.
     namespace detail {
-        NI textBuffer* Make(const u8* buff, vec2<u8> box, u8 splitter, u8 terminator);
+        NI textBuffer* Make(const u8* buff, const vec2<u8> &box, u8 splitter, u8 terminator);
     }
 
     inline constexpr auto ascii = ::tech::nes_str::charmap({ { '\0', '\x7f', 0 } });
@@ -39,15 +39,15 @@ namespace ui::text {
         return detail::Make(buff, box, splitter, terminator);
     }
 
-    AI void Draw(const textBuffer* chunks, vec2<u16> pos, vec2<u8> box, Alignment align);
+    AI void Draw(const textBuffer* chunks, const vec2<u16> &pos, const vec2<u8> &box, Alignment align);
 
-    NI void Draw(const textBuffer* rows, u16 address, vec2<u8> box, Alignment align);
+    NI void Draw(const textBuffer* rows, u16 address, const vec2<u8> &box, Alignment align);
 
     NI void Clear(
-        const textBuffer* rows, u16 address, vec2<u8> box, Alignment align, u8 clear
+        const textBuffer* rows, u16 address, const vec2<u8> &box, Alignment align, u8 clear
     );
 
-    AI inline void Draw(const textBuffer* chunks, const vec2<u16> pos, const vec2<u8> box, const Alignment align) {
+    AI inline void Draw(const textBuffer* chunks, const vec2<u16> &pos, const vec2<u8> &box, const Alignment align) {
         Draw(chunks, ppu::CartesianToAddress(pos), box, align);
     }
 }

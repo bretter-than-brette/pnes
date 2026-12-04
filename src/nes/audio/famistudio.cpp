@@ -105,7 +105,7 @@ AUDIO_BANK void audio::Update() {
     famistudio_update();
 }
 
-AUDIO_BANK void audio::SfxPlay(const u8 index, const u8 channel, const u8) {
+AUDIO_BANK void audio::SfxPlay(const u8 index, const u8 channel, const u8 atVolume) {
 #if FAMISTUDIO_CFG_SFX_SUPPORT
     famistudio_sfx_play(index, channel);
 #else

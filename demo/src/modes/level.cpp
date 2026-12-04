@@ -8,6 +8,9 @@
 #include <pnes/apu.hpp>
 #include <pnes/mappers/mmc3.hpp>
 #include <pnes/extras/raster.hpp>
+#include <pnes/audio.hpp>
+#include <pnes/input.hpp>
+#include <pnes/interrupts.hpp>
 
 #include "../banks.hpp"
 #include "../main.hpp"

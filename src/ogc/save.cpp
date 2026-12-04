@@ -772,7 +772,7 @@ u8 FreeDevices(const std::size_t size) {
 Response GetDeviceStatus(const u8 index) {
     if (index >= kDeviceCount) return { .done = true, .err = no_device, .path = nullptr };
 
-    eError err = busy;
+    eError err;
     if (op != Op::None) {
         err = CachedDevice(index);
     } else {

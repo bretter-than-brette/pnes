@@ -23,6 +23,7 @@
 #include "pregame.hpp"
 #include <pnes/mappers/mmc3.hpp>
 #include <pnes/extras/raster.hpp>
+#include <pnes/interrupts.hpp>
 #include "../graphics/palette.hpp"
 #include "../gamecontrol.hpp"
 

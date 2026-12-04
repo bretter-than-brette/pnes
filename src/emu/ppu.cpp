@@ -20,6 +20,7 @@
 
 u8 *paletteRAM;
 u8 *VideoRAM;
+// ReSharper disable once CppUseInternalLinkage
 int quit;
 bool mirroring;
 
@@ -33,8 +34,8 @@ constexpr const u8 *patternTable = CHR_ROM;
 
 static video::spriteZeroHandler_t sprite0_zero;
 
-void video::SetSpriteZeroHandler(const vec2<u16> pos, void (*fn)()) {
-    sprite0_zero = (video::spriteZeroHandler_t){ .method = fn, .pos = pos };
+void video::SetSpriteZeroHandler(const vec2<u16> &pos, void (*fn)()) {
+    sprite0_zero = (spriteZeroHandler_t){ .method = fn, .pos = pos };
 }
 
 __attribute__((weak)) u32 ppu::ResolveTile(const u16 tileVMA) {
@@ -122,13 +123,13 @@ void GenerateFrame(u32 *fb, const int stride) {
     cexpr(PNES_FIXED_VIEWPORT) int vpw = video::viewport_px();
     cexpr(LANDSCAPE) int vph = video::viewport_py();
 
-    const emu::NtGeometry geo = emu::ComputeNtGeometry();
+    const NtGeometry geo = ComputeNtGeometry();
     const int world_w  = geo.worldW;
     const int world_h  = geo.worldH;
     const int spr_base = (ppu::PPUCTRL & ppu::ctrl::SPRITE_ADDR) ? 0x1000 : 0x0000;
     const int spr_h    = (ppu::PPUCTRL & ppu::ctrl::SPRITE_SIZE) ? 16 : 8;
 
-    int ppu_y = (int)scrollY;
+    int ppu_y = static_cast<int>(scrollY);
 
     for (int py = 0; py < vph; py++) {
         int line_spr[64];
@@ -205,7 +206,7 @@ void GenerateFrame(u32 *fb, const int stride) {
                 if ((ppu::PPUMASK & ppu::mask::SPRITE) && ((ppu::PPUMASK & 0x04) || px >= 8)) {
                     for (int k = 0; k < n_line; k++) {
                         const auto [y, tile, attributes, x] = oamShadow[line_spr[k]];
-                        const int sx  = (int)x;
+                        const int sx  = static_cast<int>(x);
                         if (px < sx || px >= sx + 8) continue;
                         const int sy      = static_cast<int>(y + 1);
                         const u8 att = attributes;
@@ -270,9 +271,9 @@ void GenerateFrame(u32 *fb, const int stride) {
     }
 }
 
-void InitMemory(const unsigned vram_bytes) {
+void InitMemory(const unsigned VRAM_bytes) {
     paletteRAM = static_cast<u8 *>(malloc(32));
-    VideoRAM   = static_cast<u8 *>(malloc(vram_bytes));
+    VideoRAM   = static_cast<u8 *>(malloc(VRAM_bytes));
 }
 
 void GenerateBands(const band_emit_fn emit) {
@@ -289,7 +290,7 @@ void GenerateBands(const band_emit_fn emit) {
                 irq::irqPendingValid = false;   // stale — past without firing
             } else if (static_cast<int>(pos.y) == py) {
                 if (py > band_start) {
-                    emit(band_start, py, cur_xs, static_cast<u16>(ys_base + band_start));
+                    emit(band_start, py, {cur_xs, static_cast<u16>(ys_base + band_start)});
                     band_start = py;
                 }
                 irq::irqPendingValid = false;
@@ -302,7 +303,7 @@ void GenerateBands(const band_emit_fn emit) {
         }
     }
 
-    if (band_start < vph) emit(band_start, vph, cur_xs, static_cast<u16>(ys_base + band_start));
+    if (band_start < vph) emit(band_start, vph, {cur_xs, static_cast<u16>(ys_base + band_start)});
 }
 
 const oam::sprite_t* OamShadow() { return oamShadow; }
@@ -314,7 +315,7 @@ const oam::sprite_t* OamShadow() { return oamShadow; }
 // The one write side of the page layout: everything that reads it (each
 // backend's band draw) goes through emu::ComputeNtGeometry, so the two cannot
 // disagree.
-inline static u16 xy_to_nt_addr(u16 x, u16 y) {
+static u16 xy_to_nt_addr(const u16 x, const u16 y) {
     const emu::NtGeometry geo = emu::ComputeNtGeometry();
     const u16 nt_h = static_cast<u16>((x / geo.tileW) % geo.gridW);
     const u16 nt_v = static_cast<u16>((y / geo.tileH) % geo.gridH);
@@ -324,7 +325,7 @@ inline static u16 xy_to_nt_addr(u16 x, u16 y) {
     return static_cast<u16>((nt_h + nt_v * geo.gridW) * geo.pageBytes + row * geo.tileW + col);
 }
 
-inline static u16 xy_to_at_addr(u16 x, u16 y) {
+static u16 xy_to_at_addr(const u16 x, const u16 y) {
     const emu::NtGeometry geo = emu::ComputeNtGeometry();
     const u16 nt_h = static_cast<u16>((x / geo.tileW) % geo.gridW);
     const u16 nt_v = static_cast<u16>((y / geo.tileH) % geo.gridH);
@@ -335,7 +336,7 @@ inline static u16 xy_to_at_addr(u16 x, u16 y) {
          + geo.ntBytes + (row / 4) * geo.atW + (col / 4));
 }
 
-inline static void nt_addr_to_xy(const u16 address, u16& x, u16& y) {
+static void nt_addr_to_xy(const u16 address, u16& x, u16& y) {
     const emu::NtGeometry geo = emu::ComputeNtGeometry();
     const u16 pageIndex = static_cast<u16>(address / geo.pageBytes);
     const u16 nt_h       = static_cast<u16>(pageIndex % geo.gridW);
@@ -345,7 +346,7 @@ inline static void nt_addr_to_xy(const u16 address, u16& x, u16& y) {
     y = static_cast<u16>(nt_v * geo.tileH + local / geo.tileW);
 }
 
-inline static void at_addr_to_xy(const u16 address, u16& x, u16& y) {
+static void at_addr_to_xy(const u16 address, u16& x, u16& y) {
     const emu::NtGeometry geo = emu::ComputeNtGeometry();
     const u16 pageIndex = static_cast<u16>(address / geo.pageBytes);
     const u16 nt_h       = static_cast<u16>(pageIndex % geo.gridW);
@@ -357,9 +358,9 @@ inline static void at_addr_to_xy(const u16 address, u16& x, u16& y) {
 
 namespace ppu {
 
-void EnableRendering(u8 ppuCtrl_, u8 ppuMask_) {
-    ppu::PPUMASK = ppuMask_;
-    ppu::PPUCTRL = ppu::ctrl::GEN_NMI | ppuCtrl_;   // NMI enable, as on NES
+void EnableRendering(const u8 ppuCtrl_, const u8 ppuMask_) {
+    PPUMASK = ppuMask_;
+    PPUCTRL = ctrl::GEN_NMI | ppuCtrl_;   // NMI enable, as on NES
 }
 
 // Weak, so a board that routes nametable reads elsewhere can override it.
@@ -370,25 +371,25 @@ void Flush(const u8 nt, const u8 at) {
     for (int page = 0; page < pageCount; page++) {
         const int base = page * geo.pageBytes;
         for (int i = 0; i < geo.ntBytes; i++) {
-            ppu::WriteNametable(static_cast<u16>(base + i), nt);
+            WriteNametable(static_cast<u16>(base + i), nt);
         }
         for (int i = 0; i < geo.atBytes; i++) {
-            ppu::WriteNametable(static_cast<u16>(base + geo.ntBytes + i), at);
+            WriteNametable(static_cast<u16>(base + geo.ntBytes + i), at);
         }
     }
 }
 
 void WriteFromBufferToNameTable(
-    const vec2<u16> pos, const u8* source, const u8 sBuffer, u8 polarity
+    const vec2<u16> &pos, const u8* source, const u8 sBuffer, const u8 polarity
 ) {
     const u16 x = pos.x, y = pos.y;
-    ppu::PPUCTRL &= ~ppu::ctrl::POLARITY;
-    if (polarity) ppu::PPUCTRL |= ppu::ctrl::POLARITY;
-    const bool vertical = ppu::PPUCTRL & ppu::ctrl::POLARITY;
+    PPUCTRL &= ~ctrl::POLARITY;
+    if (polarity) PPUCTRL |= ctrl::POLARITY;
+    const bool vertical = PPUCTRL & ctrl::POLARITY;
     for (u8 i = 0; i < sBuffer; i++) {
         const u16 addr = vertical ? xy_to_nt_addr(x, static_cast<u16>(y + i))
                                    : xy_to_nt_addr(static_cast<u16>(x + i), y);
-        ppu::WriteNametable(addr, source[i]);
+        WriteNametable(addr, source[i]);
     }
 }
 
@@ -401,17 +402,17 @@ void WriteFromBufferToNameTable(
 }
 
 void WriteRepeatedToNameTable(
-    const vec2<u16> pos, const u8 value, const u8 amt, u8 polarity
+    const vec2<u16> &pos, const u8 value, const u8 amt, const u8 polarity
 ) {
     const u16 x = pos.x, y = pos.y;
-    ppu::PPUCTRL &= ~ppu::ctrl::POLARITY;
-    if (polarity) ppu::PPUCTRL |= ppu::ctrl::POLARITY;
-    const bool vertical = ppu::PPUCTRL & ppu::ctrl::POLARITY;
+    PPUCTRL &= ~ctrl::POLARITY;
+    if (polarity) PPUCTRL |= ctrl::POLARITY;
+    const bool vertical = PPUCTRL & ctrl::POLARITY;
 
     for (u8 i = 0; i < amt; i++) {
         const u16 addr = vertical ? xy_to_nt_addr(x, static_cast<u16>(y + i))
                                    : xy_to_nt_addr(static_cast<u16>(x + i), y);
-        ppu::WriteNametable(addr, value);
+        WriteNametable(addr, value);
     }
 }
 
@@ -423,23 +424,23 @@ void WriteRepeatedToNameTable(
     WriteRepeatedToNameTable({x, y}, value, amt, polarity);
 }
 
-void WriteSingleToNameTable(const vec2<u16> pos, u8 value) {
+void WriteSingleToNameTable(const vec2<u16> &pos, const u8 value) {
     const u16 offset = xy_to_nt_addr(pos.x, pos.y);
-    ppu::WriteNametable(offset, value);
+    WriteNametable(offset, value);
 }
 
-void WriteSingleToNameTable(const u16 address, u8 value) {
-    ppu::WriteNametable(address, value);
+void WriteSingleToNameTable(const u16 address, const u8 value) {
+    WriteNametable(address, value);
 }
 
-void SetScroll(const vec2<u16> pos) {
+void SetScroll(const vec2<u16> &pos) {
     emu::scrollX = pos.x; emu::scrollY = pos.y;
     emu::scrollWritten = true;
 }
 
-void StageScroll(const scroll_t) {}
+void StageScroll(const scroll_t &) {}
 
-void LatchScroll(const scroll_t s) {
+void LatchScroll(const scroll_t &s) {
     SetScroll(s);
 }
 
@@ -449,9 +450,9 @@ void WriteFromProviderToNameTable(
     const u8 polarity
 ) {
     const u16 x = pos.x, y = pos.y;
-    ppu::PPUCTRL &= ~ppu::ctrl::POLARITY;
-    if (polarity) ppu::PPUCTRL |= ppu::ctrl::POLARITY;
-    const bool vertical = ppu::PPUCTRL & ppu::ctrl::POLARITY;
+    PPUCTRL &= ~ctrl::POLARITY;
+    if (polarity) PPUCTRL |= ctrl::POLARITY;
+    const bool vertical = PPUCTRL & ctrl::POLARITY;
 
     for (Idx i = 0; i < amt; ++i) {
         const u16 addr = vertical ? xy_to_nt_addr(x, static_cast<u16>(y + i))
@@ -476,7 +477,7 @@ template void WriteFromProviderToNameTable<u8>(u16, u8 (*)(u8), u8, u8);
 template void WriteFromProviderToNameTable<u16>(u16, u8 (*)(u16), u8, u8);
 
 void WriteFromBufferToAttributeTable(
-    const vec2<u16> pos, const u8* source,
+    const vec2<u16> &pos, const u8* source,
     const u8 sBuffer, const u8 polarity
 ) {
     const u16 x = pos.x, y = pos.y;
@@ -484,11 +485,11 @@ void WriteFromBufferToAttributeTable(
         const u16 offset = xy_to_at_addr(x, y);
         const u16 atStride = emu::ComputeNtGeometry().atW;
         for (u8 i = 0; i < sBuffer; i++) {
-            ppu::WriteNametable(static_cast<u16>(offset + i * atStride), source[i]);
+            WriteNametable(static_cast<u16>(offset + i * atStride), source[i]);
         }
     } else {
         for (u8 i = 0; i < sBuffer; i++) {
-            ppu::WriteNametable(xy_to_at_addr(static_cast<u16>(x + i * 4), y), source[i]);
+            WriteNametable(xy_to_at_addr(static_cast<u16>(x + i * 4), y), source[i]);
         }
     }
 }
@@ -502,19 +503,19 @@ void WriteFromBufferToAttributeTable(
 }
 
 void WriteRepeatedToAttributeTable(
-    const vec2<u16> pos, const u8 value, const u8 amt, const u8 polarity
+    const vec2<u16> &pos, const u8 value, const u8 amt, const u8 polarity
 ) {
     const u16 x = pos.x, y = pos.y;
     if (polarity) {
         const u16 offset = xy_to_at_addr(x, y);
         const u16 atStride = emu::ComputeNtGeometry().atW;
         for (u8 i = 0; i < amt; i++) {
-            ppu::WriteNametable(static_cast<u16>(offset + i * atStride), value);
+            WriteNametable(static_cast<u16>(offset + i * atStride), value);
         }
         return;
     }
     for (u8 i = 0; i < amt; i++) {
-        ppu::WriteNametable(xy_to_at_addr(static_cast<u16>(x + i * 4), y), value);
+        WriteNametable(xy_to_at_addr(static_cast<u16>(x + i * 4), y), value);
     }
 }
 
@@ -526,13 +527,13 @@ void WriteRepeatedToAttributeTable(
     WriteRepeatedToAttributeTable({x, y}, value, amt, polarity);
 }
 
-void WriteSingleToAttributeTable(const vec2<u16> pos, const u8 value) {
+void WriteSingleToAttributeTable(const vec2<u16> &pos, const u8 value) {
     const u16 offset = xy_to_at_addr(pos.x, pos.y);
-    ppu::WriteNametable(offset, value);
+    WriteNametable(offset, value);
 }
 
 void WriteSingleToAttributeTable(const u16 address, const u8 value) {
-    ppu::WriteNametable(address, value);
+    WriteNametable(address, value);
 }
 
 template <typename Idx>
@@ -574,13 +575,13 @@ u16 CartesianToAddress(const vec2<u16>& pos) {
     return xy_to_nt_addr(pos.x, pos.y);
 }
 
-scroll_t CartesianToScroll(const vec2<u16> pos) {
+scroll_t CartesianToScroll(const vec2<u16> &pos) {
     return (scroll_t){ .x = pos.x, .y = pos.y };
 }
 
 void SetColorPriority(const u8 priority) {
-    ppu::PPUMASK = (ppu::PPUMASK & ~(ppu::mask::RED | ppu::mask::GREEN | ppu::mask::BLUE)) |
-        (priority & (ppu::mask::RED | ppu::mask::GREEN | ppu::mask::BLUE)
+    PPUMASK = (PPUMASK & ~(mask::RED | mask::GREEN | mask::BLUE)) |
+        (priority & (mask::RED | mask::GREEN | mask::BLUE)
     );
 }
 
@@ -630,15 +631,15 @@ namespace ppu {
 
 void StreamFromVideoMemory(const u16 offset, atomic u8* target, const u8 size) {
     for (u8 i = 0; i < size; i++) {
-        target[i] = ppu::ReadNametable(static_cast<u16>(offset + i));
+        target[i] = ReadNametable(static_cast<u16>(offset + i));
     }
 }
 
 }   // namespace ppu
 
-void video::WaitThenReactToSpriteZero(const vec2<u16> pos, void (*fn)(), atomic u8* latch) {
+void video::WaitThenReactToSpriteZero(const vec2<u16> &pos, void (*fn)(), atomic u8* latch) {
     *latch = true;
-    video::SetSpriteZeroHandler(pos, fn);
+    SetSpriteZeroHandler(pos, fn);
     irq::irqHandler      = fn;
     irq::irqPosition     = pos;
     irq::irqPendingValid = true;

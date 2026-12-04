@@ -42,7 +42,7 @@ enum Buttons {
 void PollControllers(u8* port1, u8* port2);
 
 /// constexpr rather than a macro test, so a game writes `if constexpr
-/// (input::has_click)` and the guarded code is dropped whole. ::click exists
+/// (input::has_click)` and the guarded code is dropped whole. click exists
 /// either way, so the name always resolves and the dead branch still compiles.
 #ifdef PNES_HAS_CLICK
 constexpr bool has_click = true;
@@ -59,7 +59,7 @@ constexpr bool has_click = false;
 class Click {
 public:
     /// The last known position when nothing is touching rather than a sentinel,
-    /// which is what makes ::Up readable. ::Held says whether it is live; a
+    /// which is what makes ::Up readable. Held says whether it is live; a
     /// coordinate cannot, since (0,0) is a real pixel. Built member-wise because
     /// ::vec2's volatile assignment operator deprecates its copy constructor.
     AI vec2<u16> Get() const noexcept { return { pos.x, pos.y }; }
@@ -78,7 +78,7 @@ private:
     /// poll and no backend has to remember last frame. @p p is ignored while
     /// @p down is false: a touch panel reports no position when idle, and ::Up
     /// would otherwise name the top-left corner rather than where the finger left.
-    AI void Set(const vec2<u16> p, const bool down) noexcept {
+    AI void Set(const vec2<u16> &p, const bool down) noexcept {
         prev = held;
         held = down;
         if (down) pos = p;

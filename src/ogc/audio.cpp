@@ -314,12 +314,12 @@ void audio::TrackVolume(const u8 percent) {
     if (playing) ASND_ChangeVolumeVoice(VOICE, vol, vol);
 }
 
-void audio::SfxPlay(const u8 index, const u8 channel, const u8 volume) {
+void audio::SfxPlay(const u8 index, const u8 channel, const u8 atVolume) {
     if (index >= nSfx || channel >= N_SFX_VOICES) return;
     const sfx_runtime_t &s = sfx_info[index];
     if (!s.data || s.len == 0) return;   // never loaded: no storage, or no such file
     ASND_SetVoice(SFX_VOICE_BASE + channel, VOICE_STEREO_16BIT, SFX_RATE, 0,
-                  s.data, static_cast<s32>(s.len), volume, volume, nullptr);
+                  s.data, static_cast<s32>(s.len), atVolume, atVolume, nullptr);
 }
 
 void audio::SfxSamplePlay(const u8 index) { audio::SfxPlay(index, 1, 0xFF); }

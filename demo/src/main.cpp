@@ -1,8 +1,10 @@
-#include <pnes>
 #include <pnes/apu.hpp>
 #include <pnes/audio.hpp>
 #include <pnes/mappers/mmc3.hpp>
 
+// Emits the NES 2.0 header; nothing names it, but without it the ROM won't load.
+// ReSharper disable once CppUnusedIncludeDirective
+#include "header.hpp"   // IWYU pragma: keep
 #include "main.hpp"
 #include "gamecontrol.hpp"
 #include "modes/level.hpp"
@@ -13,6 +15,7 @@
 #include "banks.hpp"
 #include "graphics/palette.hpp"
 #include <pnes/logger.hpp>
+#include <pnes/interrupts.hpp>
 
 
 atomic u16 frameCounter = 0;

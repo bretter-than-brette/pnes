@@ -48,21 +48,25 @@ static bool    paused    = false;
 static u32     play_pos  = 0;      // current read offset into track_data
 static u8      volume    = 100;
 
-struct sfx_runtime_t { u32 offset; u32 length; };   // byte offset/length into sfx_data
+namespace {
+    struct sfx_runtime_t { u32 offset; u32 length; }; // byte offset/length into sfx_data
+}
+
 static sfx_runtime_t sfx_info[256];
 static u8            *sfx_data = nullptr;
 
 static constexpr int N_SFX_VOICES = audio::sfxChannels;
-struct sfx_voice_t { u32 pos; u32 end; u8 gain; bool active; bool paused; };
+namespace {
+    struct sfx_voice_t { u32 pos; u32 end; u8 gain; bool active; bool paused; };
+}
 static sfx_voice_t sfx_voices[N_SFX_VOICES];
 
-static void romfs_raw_path(const char *fp, char *out, size_t cap) {
+static void romfs_raw_path(const char *fp, char *out, const size_t cap) {
     snprintf(out, cap, "romfs:/%s", fp);
-    char *dot = strrchr(out, '.');
-    if (dot && (cap - (dot - out)) >= 5) memcpy(dot, ".raw", 5);  // incl. NUL
+    if (char *dot = strrchr(out, '.'); dot && (cap - (dot - out)) >= 5) memcpy(dot, ".raw", 5);  // incl. NUL
 }
 
-static void load_track(u8 index) {
+static void load_track(const u8 index) {
     if (index >= nTracks) return;
 
     char path[300];
@@ -120,19 +124,19 @@ static void load_sfx() {
     }
 }
 
-void audio::SfxPlay(const u8 index, const u8 channel, const u8 volume) {
+void audio::SfxPlay(const u8 index, const u8 channel, const u8 atVolume) {
     if (index >= nSfx || channel >= N_SFX_VOICES || sfx_info[index].length == 0) return;
     mutexLock(&mtx);
     sfx_voices[channel] = {
         .pos    = sfx_info[index].offset,
         .end    = sfx_info[index].offset + sfx_info[index].length,
-        .gain   = volume,
+        .gain   = atVolume,
         .active = true
     };
     mutexUnlock(&mtx);
 }
 
-void audio::SfxSamplePlay(const u8 index) { audio::SfxPlay(index, 1, 0xFF); }
+void audio::SfxSamplePlay(const u8 index) { SfxPlay(index, 1, 0xFF); }
 
 void audio::SfxStop(const u8 channel) {
     if (channel >= N_SFX_VOICES) return;
@@ -153,7 +157,7 @@ static void fill_chunk(u8 *dst) {
     } else {
         u32 written = 0;
         while (written < CHUNK) {
-            u32 avail = track_len - play_pos;
+            const u32 avail = track_len - play_pos;
             u32 n = CHUNK - written;
             if (n > avail) n = avail;
             memcpy(dst + written, track_data + play_pos, n);
@@ -163,7 +167,7 @@ static void fill_chunk(u8 *dst) {
         }
     }
 
-    i16 *out = reinterpret_cast<i16 *>(dst);
+    const auto out = reinterpret_cast<i16 *>(dst);
 
     if (volume != 100) {
         for (u32 i = 0; i < CHUNK / sizeof(i16); i++) {
@@ -173,9 +177,9 @@ static void fill_chunk(u8 *dst) {
 
     for (auto &v : sfx_voices) {
         if (!v.active || v.paused) continue;
-        u32 avail = v.end - v.pos;
-        u32 n = CHUNK < avail ? CHUNK : avail;
-        const i16 *src = reinterpret_cast<const i16 *>(sfx_data + v.pos);
+        const u32 avail = v.end - v.pos;
+        const u32 n = CHUNK < avail ? CHUNK : avail;
+        const auto src = reinterpret_cast<const i16 *>(sfx_data + v.pos);
         const int gain = v.gain;
         for (u32 i = 0; i < n / sizeof(i16); i++) {
             const int scaled = static_cast<int>(src[i]) * gain / 255;

@@ -38,7 +38,9 @@ static u32 sfx_pcm_buffer_size = 0;   // in floats
 static SDL_AudioStream *sfx_stream = nullptr;
 
 static constexpr int N_SFX_VOICES = audio::sfxChannels;
-struct sfx_voice_t { u32 pos; u32 end; float gain; bool active; bool paused; };
+namespace {
+    struct sfx_voice_t { u32 pos; u32 end; float gain; bool active; bool paused; };
+}
 static sfx_voice_t sfx_voices[N_SFX_VOICES];
 
 static u32 track_offsets[256];
@@ -239,7 +241,7 @@ static void BuildSfxPCMBuffer() {
             sfx_pcm_buffer_size / 2u, N_SFX_VOICES);
 }
 
-void audio::SfxPlay(const u8 index, const u8 channel, const u8 volume) {
+void audio::SfxPlay(const u8 index, const u8 channel, const u8 atVolume) {
     if (index >= nSfx) {
         SDL_Log("AUDIO: SfxPlay(%u) past the %u registered effects",
                 static_cast<unsigned>(index), static_cast<unsigned>(nSfx));
@@ -258,7 +260,7 @@ void audio::SfxPlay(const u8 index, const u8 channel, const u8 volume) {
     sfx_voices[channel] = {
         .pos    = sfx_info[index].offset,
         .end    = sfx_info[index].offset + sfx_info[index].length,
-        .gain   = static_cast<float>(volume) / 255.0f,
+        .gain   = static_cast<float>(atVolume) / 255.0f,
         .active = true
     };
 }

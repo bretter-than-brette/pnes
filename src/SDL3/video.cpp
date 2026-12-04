@@ -25,7 +25,7 @@ u8       scale;
 static SDL_Texture *bgTexture;
 static u64          last_frame;
 
-u32 vblank_tick(void *userdata, SDL_TimerID id, const u32 interval) {
+u32 vblank_tick(void *, SDL_TimerID, const u32 interval) {
     _vblank_flag = 1;
     return interval;  // repeat every 16ms
 }
@@ -90,9 +90,8 @@ void WaitForPresent() {
         }
     }
 
-    constexpr u64 target = 16666667;   // 60 Hz frame budget, ns
     const u64 elapsed = SDL_GetTicksNS() - last_frame;
-    if (elapsed < target) {
+    if (constexpr u64 target = 16666667; elapsed < target) {
         SDL_DelayPrecise(target - elapsed);
     }
     last_frame = SDL_GetTicksNS();
