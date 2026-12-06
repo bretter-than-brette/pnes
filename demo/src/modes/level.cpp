@@ -45,17 +45,39 @@ namespace demo::level {
     FIXED static u8 HudSplitMMC3()  { return kHudSplitRow - (video::Is50Hz() ? 6 : 4); }
     FIXED static u8 HUDSplitDelay() { return video::Is50Hz() ? 199 : 15; }
 
+    // The ring's wrap, when it falls inside the playfield: the screen row it
+    // lands on (0: none) and the scroll that row resumes at.
+    static u16 wrapRow;
+    // Latches worked out ahead: a split handler must re-arm before the next
+    // row's A12 clock, so no arithmetic after its stores.
+    static u8 wrapLatch, wrapVBlankLatch;
+    static ppu::scroll_t wrapScroll;
+
+    // Next frame's splits, built by the main loop; the vblank IRQ takes them
+    // only once all are written (splitsReady), and keeps the last frame's otherwise.
+    static ppu::scroll_t nextHudScroll, nextWrapScroll;
+    static u16 nextWrapRow;
+    static u8 nextWrapLatch, nextWrapVBlankLatch;
+    static atomic bool splitsReady;
+    static FIXED void PrepareSplits();
+
+    // Wrap IRQ latch, counted from the HUD split: fires as far ahead of wrapRow
+    // as the HUD's IRQ fires ahead of kHudSplitRow, so the same delay lands it.
+    FIXED static u8 WrapLatch(const u16 row) {
+        return static_cast<u8>(row - kHudSplitRow - (kHudSplitRow - HudSplitMMC3()) - 1 - video::Is50Hz());
+    }
+
 #ifdef LEVEL_BLANK_LOWER_PANEL
-    // Lower panel scrolls to NT3 below the level rows, which nothing writes.
+    // Lower panel scrolls to the bottom-right page, which nothing writes.
     constexpr u16 kLowerPanelRow = video::panel_rect(1).y;                  // DS 192, 3DS 240
     constexpr u16 kBlankPlaneX   = video::viewport_px();                    // DS 256, 3DS 400: right nametables
-    constexpr u16 kBlankPlaneY   = kHudPx + levelHeight * 16;               // 480: first plane row below the level
+    constexpr u16 kBlankPlaneY   = PagePx();                                // DS 384, 3DS 480: the bottom pages
 #ifdef TARGET_NDS
     constexpr u16 kPlaneBottom   = 512;   // DS BG holds 512px; rows past it alias the top
 #else
     constexpr u16 kPlaneBottom   = 2 * video::viewport_py();
 #endif
-    constexpr u16 kBlankRows     = kPlaneBottom - kBlankPlaneY;             // DS 32, 3DS 480: re-latched until the panel ends
+    constexpr u16 kBlankRows     = kPlaneBottom - kBlankPlaneY;             // DS 128, 3DS 480: re-latched until the panel ends
 
     static atomic u16 nextBlankRow;
 
@@ -63,6 +85,7 @@ namespace demo::level {
 #endif
 
     static FIXED void ApplyHudSplit();
+    static FIXED void WrapIrqHandler();
 
     // NMI is off in level mode; this IRQ does the vblank work instead.
     // NES: 238 not 239, as a one-row slip past 239 would miss vblank entirely.
@@ -71,9 +94,9 @@ namespace demo::level {
 
     // NES counts the latch from the split row; elsewhere y = viewport_py() means VBlank.
     // PAL's split lands a row later, so it counts one less or it misses vblank.
-    AI static void ScheduleVBlankIrq() {
+    AI static void ScheduleVBlankIrq(const u16 fromRow) {
         pIRQ = VBlankIrqHandler;
-        mmc3::ScheduleScanlineIRQ(kVBlankIrqRow - kHudSplitRow - video::Is50Hz(), {.x = 0, .y = video::viewport_py()});
+        mmc3::ScheduleScanlineIRQ(static_cast<u8>(kVBlankIrqRow - fromRow - video::Is50Hz()), {.x = 0, .y = video::viewport_py()});
     }
 
     constexpr u8 kCoinVRAMRec = 4;                   // address hi, lo, then a tile pair
@@ -116,8 +139,6 @@ namespace demo::level {
     u16 cameraX;
     u16 cameraY;
 
-    static atomic u16 rasterCameraX;
-    static atomic u16 rasterCameraY;
 
     static ppu::scroll_t hudScroll;
 
@@ -175,10 +196,7 @@ namespace demo::level {
         }
         mmc3::CallInBlock<actor_tag>([] { PlacePlayers(); });   // sets cameraX for the draw below
 
-        ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);   // both pages, before they stack
-#if ALTERNATIVE_NAMETABLE == 0
-        mmc3::SetMirroring(true);   // two-screen: stack the pages so all level rows stay resident
-#endif
+        ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);   // every page: HUD and blank plane
         vramOpCount = 0;            // drop any batch a previous session left queued
 
         oam::PopulateFromProvider(OAMBuffer, 0, oam::y, Clear, 64);
@@ -192,7 +210,7 @@ namespace demo::level {
             palette::Set(13,                SIZED_OBJ(hudColours));   // BG palette 3 (HUD), same colours as the title screen's
             palette::Set(ppu::SPRITE_0 + 1, SIZED_OBJ(maryColors));
             ppu::WriteFromBufferToNameTable(
-        {.x = static_cast<u16>(video::viewport_tx() - tech::nes_str::length(msg_mary)), .y = 0}, SIZED_STR(msg_mary), 0
+        {.x = static_cast<u16>(video::viewport_tx() - tech::nes_str::length(msg_mary)), .y = HudTileRow()}, SIZED_STR(msg_mary), 0
             );
         });
 
@@ -201,18 +219,18 @@ namespace demo::level {
         fadeIn = palette::kFadeSteps;
 
         constexpr u8 coinUI[] = {windows::ui + blob::ui::hud_coin, windows::ui + (blob::ui::font + 0), windows::ui + (blob::ui::font + 0)};
-        ppu::WriteFromBufferToNameTable({.x = static_cast<u16>(video::viewport_tx() - sizeof(coinUI)), .y = 1}, SIZED_OBJ(coinUI), 0);
+        ppu::WriteFromBufferToNameTable({.x = static_cast<u16>(video::viewport_tx() - sizeof(coinUI)), .y = static_cast<u16>(HudTileRow() + 1)}, SIZED_OBJ(coinUI), 0);
 
         // The view and its lookahead, wherever the camera starts; the rest streams in play.
         mmc3::CallInBlock<level_code_tag>([] { ColMapSeedAt(cameraX >> 4); StreamSeed(0); });
         ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;   // its flush would split ours mid-address
-        mmc3::CallInBlock<level_code_tag>([] { while (StreamColumns(), vramOpCount) FlushVRAMOps(); });
+        mmc3::CallInBlock<stream_tag>([] { while (StreamColumns(), vramOpCount) FlushVRAMOps(); });
         ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
 
         suppressNmiScroll = false;
 
-        ppu::SetScroll({.x = 0, .y = 0});
-
+        ppu::SetScroll({.x = 0, .y = HudScrollY()});
+        PrepareSplits();
 
         if (ShouldPlay()) {
             mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] {
@@ -256,11 +274,12 @@ namespace demo::level {
 
                 mmc3::Call<UpdateActors>();
                 { profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
-                { profile(StreamColumns); StreamColumns(); }
+                { profile(StreamColumns); mmc3::CallInBlock<stream_tag>([] { StreamColumns(); }); }
                 { profile(Audio);
                   mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); }); }
                 { profile(FeedOAM);
                   mmc3::Call<FeedOAM>(); }
+                PrepareSplits();
 
                 profile_end(Frame);
                 video::WaitForPresent();
@@ -347,22 +366,34 @@ namespace demo::level {
             ppu::PPUMASK = 0;
             u8 d = 0;   // runs take their tiles from VRAMData in order
 #ifdef TARGET_NES
-            ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::POLARITY;   // runs go down a column
+            const u8 across = ppu::PPUCTRL & ~ppu::ctrl::POLARITY;
+            const u8 down   = across | ppu::ctrl::POLARITY;
+            u8 ctrl = down;
+            ppu::PPUCTRL = ctrl;
             for (u8 i = 0; i < n; ++i) {
+                const u8 len = VRAMOpLen[i];
+                if (len) {   // +32 down a column, +1 across a row
+                    const u8 want = len & kVRAMHoriz ? across : down;
+                    if (want != ctrl) ppu::PPUCTRL = ctrl = want;
+                }
                 (void)tech::peek(ppu::raw::PPUSTATUS);
                 tech::poke(ppu::raw::PPUADDR, VRAMOpHi[i]);
                 tech::poke(ppu::raw::PPUADDR, VRAMOpLo[i]);
-                const u8 len = VRAMOpLen[i];
                 if (!len) { tech::poke(ppu::raw::PPUDATA, VRAMOpVal[i]); continue; }
-                const u8 end = static_cast<u8>(d + len);
+                const u8 end = static_cast<u8>(d + (len & ~kVRAMHoriz));
                 do { tech::poke(ppu::raw::PPUDATA, VRAMData[d]); } while (++d != end);
             }
-            ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::POLARITY;   // back to +1; pattern-table bits untouched
+            ppu::PPUCTRL = across;   // back to +1; pattern-table bits untouched
 #else
             for (u8 i = 0; i < n; ++i) {
                 const vec2<u16> p{VRAMOpX[i], VRAMOpY[i]};
-                if (VRAMOpLen[i]) { ppu::WriteFromBufferToNameTable(p, VRAMData + d, VRAMOpLen[i], 1); d = static_cast<u8>(d + VRAMOpLen[i]); }
-                else              ppu::WriteSingleToAttributeTable(p, VRAMOpVal[i]);
+                const u8 len = VRAMOpLen[i];
+                if (len) {
+                    const u8 k = static_cast<u8>(len & ~kVRAMHoriz);
+                    ppu::WriteFromBufferToNameTable(p, VRAMData + d, k, len & kVRAMHoriz ? 0 : 1);
+                    d = static_cast<u8>(d + k);
+                }
+                else ppu::WriteSingleToAttributeTable(p, VRAMOpVal[i]);
             }
 #endif
             vramOpCount = 0;
@@ -372,11 +403,6 @@ namespace demo::level {
     FIXED void nmi_handler() {
         lastPort1 = port1; lastPort2 = port2;
         oam::RefreshSprites(OAMBuffer);
-
-        rasterCameraX = cameraX;
-        rasterCameraY = cameraY;
-        hudScroll = ppu::CartesianToScroll(
-            {.x = rasterCameraX, .y = static_cast<u16>(kHudSplitRow + rasterCameraY)});
 
         FlushVRAMOps();
 
@@ -399,12 +425,21 @@ namespace demo::level {
             palette::Flush();
         }
 
-        if (!suppressNmiScroll) ppu::SetScroll({.x = 0, .y = 0});
+        if (!suppressNmiScroll) ppu::SetScroll({.x = 0, .y = HudScrollY()});
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
 
 #ifdef LEVEL_BLANK_LOWER_PANEL
         nextBlankRow = 0;
 #endif
+        if (splitsReady) {   // a copy only: vblank time belongs to the VRAM writes
+            hudScroll  = nextHudScroll;
+            wrapScroll = nextWrapScroll;
+            wrapRow    = nextWrapRow;
+            wrapLatch       = nextWrapLatch;
+            wrapVBlankLatch = nextWrapVBlankLatch;
+            splitsReady = false;
+        }
+
         pIRQ = irq_handler;   // next IRQ is the HUD split, whichever path got us here
         mmc3::ScheduleScanlineIRQ(HudSplitMMC3(), {.x = 0, .y = kHudSplitRow});
     }
@@ -445,16 +480,65 @@ namespace demo::level {
     static oam::oam_t SpriteX2(const u16 i) { return AdjustSpriteX(&player2.actor, i); }
 #endif
 
+    // The playfield starts at ringY in the top pages; past the ring's bottom it
+    // wraps to the ring's top, at screen row w.
+    static FIXED void PrepareSplits() {
+        splitsReady = false;
+        u16 ringY = cameraY;
+        while (ringY >= RingPx()) ringY -= RingPx();
+        const u16 bottom = static_cast<u16>(kHudPx + PlayfieldPx());
+        const u16 w      = static_cast<u16>(kHudPx + RingPx() - ringY);
+        u16 row = 0;
+        if (w < bottom) {
+            if (kWrapCopies && w <= kHudPx + kCopyBand) {
+                ringY = static_cast<u16>(ringY + PagePx());   // last slot's copy; hardware wraps on into the top
+            } else if (!(kWrapCopies && w >= bottom - kCopyBand)) {   // else hardware wraps into slot 0's copy
+                row = w;
+                nextWrapScroll = ppu::CartesianToScroll({.x = cameraX, .y = 0});
+            }
+        }
+        nextWrapRow   = row;
+        nextWrapLatch       = WrapLatch(row);
+        nextWrapVBlankLatch = static_cast<u8>(kVBlankIrqRow - row - video::Is50Hz());
+        nextHudScroll = ppu::CartesianToScroll({.x = cameraX, .y = ringY});
+        splitsReady   = true;   // last: the IRQ may land anywhere above
+    }
+
+    // After the playfield's last split at fromRow: blank the lower panel, or wait for vblank.
+    AI static void AfterPlayfieldSplit(const u16 fromRow) {
+#ifdef LEVEL_BLANK_LOWER_PANEL
+        (void)fromRow;
+        pIRQ = irq_handler;
+        nextBlankRow = kLowerPanelRow;
+        mmc3::ScheduleScanlineIRQ(0, {0, kLowerPanelRow});
+#else
+        ScheduleVBlankIrq(fromRow);
+#endif
+    }
+
     static FIXED void ApplyHudSplit() {
         // Scroll and level tiles land together; HUDSplitDelay times both.
         raster::MidFrameScroll(hudScroll, HUDSplitDelay(), mmc3::chr3Control,
                                mmc3::BankOf<blob::staticLevelTiles::__lma>());   // R3, PPU $0400
 
+        if (const u16 row = wrapRow) {
+            pIRQ = WrapIrqHandler;
+            mmc3::ScheduleScanlineIRQ(wrapLatch, {0, row});
+            return;
+        }
+        AfterPlayfieldSplit(kHudSplitRow);
+    }
+
+    // The ring's wrap: back to its top row, timed as the HUD split is.
+    static FIXED void WrapIrqHandler() {
+        mmc3::AcknowledgeScanlineIRQ();
+        raster::MidFrameScroll(wrapScroll, HUDSplitDelay(), mmc3::chr3Control,
+                               mmc3::BankOf<blob::staticLevelTiles::__lma>());   // unchanged; the commit needs one
 #ifdef LEVEL_BLANK_LOWER_PANEL
-        nextBlankRow = kLowerPanelRow;
-        mmc3::ScheduleScanlineIRQ(0, {0, kLowerPanelRow});
+        AfterPlayfieldSplit(wrapRow);
 #else
-        ScheduleVBlankIrq();
+        pIRQ = VBlankIrqHandler;
+        mmc3::ScheduleScanlineIRQ(wrapVBlankLatch, {.x = 0, .y = video::viewport_py()});
 #endif
     }
 
@@ -468,7 +552,7 @@ namespace demo::level {
             mmc3::ScheduleScanlineIRQ(0, {0, next});
         } else {
             nextBlankRow = 0;
-            ScheduleVBlankIrq();
+            ScheduleVBlankIrq(kHudSplitRow);
         }
     }
 #endif

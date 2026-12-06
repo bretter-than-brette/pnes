@@ -9,6 +9,7 @@ struct cold_tag  {};
 struct title_tag {};
 struct options_tag {};
 struct actor_tag {};
+struct stream_tag {};
 
 inline u8 LevelDataBank(const u16 levelIndex) {
     (void)levelIndex;
@@ -54,6 +55,10 @@ template <> struct mmc3::bank_layout<actor_tag> {
     static constexpr mmc3::section_t section() { return { 0x00068000u, 0x2000u }; }
 };
 
+template <> struct mmc3::bank_layout<stream_tag> {
+    static constexpr mmc3::section_t section() { return { 0x000b8000u, 0x2000u }; }
+};
+
 #endif
 
 #define COLD CREATE_SEGMENT_KEYWORD(".prg_rom_cold")
@@ -83,6 +88,8 @@ template <> struct mmc3::bank_layout<actor_tag> {
 #endif
 
 #define LEVEL_CODE CREATE_SEGMENT_KEYWORD(".prg_rom_level_code")
+
+#define STREAM CREATE_SEGMENT_KEYWORD(".prg_rom_stream")
 
 #define LEVEL_DATA CREATE_SEGMENT_KEYWORD(".prg_rom_level_data")
 

@@ -31,7 +31,8 @@ MEMORY {
   prg_rom_options : ORIGIN = 0x00098000, LENGTH = 0x2000  /* bank 8, window 1 */
 
   prg_rom_title : ORIGIN = 0x000a8000, LENGTH = 0x2000  /* bank 9, window 1 */
-  prg_rom_empty_2 : ORIGIN = 0x000b8000, LENGTH = 0x2000  /* bank 10, window 1 */
+  /* LEVEL STREAMING: nametable column and row writes, per frame in play. */
+  prg_rom_stream : ORIGIN = 0x000b8000, LENGTH = 0x2000  /* bank 10, window 1 */
   prg_rom_empty_3 : ORIGIN = 0x000c8000, LENGTH = 0x2000  /* bank 11, window 1 */
   prg_rom_empty_4 : ORIGIN = 0x000d8000, LENGTH = 0x2000  /* bank 12, window 1 */
   prg_rom_empty_5 : ORIGIN = 0x000e8000, LENGTH = 0x2000  /* bank 13, window 1 */
@@ -73,8 +74,8 @@ __space_origin_prg_rom_options = ORIGIN(prg_rom_options);
 __space_length_prg_rom_options = LENGTH(prg_rom_options);
 __space_origin_prg_rom_title = ORIGIN(prg_rom_title);
 __space_length_prg_rom_title = LENGTH(prg_rom_title);
-__space_origin_prg_rom_empty_2 = ORIGIN(prg_rom_empty_2);
-__space_length_prg_rom_empty_2 = LENGTH(prg_rom_empty_2);
+__space_origin_prg_rom_stream = ORIGIN(prg_rom_stream);
+__space_length_prg_rom_stream = LENGTH(prg_rom_stream);
 __space_origin_prg_rom_empty_3 = ORIGIN(prg_rom_empty_3);
 __space_length_prg_rom_empty_3 = LENGTH(prg_rom_empty_3);
 __space_origin_prg_rom_empty_4 = ORIGIN(prg_rom_empty_4);
@@ -129,7 +130,7 @@ SECTIONS {
 
   .prg_rom_options : { *(.prg_rom_options .prg_rom_options.*) } >prg_rom_options
   .prg_rom_title : { *(.prg_rom_title .prg_rom_title.*) } >prg_rom_title
-  .prg_rom_empty_2 : { *(.prg_rom_empty_2 .prg_rom_empty_2.*) } >prg_rom_empty_2
+  .prg_rom_stream : { *(.prg_rom_stream .prg_rom_stream.*) } >prg_rom_stream
   .prg_rom_empty_3 : { *(.prg_rom_empty_3 .prg_rom_empty_3.*) } >prg_rom_empty_3
   .prg_rom_empty_4 : { *(.prg_rom_empty_4 .prg_rom_empty_4.*) } >prg_rom_empty_4
   .prg_rom_empty_5 : { *(.prg_rom_empty_5 .prg_rom_empty_5.*) } >prg_rom_empty_5
@@ -188,7 +189,7 @@ OUTPUT_FORMAT {
   FULL(prg_rom_level_graphics)
   FULL(prg_rom_options)
   FULL(prg_rom_title)
-  FULL(prg_rom_empty_2)
+  FULL(prg_rom_stream)
   FULL(prg_rom_empty_3)
   FULL(prg_rom_empty_4)
   FULL(prg_rom_empty_5)

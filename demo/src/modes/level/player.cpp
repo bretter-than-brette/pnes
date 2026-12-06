@@ -75,21 +75,24 @@ ACTORS static bool EntersSolidCol(const u16 tx, const u16 py, const i8 dx) {
 }
 
 ACTORS static void PushCoinVRAM(const CoinPick& pick) {
+    const u8 slot = RingSlotOf(pick.row);
+    if (slot == kNotResident) return;   // not in the ring: it streams in already collected
     const u8  m  = pick.reveal;
     const u16 tx = static_cast<u16>(pick.col) << 1;
-    const u16 ty = static_cast<u16>(kLevelNtRow + (pick.row << 1));
+    for (u8 copy = 0; copy < 2; ++copy) {
+        if (copy && !HasCopy(slot)) break;
+        const u16 ty = static_cast<u16>((slot << 1) + (copy ? PageRows() : 0));
 #ifdef TARGET_NES
-    // x bit 5 picks the left/right page, ty >= 30 the lower one.
-    const u16 page   = static_cast<u16>(0x2000 + ((tx & 32) << 5) + (ty >= 30 ? 0x800 : 0));
-    const u16 top    = static_cast<u16>(page + ((ty >= 30 ? ty - 30 : ty) << 5) + (tx & 0x1F));
-    const u16 bottom = top + 32;
+        const u16 top    = NtAddr(tx, ty);
+        const u16 bottom = top + 32;
 #else
-    const u16 top    = ppu::CartesianToAddress({tx, ty});
-    const u16 bottom = ppu::CartesianToAddress({tx, static_cast<u16>(ty + 1)});
+        const u16 top    = ppu::CartesianToAddress({tx, ty});
+        const u16 bottom = ppu::CartesianToAddress({tx, static_cast<u16>(ty + 1)});
 #endif
-    CoinVRAMPush(top,    Metatiles_UL[m], Metatiles_UR[m]);
-    CoinVRAMPush(bottom, Metatiles_BL[m], Metatiles_BR[m]);
-    CoinAttrPush(AttrAt(pick.col, pick.row));
+        CoinVRAMPush(top,    Metatiles_UL[m], Metatiles_UR[m]);
+        CoinVRAMPush(bottom, Metatiles_BL[m], Metatiles_BR[m]);
+        CoinAttrPush(AttrAt(pick.col, slot, copy));
+    }
 }
 
 ACTORS static void CollectCoinsFor(const Actor* self, const u8 who) {
