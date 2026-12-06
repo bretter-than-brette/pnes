@@ -212,9 +212,10 @@ namespace demo::level {
     atomic u8 vramOpCount;
 
     // A batch's flush cost, in units of one tile byte (~23 cycles). NTSC: the
-    // flush starts ~line 247 and rendering must be back by the pre-render
-    // line's dot ~250; 52 units ends ~line 258. PAL's vblank is far longer.
-    constexpr u8 kBatchBudget    = 52;
+    // vblank IRQ at 236 starts the flush ~line 246; the HUD IRQ must be armed
+    // before the pre-render line's dot ~260. 60 units arms it ~line 259, ~2.5
+    // lines spare. PAL's vblank is far longer.
+    constexpr u8 kBatchBudget    = 60;
     constexpr u8 kBatchBudgetPAL = 96;
     constexpr u8 kRunCost     = 5;     // ~105 cycles: address, polarity, loop entry and exit
     constexpr u8 kAttrCost    = 2;     // ~40 cycles: one attribute byte, address included

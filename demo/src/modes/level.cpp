@@ -88,15 +88,19 @@ namespace demo::level {
     static FIXED void WrapIrqHandler();
 
     // NMI is off in level mode; this IRQ does the vblank work instead.
-    // NES: 238 not 239, as a one-row slip past 239 would miss vblank entirely.
-    constexpr u8 kVBlankIrqRow = 238;
+    // NTSC fires at 236: the interrupt entry and the splits copy run over the
+    // last visible rows, so the OAM DMA starts on line 240 (lag frame) or 241.
+    // 235 would put a lag frame's DMA inside line 239.
+    // PAL's vblank is long enough at 238; not 239, as a one-row slip past 239
+    // would miss vblank.
+    FIXED static u8 VBlankIrqRow() { return video::Is50Hz() ? 238 : 236; }
     static FIXED void VBlankIrqHandler();
 
     // NES counts the latch from the split row; elsewhere y = viewport_py() means VBlank.
     // PAL's split lands a row later, so it counts one less or it misses vblank.
     AI static void ScheduleVBlankIrq(const u16 fromRow) {
         pIRQ = VBlankIrqHandler;
-        mmc3::ScheduleScanlineIRQ(static_cast<u8>(kVBlankIrqRow - fromRow - video::Is50Hz()), {.x = 0, .y = video::viewport_py()});
+        mmc3::ScheduleScanlineIRQ(static_cast<u8>(VBlankIrqRow() - fromRow - video::Is50Hz()), {.x = 0, .y = video::viewport_py()});
     }
 
     constexpr u8 kCoinVRAMRec = 4;                   // address hi, lo, then a tile pair
@@ -410,14 +414,8 @@ namespace demo::level {
     }
 
     FIXED void nmi_handler() {
+        // PPU-free work first: NTSC arrives while line 239 still draws (VBlankIrqRow).
         lastPort1 = port1; lastPort2 = port2;
-        oam::RefreshSprites(OAMBuffer);
-
-        if (palette::pending) SHADOW(ppu::PPUMASK) {   // IRQ vblank starts a row early
-            ppu::PPUMASK = 0;
-            palette::Flush();
-        }
-
 #ifdef LEVEL_BLANK_LOWER_PANEL
         nextBlankRow = 0;
 #endif
@@ -428,6 +426,12 @@ namespace demo::level {
             wrapLatch       = nextWrapLatch;
             wrapVBlankLatch = nextWrapVBlankLatch;
             splitsReady = false;
+        }
+        oam::RefreshSprites(OAMBuffer);
+
+        if (palette::pending) SHADOW(ppu::PPUMASK) {   // IRQ vblank starts a row early
+            ppu::PPUMASK = 0;
+            palette::Flush();
         }
 
         FlushVRAMOps();
@@ -510,7 +514,7 @@ namespace demo::level {
         }
         nextWrapRow   = row;
         nextWrapLatch       = WrapLatch(row);
-        nextWrapVBlankLatch = static_cast<u8>(kVBlankIrqRow - row - video::Is50Hz());
+        nextWrapVBlankLatch = static_cast<u8>(VBlankIrqRow() - row - video::Is50Hz());
         nextHudScroll = ppu::CartesianToScroll({.x = cameraX, .y = ringY});
         splitsReady   = true;   // last: the IRQ may land anywhere above
     }
