@@ -150,6 +150,9 @@ namespace demo::level {
         return next > end ? end : next;
     }
 
+    // First attribute block that reaches the level; those above are all HUD.
+    constexpr u16 kFirstAttrRow = kLevelNtRow & ~3u;
+
     // --- Immediate fill (rendering off) --------------------------------------
     COLD static void WriteTileRunNow(const u16 x, u16 y, const u8* src, u8 len) {
         while (len) {
@@ -195,7 +198,7 @@ namespace demo::level {
                 const u8* l = (c & 1) ? prev + firstRow : col + firstRow;
                 const u8* r = (c & 1) ? col + firstRow : nullptr;
                 const u16 x = static_cast<u16>((c & ~1u) * 2);
-                for (u16 y = 0; y < kLevelNtRow + nRows * 2; y = NextAttrRow(y)) {
+                for (u16 y = kFirstAttrRow; y < kLevelNtRow + nRows * 2; y = NextAttrRow(y)) {
 #ifdef TARGET_NES
                     ppu::WriteSingleToAttributeTable(AtAddr(x, y), AttrByte(l, r, nRows, y));
 #else
@@ -241,7 +244,7 @@ namespace demo::level {
 
     static u16 drawnL, drawnR;   // tile columns claimed in the nametable
 
-    // The column being streamed, top to bottom: tile rows [jobRow, 58), then for
+    // The column being streamed, top to bottom: tile rows [jobRow, kLevelTileRows), then for
     // an odd column (a metatile's second) attribute blocks [jobAttr, nAttrRows).
     // Lookahead keeps it off-screen, so no part of it is more urgent than another.
     static bool jobActive;
@@ -268,7 +271,7 @@ namespace demo::level {
     static bool scrollRight = true;
 
     constexpr u16 kNoCol = 0xFFFF;
-    static_assert(kLevelNtRow <= 2, "attribute block 0 must reach the level");
+    static_assert(kLevelNtRow < 30, "the HUD must leave the level a start in page 0");
 
     NI LEVEL_CODE void StreamSeed(const u16 drawnTileCols) {
         drawnL = 0;
@@ -276,11 +279,11 @@ namespace demo::level {
         jobActive = false;
         lastCamX = cameraX;
         nAttrRows = 0;
-        for (u16 y = 0; y < kLevelNtRow + kLevelTileRows; y = NextAttrRow(y)) {
+        for (u16 y = kFirstAttrRow; y < kLevelNtRow + kLevelTileRows; y = NextAttrRow(y)) {
             const u16 yb = static_cast<u16>(y + 2);
             AttrRows[nAttrRows] = static_cast<u8>(y);
             AttrTop[nAttrRows]  = y < kLevelNtRow ? kNoRow : static_cast<u8>((y - kLevelNtRow) >> 1);
-            AttrBot[nAttrRows]  = (yb < PageEnd(y) && yb < kLevelNtRow + kLevelTileRows)
+            AttrBot[nAttrRows]  = (yb >= kLevelNtRow && yb < PageEnd(y) && yb < kLevelNtRow + kLevelTileRows)
                                 ? static_cast<u8>((yb - kLevelNtRow) >> 1) : kNoRow;
 #ifdef TARGET_NES
             AttrAddrY[nAttrRows] = AtAddr(0, y);

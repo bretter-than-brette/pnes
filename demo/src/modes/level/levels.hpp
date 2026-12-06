@@ -14,10 +14,10 @@ using namespace br0::intsh;
 #endif
 
 namespace demo::level {
-    // Fixed level height. With the 2-row HUD above it, its 58 tile rows fill two
-    // stacked nametables exactly, so the whole height stays resident in VRAM.
-    constexpr auto levelHeight = 29;
-    constexpr i16 kHudRows = 1;
+    // Fixed level height. With the 4-tile-row HUD above it, its 56 tile rows fill
+    // two stacked nametables exactly, so the whole height stays resident in VRAM.
+    constexpr auto levelHeight = 28;
+    constexpr i16 kHudRows = 2;   // metatile rows
     constexpr u8  kLevelNtRow    = kHudRows * 2;       // nametable row of level tile row 0
     constexpr u8  kLevelTileRows = levelHeight * 2;
     constexpr u16 kHudPx         = kHudRows * 16;
@@ -94,6 +94,6 @@ namespace demo::level {
 
     // Draws level metatile columns from firstCol, nTileCols tile columns, immediately
     // (rendering off) at nametable x 0: metatile rows [firstRow, firstRow + nRows)
-    // at nametable row 2 down, attributes included.
+    // at nametable row kLevelNtRow down, attributes included.
     void PopulateNameTableColumns(u16 firstCol, u16 nTileCols, u8 firstRow, u8 nRows);
 }

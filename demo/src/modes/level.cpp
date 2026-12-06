@@ -41,8 +41,8 @@ namespace demo::level {
     u8 lastPort2;
 
 
-    constexpr u8 kHudSplitRow   = 16;
-    FIXED static u8 HudSplitMMC3()  { return 16 - (video::Is50Hz() ? 6 : 4); }
+    constexpr u8 kHudSplitRow   = kHudPx;
+    FIXED static u8 HudSplitMMC3()  { return kHudSplitRow - (video::Is50Hz() ? 6 : 4); }
     FIXED static u8 HUDSplitDelay() { return video::Is50Hz() ? 199 : 15; }
 
 #ifdef LEVEL_BLANK_LOWER_PANEL
@@ -177,7 +177,7 @@ namespace demo::level {
 
         ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);   // both pages, before they stack
 #if ALTERNATIVE_NAMETABLE == 0
-        mmc3::SetMirroring(true);   // two-screen: stack the pages so all 58 level rows stay resident
+        mmc3::SetMirroring(true);   // two-screen: stack the pages so all level rows stay resident
 #endif
         vramOpCount = 0;            // drop any batch a previous session left queued
 

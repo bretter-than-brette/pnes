@@ -1035,7 +1035,7 @@ namespace title {
         if (const bool loaded = mmc3::CallInBlock<level_code_tag>([] { return LoadLevel(0); }); !loaded) return;
 
         constexpr u16 tyBase = kHudRows * 2;
-        constexpr u8  kPreviewRows = 14;   // metatile rows under the HUD on a 240px screen
+        constexpr u8  kPreviewRows = 15 - kHudRows;   // metatile rows under the HUD on a 240px screen
 
         CallLevelGraphics([] {
             ppu::WriteFromBufferToNameTable({static_cast<u16>(video::viewport_tx() - ::tech::nes_str::length(msg_mary)), 0}, SIZED_STR(msg_mary), 0);
