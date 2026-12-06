@@ -202,19 +202,23 @@ namespace demo::level {
         VRAMOpY[nOps] = y;
 #endif
         VRAMOpLen[nOps] = len;
+#ifndef TARGET_NES
+        VRAMOpVal[nOps] = 0;   // tiles
+#endif
         ++nOps;
     }
     // Queues the attribute byte over tile (x, y).
     NI STREAM static void PutAttr(const u16 x, const u16 y, const u8 val);
     atomic u8 vramOpCount;
 
-    // Estimated NMI cost of one batch, in units of one tile byte (~15 cycles).
-    // NTSC 40 rewrites a slot's visible span in ~3 frames: inside the 16px a
-    // 4.5px/frame fall allows. PAL's vblank is over three times as long.
-    constexpr u8 kBatchBudget    = 40;
-    constexpr u8 kBatchBudgetPAL = 64;
-    constexpr u8 kRunCost     = 4;     // address setup + loop entry per tile run
-    constexpr u8 kAttrCost    = 4;     // per attribute byte, its own address included
+    // A batch's flush cost, in units of one tile byte (~23 cycles). NTSC: the
+    // flush starts ~line 247 and rendering must be back by the pre-render
+    // line's dot ~250; 52 units ends ~line 258. PAL's vblank is far longer.
+    constexpr u8 kBatchBudget    = 52;
+    constexpr u8 kBatchBudgetPAL = 96;
+    constexpr u8 kRunCost     = 5;     // ~105 cycles: address, polarity, loop entry and exit
+    constexpr u8 kAttrCost    = 2;     // ~40 cycles: one attribute byte, address included
+    u8 vblankReserve;
 
     constexpr u8  kNoRow = 0xFF;
     constexpr u16 kNoCol = 0xFFFF;
@@ -266,6 +270,20 @@ namespace demo::level {
         ++nOps;
         budget = static_cast<u8>(budget - kAttrCost);
     }
+    // Queues n attribute bytes across from the one over tile (x, y); they go to VRAMData after.
+    NI STREAM static void PutAttrRun(const u16 x, const u16 y, const u8 n) {
+#ifdef TARGET_NES
+        const u16 a = AtAddr(x, y);
+        VRAMOpHi[nOps] = static_cast<u8>(a >> 8);
+        VRAMOpLo[nOps] = static_cast<u8>(a);
+#else
+        VRAMOpX[nOps] = static_cast<u16>(x & ~3u);
+        VRAMOpY[nOps] = y;
+        VRAMOpVal[nOps] = 1;   // attribute bytes, 4 tile columns apart
+#endif
+        VRAMOpLen[nOps] = static_cast<u8>(n | kVRAMHoriz);
+        ++nOps;
+    }
     AI static u16 CopyRows(const bool copy) { return copy ? PageRows() : 0; }
     AI static u8  AttrBlocks() { return static_cast<u8>((RingSlots() + 1) >> 1); }
 
@@ -296,6 +314,10 @@ namespace demo::level {
     // The chunk being written: an entry's columns [chunkL, chunkR), parts in
     // order: attributes, the entering tile row, the other tile row.
     static bool chunkActive, chunkUrgent;
+
+    // Whether slot 0's copy (then the last slot's) is in use: within a row of
+    // its edge of the view. Columns skip a copy that is not.
+    static bool copyLive[2];
     static u8   chunkEntry, chunkPart;
     static u16  chunkL, chunkR, chunkX;
     static u8   rowSlot, rowOld;        // the chunk's entry, resolved for the emitters
@@ -304,9 +326,9 @@ namespace demo::level {
     constexpr u16 kViewMargin = 2;      // tile columns either side of the view counted as visible
     constexpr u16 kTailChunk  = 8;      // off-screen columns per chunk: fits one frame's budget
 
-    static u16  lastCamX, lastCamY;
+    static u16  lastCamX;
     static bool scrollRight = true;
-    static bool movingDown  = true;
+    bool ringSpareBelow = true;
 
     AI static u16 JobAttrEnd() { return static_cast<u16>(AttrBlocks() + (HasCopy(0) ? 2 : 0)); }
 
@@ -314,11 +336,10 @@ namespace demo::level {
         drawnL = 0;
         drawnR = drawnTileCols;
         jobActive = chunkActive = false;
+        copyLive[0] = copyLive[1] = true;   // setup draws them; the first frame sorts it out
         for (bool& b : pend) b = false;
         nPending = 0;
         lastCamX = cameraX;
-        lastCamY = cameraY;
-        movingDown = true;
 
         // The view's rows, spare slots split either side of it.
         constexpr u8 S = RingSlots();
@@ -372,7 +393,7 @@ namespace demo::level {
     }
 
     // Unclaims columns the collision window has left: a row task cannot reach them.
-    NI STREAM static void ClipDrawn() {
+    NI RING static void ClipDrawn() {
         const u16 l = WinL(), r = WinR();
         if (drawnL < l) drawnL = l;
         if (drawnR > r) drawnR = r;
@@ -497,12 +518,14 @@ namespace demo::level {
             jobRow = static_cast<u8>(jobRow + n);
         } else if (jobCopy < 2) {
             const u8 s = jobCopy ? static_cast<u8>(RingSlots() - 1) : 0;
-            if (HasCopy(s)) {
+            if (HasCopy(s) && copyLive[jobCopy]) {
                 if (FitTiles() < 2) return false;
                 EmitColRun(static_cast<u16>(PageRows() + s * 2), static_cast<u8>(RowOfSlot(s) * 2), 2);
             }
             ++jobCopy;
         } else if (jobAttr < JobAttrEnd()) {
+            const u8 nb = AttrBlocks();
+            if (jobAttr >= nb && !copyLive[jobAttr - nb]) { ++jobAttr; return true; }
             if (nOps >= kVRAMOps || budget < kAttrCost) return false;
             EmitColAttr(jobAttr++);
         } else {
@@ -531,7 +554,7 @@ namespace demo::level {
     }
 
     // Entry e now shows another row: restart its run.
-    NI STREAM static void MarkEntry(const u8 e, const bool top) {
+    NI RING static void MarkEntry(const u8 e, const bool top) {
         if (!pend[e]) { pend[e] = true; ++nPending; }
         oldRow[e]   = e < RingSlots() ? slotVram[e] : kNoRow;   // kNoRow once a chunk touched it
         doneL[e]    = doneR[e] = 0;
@@ -552,12 +575,18 @@ namespace demo::level {
         if (doneL[e] == doneR[e] || doneR[e] <= drawnL || doneL[e] >= drawnR)
             doneL[e] = doneR[e] = l;   // empty or stranded: grow from l
         u16 cl, cr;
+        // An urgent chunk takes at least kTailChunk columns: a sliver costs
+        // three runs' overhead for a column or two.
         if (r > doneR[e]) {
             cl = doneR[e];
             cr = r - cl > w ? static_cast<u16>(cl + w) : r;
+            if (urgent && cr - cl < kTailChunk)
+                cr = drawnR - cl > kTailChunk ? static_cast<u16>(cl + kTailChunk) : drawnR;
         } else if (l < doneL[e]) {
             cr = doneL[e];
             cl = cr - l > w ? static_cast<u16>(cr - w) : l;
+            if (urgent && cr - cl < kTailChunk)
+                cl = cr - drawnL > kTailChunk ? static_cast<u16>(cr - kTailChunk) : drawnL;
         } else {
             return false;
         }
@@ -598,29 +627,42 @@ namespace demo::level {
         budget = static_cast<u8>(budget - kRunCost - n);
     }
 
-    // The task's attribute byte over tile columns [g, g + 4); false when the batch is full.
-    NI STREAM static bool EmitRowAttr(const u16 g) {
+    // The chunk's attribute byte over tile columns [g, g + 4); changed: VRAM
+    // may differ (false when the palettes match the old row's, or nothing shows).
+    NI STREAM static u8 RowAttrAt(const u16 g, bool& changed) {
         const u16 m0 = ShownCol(static_cast<u16>(g >> 1));
         const u16 m1 = ShownCol(static_cast<u16>((g >> 1) + 1));
-        if (m0 == kNoCol && m1 == kNoCol) return true;
         const u8* l = ColPtr(m0);
         const u8* r = ColPtr(m1);
         const u8 row = RowOfSlot(rowSlot);
-        if (rowOld != kNoRow && Pal(l, rowOld) == Pal(l, row) && Pal(r, rowOld) == Pal(r, row))
-            return true;   // the palettes match: VRAM is already right
-        if (nOps >= kVRAMOps || budget < kAttrCost) return false;
-        const u8 b = static_cast<u8>(rowSlot >> 1);
-        PutAttr(g, static_cast<u16>(b * 4 + CopyRows(rowCopy)), BlockAttr(b, rowCopy, l, r));
-        return true;
+        changed = (m0 != kNoCol || m1 != kNoCol) &&
+                  (rowOld == kNoRow || Pal(l, rowOld) != Pal(l, row) || Pal(r, rowOld) != Pal(r, row));
+        return BlockAttr(static_cast<u8>(rowSlot >> 1), rowCopy, l, r);
     }
 
     // One step of the chunk; false when the batch is full.
     NI STREAM static bool ChunkStep() {
-        if (chunkPart == 0) {   // attributes first: the old row is off-screen
+        if (chunkPart == 0) {   // attributes first, as runs across: the old row is off-screen
             const u16 g = static_cast<u16>(chunkX & ~3u);
             if (g >= chunkR) { chunkPart = 1; chunkX = chunkL; return true; }
-            if (!EmitRowAttr(g)) return false;
-            chunkX = static_cast<u16>(g + 4);
+            bool changed;
+            const u8 v = RowAttrAt(g, changed);
+            if (!changed) { chunkX = static_cast<u16>(g + 4); return true; }
+            const u8 fit = FitTiles();
+            if (!fit) return false;
+            const u16 page = static_cast<u16>(RingTiles() >> 1);
+            u16 end = static_cast<u16>((g / page + 1) * page);   // attribute rows end at the page
+            if (end > chunkR) end = chunkR;
+            u8 n = static_cast<u8>((end - g + 3) >> 2);
+            if (n > fit) n = fit;
+            u8* const out = VRAMData + nData;
+            out[0] = v;
+            for (u8 i = 1; i < n; ++i) out[i] = RowAttrAt(static_cast<u16>(g + i * 4), changed);
+            const u8 b = static_cast<u8>(rowSlot >> 1);
+            PutAttrRun(g, static_cast<u16>(b * 4 + CopyRows(rowCopy)), n);
+            nData = static_cast<u8>(nData + n);
+            budget = static_cast<u8>(budget - kRunCost - n);
+            chunkX = static_cast<u16>(g + n * 4);
             return true;
         }
         const u16 x   = chunkX < drawnL ? drawnL : chunkX;   // claims shrink as the camera moves
@@ -648,22 +690,22 @@ namespace demo::level {
     }
 
     // Slot s now holds another row; fromBottom: it entered below the view.
-    NI STREAM static void MarkSlot(const u8 s, const bool fromBottom) {
+    NI RING static void MarkSlot(const u8 s, const bool fromBottom) {
         MarkEntry(s, !fromBottom);
-        if (HasCopy(s)) MarkEntry(s ? static_cast<u8>(RingSlots() + 1) : RingSlots(), !fromBottom);
+        if (HasCopy(s) && copyLive[s ? 1 : 0])
+            MarkEntry(s ? static_cast<u8>(RingSlots() + 1) : RingSlots(), !fromBottom);
     }
 
-    // Moves the resident rows with the camera: one spare slot, kept ahead of travel.
-    NI STREAM static void UpdateRing() {
+    // Moves the resident rows with the camera, the spare slot on ringSpareBelow's side.
+    NI RING static void UpdateRing() {
         constexpr u8 S = RingSlots();
         if (S >= levelHeight) return;   // the whole level is resident
         const u16 cy = cameraY;
-        if (cy != lastCamY) { movingDown = cy > lastCamY; lastCamY = cy; }
         const i16 v0 = static_cast<i16>(cy >> 4);
         const i16 v1 = static_cast<i16>((cy + PlayfieldPx() - 1) >> 4);
         i16 t = ringTop;
-        if (movingDown) { if (t < v1 + 2 - S) t = static_cast<i16>(v1 + 2 - S); }
-        else            { if (t > v0 - 1)     t = static_cast<i16>(v0 - 1); }
+        if (ringSpareBelow) { if (t < v1 + 2 - S) t = static_cast<i16>(v1 + 2 - S); }
+        else                { if (t > v0 - 1)     t = static_cast<i16>(v0 - 1); }
         if (t > v0)         t = v0;
         if (t < v1 - S + 1) t = static_cast<i16>(v1 - S + 1);
         if (t > levelHeight - S) t = levelHeight - S;
@@ -690,8 +732,18 @@ namespace demo::level {
         u8 best = 0xFF, bestD = 0xFF;
         for (u8 e = 0; nPending && e < kEntryCap; ++e) {
             if (!pend[e] || !Misses(e, l, r)) continue;
-            const u8 row  = RowOfSlot(EntrySlot(e));
-            const u8 dist = row < v0 ? static_cast<u8>(v0 - row) : (row > v1 ? static_cast<u8>(row - v1) : 0);
+            const u8 s    = EntrySlot(e);
+            const u8 row  = RowOfSlot(s);
+            u8 dist = row < v0 ? static_cast<u8>(v0 - row) : (row > v1 ? static_cast<u8>(row - v1) : 0);
+            if (HasCopy(s)) {
+                const u8 edge = s ? v0 : v1;   // slot 0's copy shows as the bottom row, the last slot's as the top
+                if (e >= RingSlots()) {
+                    dist = row > edge ? static_cast<u8>(row - edge) : static_cast<u8>(edge - row);
+                    if (dist > 1) continue;    // further off, a tail
+                } else if (s ? row <= edge : row >= edge) {
+                    ++dist;                    // there the copy shows; the slot a row later
+                }
+            }
             if (dist < bestD) { bestD = dist; best = e; }
         }
         return best;
@@ -728,18 +780,47 @@ namespace demo::level {
 #endif
     }
 
+    // A copy coming into use is rewritten whole; one leaving it is dropped.
+    NI RING static void UpdateCopies() {
+        constexpr u8 S = RingSlots();
+        if (!HasCopy(0)) return;
+        const u8 v0 = static_cast<u8>(cameraY >> 4);
+        const u8 v1 = static_cast<u8>((cameraY + PlayfieldPx() - 1) >> 4);
+        for (u8 c = 0; c < 2; ++c) {
+            const u8 row  = RowOfSlotI(c ? static_cast<u8>(S - 1) : 0);
+            const u8 edge = c ? v0 : v1;
+            const bool live = (row > edge ? row - edge : edge - row) <= 1;
+            if (live == copyLive[c]) continue;
+            copyLive[c] = live;
+            const u8 e = static_cast<u8>(S + c);
+            if (live) {
+                MarkEntry(e, c != 0);   // the top copy shows its bottom tile row first
+            } else if (pend[e]) {
+                pend[e] = false;
+                --nPending;
+                if (chunkActive && chunkEntry == e) chunkActive = false;
+            }
+        }
+    }
+
+    NI RING void StreamPrepare() {
+        if (vramOpCount) return;   // last batch not uploaded yet
+        UpdateRing();
+        UpdateCopies();
+        if (nPending) ClipDrawn();
+    }
+
     NI STREAM void StreamColumns() {
         if (cameraX != lastCamX) { scrollRight = cameraX > lastCamX; lastCamX = cameraX; }
         if (vramOpCount) return;   // last batch not uploaded yet
 
-        UpdateRing();
-        if (nPending) ClipDrawn();
         if (chunkActive && !chunkUrgent) {   // a tail yields to the view
             u16 l, r;
             if (UrgentEntry(l, r) != 0xFF) chunkActive = false;
         }
 
-        budget = video::Is50Hz() ? kBatchBudgetPAL : kBatchBudget;
+        const u8 full = video::Is50Hz() ? kBatchBudgetPAL : kBatchBudget;
+        budget = full > vblankReserve ? static_cast<u8>(full - vblankReserve) : 0;
         nOps = nData = 0;
         if (jobActive) Bind();
         for (;;) {

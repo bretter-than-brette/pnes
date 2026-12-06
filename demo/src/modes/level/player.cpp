@@ -283,6 +283,13 @@ ACTORS void Player::Update() {
     }
     self->moveForce.y = vy;
 
+    // The ring's spare row: above while grounded (a jump launches fast), below
+    // once falling, or once the rise left (A held: vy^2/16 px) cannot reach the row above.
+    if (this == &player1) {
+        const u8 margin = static_cast<u8>(cameraY & 15);   // view top's depth into its row
+        ringSpareBelow = vy > 0 || (!grounded && (vy == 0 || static_cast<i16>(vy * vy) >> 4 < margin));
+    }
+
     profile_end(PlayerPhysics);
     profile_begin(PlayerMovement);
     ProcessMovement(this, self->moveForce, tx, blockedBelow);

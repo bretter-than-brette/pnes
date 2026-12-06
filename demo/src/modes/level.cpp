@@ -274,7 +274,11 @@ namespace demo::level {
 
                 mmc3::Call<UpdateActors>();
                 { profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
-                { profile(StreamColumns); mmc3::CallInBlock<stream_tag>([] { StreamColumns(); }); }
+                // This vblank's coin and palette writes come out of the batch's time.
+                vblankReserve = static_cast<u8>(CoinVRAMLen + CoinAttrLen * 3 + (palette::pending ? 28 : 0));
+                { profile(StreamColumns);
+                  mmc3::CallInBlock<ring_tag>([] { StreamPrepare(); });
+                  mmc3::CallInBlock<stream_tag>([] { StreamColumns(); }); }
                 { profile(Audio);
                   mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); }); }
                 { profile(FeedOAM);
@@ -370,13 +374,13 @@ namespace demo::level {
             const u8 down   = across | ppu::ctrl::POLARITY;
             u8 ctrl = down;
             ppu::PPUCTRL = ctrl;
+            (void)tech::peek(ppu::raw::PPUSTATUS);   // address writes stay paired from here
             for (u8 i = 0; i < n; ++i) {
                 const u8 len = VRAMOpLen[i];
                 if (len) {   // +32 down a column, +1 across a row
                     const u8 want = len & kVRAMHoriz ? across : down;
                     if (want != ctrl) ppu::PPUCTRL = ctrl = want;
                 }
-                (void)tech::peek(ppu::raw::PPUSTATUS);
                 tech::poke(ppu::raw::PPUADDR, VRAMOpHi[i]);
                 tech::poke(ppu::raw::PPUADDR, VRAMOpLo[i]);
                 if (!len) { tech::poke(ppu::raw::PPUDATA, VRAMOpVal[i]); continue; }
@@ -390,7 +394,12 @@ namespace demo::level {
                 const u8 len = VRAMOpLen[i];
                 if (len) {
                     const u8 k = static_cast<u8>(len & ~kVRAMHoriz);
-                    ppu::WriteFromBufferToNameTable(p, VRAMData + d, k, len & kVRAMHoriz ? 0 : 1);
+                    if (VRAMOpVal[i]) {   // attribute bytes across
+                        for (u8 j = 0; j < k; ++j)
+                            ppu::WriteSingleToAttributeTable({static_cast<u16>(p.x + j * 4), p.y}, VRAMData[d + j]);
+                    } else {
+                        ppu::WriteFromBufferToNameTable(p, VRAMData + d, k, len & kVRAMHoriz ? 0 : 1);
+                    }
                     d = static_cast<u8>(d + k);
                 }
                 else ppu::WriteSingleToAttributeTable(p, VRAMOpVal[i]);
@@ -403,6 +412,23 @@ namespace demo::level {
     FIXED void nmi_handler() {
         lastPort1 = port1; lastPort2 = port2;
         oam::RefreshSprites(OAMBuffer);
+
+        if (palette::pending) SHADOW(ppu::PPUMASK) {   // IRQ vblank starts a row early
+            ppu::PPUMASK = 0;
+            palette::Flush();
+        }
+
+#ifdef LEVEL_BLANK_LOWER_PANEL
+        nextBlankRow = 0;
+#endif
+        if (splitsReady) {   // a copy only: vblank time belongs to the VRAM writes
+            hudScroll  = nextHudScroll;
+            wrapScroll = nextWrapScroll;
+            wrapRow    = nextWrapRow;
+            wrapLatch       = nextWrapLatch;
+            wrapVBlankLatch = nextWrapVBlankLatch;
+            splitsReady = false;
+        }
 
         FlushVRAMOps();
 
@@ -420,28 +446,13 @@ namespace demo::level {
         }
         CoinVRAMReset();
 
-        if (palette::pending) SHADOW(ppu::PPUMASK) {   // IRQ vblank starts a row early
-            ppu::PPUMASK = 0;
-            palette::Flush();
-        }
+        // Armed after the writes: one stepping VRAM past $2FFF (the bottom-right
+        // page's last attribute row) raises A12 and would clock the counter early.
+        pIRQ = irq_handler;   // next IRQ is the HUD split, whichever path got us here
+        mmc3::ScheduleScanlineIRQ(HudSplitMMC3(), {.x = 0, .y = kHudSplitRow});
 
         if (!suppressNmiScroll) ppu::SetScroll({.x = 0, .y = HudScrollY()});
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
-
-#ifdef LEVEL_BLANK_LOWER_PANEL
-        nextBlankRow = 0;
-#endif
-        if (splitsReady) {   // a copy only: vblank time belongs to the VRAM writes
-            hudScroll  = nextHudScroll;
-            wrapScroll = nextWrapScroll;
-            wrapRow    = nextWrapRow;
-            wrapLatch       = nextWrapLatch;
-            wrapVBlankLatch = nextWrapVBlankLatch;
-            splitsReady = false;
-        }
-
-        pIRQ = irq_handler;   // next IRQ is the HUD split, whichever path got us here
-        mmc3::ScheduleScanlineIRQ(HudSplitMMC3(), {.x = 0, .y = kHudSplitRow});
     }
 
     static FIXED void VBlankIrqHandler() {
