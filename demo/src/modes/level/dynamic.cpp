@@ -81,7 +81,7 @@ namespace demo::level {
                 if (r != rows) probe.Move(1);                // next row, same column
             }
             if (c == cols) break;
-            probe.Move(static_cast<i16>(levelHeight - rows)); // cross to next column, row 0
+            probe.Seek(static_cast<i16>(levelHeight - rows)); // cross to next column, row 0 (Move's i8 stops at 127)
         }
         return {false, 0, 0};
     }

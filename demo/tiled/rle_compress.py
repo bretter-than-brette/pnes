@@ -232,7 +232,7 @@ def __main__() -> None:
             f"{tmj.stem}_st": st_flat, # static: flat column-major, no compression
             f"{tmj.stem}_dt": dt_c,    # dynamic tiles (air-only RLE)
             f"{tmj.stem}_dl": dt_s,    # dynamic lengths
-            f"{tmj.stem}_h":  str(height),   # rows per column, checked against levelHeight
+            f"{tmj.stem}_h":  str(height),   # rows per column: the level's height
         }
 
         # Spawns: one "x, y, flags," row per player; x, y the sprite top-left in map px.

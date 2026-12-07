@@ -41,12 +41,19 @@ ACTORS static void PlayerFollowCamera(Player* p) {
 ACTORS static u16 ActorTX(const Actor* self) { return self->worldSpace.x >> 3; }
 ACTORS static u16 ActorPY(const Actor* self) { return self->worldSpace.y >> 3; }   // world px, HUD band included
 
-// World Y wraps at 1024px; above the top is the band past the level, read as negative.
-constexpr u16 kWorldYPx   = 1024;
-constexpr u16 kWorldYMask = kWorldYPx * 8 - 1;
+// World Y wraps at a power of two past the tallest level and a band above
+// it; that band, past the level's bottom, reads as negative.
+constexpr u16 kAboveBandPx = 256;
+constexpr u16 WorldYPx() {
+    u16 p = 256;
+    while (p < kHudPx + kMaxLevelHeight * 16 + kAboveBandPx) p = static_cast<u16>(p * 2);
+    return p;
+}
+constexpr u16 kWorldYPx   = WorldYPx();
+static_assert(kWorldYPx <= 8192, "world Y is 1/8 px in a u16");
+constexpr u16 kWorldYMask = static_cast<u16>(kWorldYPx * 8 - 1);
 // Void out: the sprite's top crossing the level's bottom edge while falling.
-constexpr u16 kVoidPx = kHudPx + levelHeight * 16;
-static_assert(kVoidPx + 8 <= kWorldYPx, "void band must outlast a frame's fall before the wrap");
+AI static u16 VoidPx() { return static_cast<u16>(kHudPx + levelHeight * 16); }
 
 constexpr auto kPlayerBox = Actor::ActorTypeMetadata[static_cast<size_t>(Actor::eActorType::Player)];
 
@@ -142,7 +149,7 @@ ACTORS static void ProcessMovement(Player* p, const vec2<i8> &moveForce, const u
             if (const bool hit = dy == 1 ? blockedBelow : EntersSolidRow(tx, ActorPY(self), static_cast<i8>(dy)); !hit) {
                 const u16 oldPy = ActorPY(self);
                 self->worldSpace.y = static_cast<u16>(rawY) & kWorldYMask;
-                if (dy > 0 && oldPy < kVoidPx && ActorPY(self) >= kVoidPx) playerDied = true;   // void out
+                if (dy > 0 && oldPy < VoidPx() && ActorPY(self) >= VoidPx()) playerDied = true;   // void out
             } else {
                 // Land or bonk flush against the block; a leftover gap keeps us airborne and eats jumps.
                 const u16 py   = ActorPY(self);
@@ -320,7 +327,7 @@ ACTORS void Player::Start() {
 // World py with the wrap band read as above the top; a void-out keeps it below.
 ACTORS static i16 SignedPY(const Actor* self) {
     const i16 py = static_cast<i16>(ActorPY(self));
-    return py >= static_cast<i16>(kVoidPx) && !playerDied ? static_cast<i16>(py - kWorldYPx) : py;
+    return py >= static_cast<i16>(VoidPx()) && !playerDied ? static_cast<i16>(py - kWorldYPx) : py;
 }
 
 ACTORS static oam::oam_t ScreenY(const Actor* self) {

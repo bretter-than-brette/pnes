@@ -1054,12 +1054,14 @@ namespace title {
 
         const u16 feetRow  = static_cast<u16>((levelSpawn[0].y + 16) >> 4);
         u16 firstRow = feetRow > kPreviewRows - 2 ? static_cast<u16>(feetRow - (kPreviewRows - 2)) : 0;
-        if (firstRow > levelHeight - kPreviewRows) firstRow = levelHeight - kPreviewRows;
+        const u16 lastFirst = levelHeight > kPreviewRows ? static_cast<u16>(levelHeight - kPreviewRows) : 0;
+        if (firstRow > lastFirst) firstRow = lastFirst;
 
         const u16 previewTileCols = static_cast<u16>(colsWide * 2);
         const u8  previewRow      = static_cast<u8>(firstRow);
-        mmc3::CallInBlock<cold_tag>([firstCol, previewTileCols, previewRow] {
-            PopulateNameTableColumns(firstCol, previewTileCols, previewRow, kPreviewRows);
+        const u8  previewRows     = levelHeight < kPreviewRows ? levelHeight : kPreviewRows;   // a short level shows whole
+        mmc3::CallInBlock<cold_tag>([firstCol, previewTileCols, previewRow, previewRows] {
+            PopulateNameTableColumns(firstCol, previewTileCols, previewRow, previewRows);
         });
 
         CallLevelGraphics([] {

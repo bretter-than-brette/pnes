@@ -41,24 +41,24 @@ namespace demo::level {
         #include "1-1_spawn"   // build dir when two-player, else tiled/include
     };
 
-    constexpr u8 kHeight_1_1 =
-        #include "../../../tiled/include/1-1_h"
-    ;
-    static_assert(kHeight_1_1 == levelHeight,
-                  "1-1 was exported at a different height than levelHeight: re-run rle_compress.py");
-    static_assert(sizeof(TileData_1_1) % levelHeight == 0, "1-1's static plane is not whole columns");
+    static_assert(sizeof(TileData_1_1) % kHeight_1_1 == 0, "1-1's static plane is not whole columns");
     static_assert(sizeof(DynLengths_1_1) <= DynRunCapacity,
                   "1-1's dynamic plane has more runs than DynRunCapacity: thin its coins");
 
     constexpr Level Levels[] = {
-        {TileData_1_1, sizeof(TileData_1_1) / levelHeight,
+        {TileData_1_1, sizeof(TileData_1_1) / kHeight_1_1, kHeight_1_1,
          DynData_1_1, DynLengths_1_1, sizeof(DynLengths_1_1),
          Spawns_1_1, sizeof(Spawns_1_1) / (3 * sizeof(u16))}
     };
 
+    u8 levelHeight = kMaxLevelHeight;   // LoadLevel's; these only cover reads before it
+    u8 ringSlots   = kRingSlotsMax < kMaxLevelHeight ? kRingSlotsMax : kMaxLevelHeight;
+
     NI LEVEL_CODE bool LoadLevel(const u16 n) {
         TileData = Levels[n].TileData;
         nColumns = Levels[n].nColumns;
+        levelHeight = Levels[n].height;
+        ringSlots   = kRingSlotsMax < levelHeight ? kRingSlotsMax : levelHeight;
         maxCameraX = nColumns > viewport_mx()
                    ? static_cast<u16>((nColumns - viewport_mx()) << 4) : 0;
 
@@ -139,20 +139,20 @@ namespace demo::level {
     }
 
     NI COLD void PopulateNameTableColumns(const u16 firstCol, const u16 nTileCols, const u8 firstRow, const u8 nRows) {
-        u8 colA[levelHeight], colB[levelHeight];
+        u8 colA[kRingSlotsMax], colB[kRingSlotsMax];   // the shown rows only: [firstRow, firstRow + nRows)
         u8* prev = colA;   // even column of the current pair
         u8* col  = colB;
-        u8 tiles[levelHeight * 2];
+        u8 tiles[kRingSlotsMax * 2];
         DynamicCursor dyn{ DynLengths, DynData, 0 };
         const u8* stat = TileData + firstCol * levelHeight;
-        for (u16 c = 0; c < firstCol; ++c) dyn.Move(levelHeight);
+        for (u16 c = 0; c < firstCol; ++c) dyn.Seek(levelHeight);   // Move's i8 stops at 127 rows
         const u16 nMt  = static_cast<u16>((nTileCols + 1) >> 1);
 
         for (u16 c = 0; c < nMt; ++c) {
             { u8* t = prev; prev = col; col = t; }   // col: this column; prev: the one before
             for (u8 r = 0; r < levelHeight; ++r) {
                 const u8 d = dyn.Fetch();
-                col[r] = d ? d : stat[r];
+                if (const u8 i = static_cast<u8>(r - firstRow); i < nRows) col[i] = d ? d : stat[r];
                 dyn.Move(1);
             }
             stat += levelHeight;
@@ -161,13 +161,13 @@ namespace demo::level {
                 const u16 x = static_cast<u16>(c * 2 + h);
                 if (x >= nTileCols) break;
                 for (u8 t = 0; t < nRows * 2; ++t)
-                    tiles[t] = MetatileTile(col[firstRow + (t >> 1)], h, t & 1);
+                    tiles[t] = MetatileTile(col[t >> 1], h, t & 1);
                 WriteTileRunNow(x, kLevelNtRow, tiles, static_cast<u8>(nRows * 2));
             }
 
             if ((c & 1) || c + 1 == nMt) {   // pair complete (or the lone last column)
-                const u8* l = (c & 1) ? prev + firstRow : col + firstRow;
-                const u8* r = (c & 1) ? col + firstRow : nullptr;
+                const u8* l = (c & 1) ? prev : col;
+                const u8* r = (c & 1) ? col : nullptr;
                 const u16 x = static_cast<u16>((c & ~1u) * 2);
                 for (u16 y = kFirstAttrRow; y < kLevelNtRow + nRows * 2; y = NextAttrRow(y)) {
 #ifdef TARGET_NES
@@ -247,7 +247,7 @@ namespace demo::level {
     // Pending entries missing the view, nearest row first: built once a frame
     // in the ring bank. Urgency can't change within a pass, so the build
     // works down it instead of rescanning.
-    static u8 urgentList[levelHeight + 2];
+    static u8 urgentList[kRingSlotsMax + 2];
     static u8 urgentCount, urgentNext;
 
     // The palette each ring slot shows at each ring metatile column, recorded
@@ -260,7 +260,7 @@ namespace demo::level {
     constexpr u8 kPalCols = 128;
     AI static u8 PalPos(const u16 m) { return static_cast<u8>(m % (RingTiles() >> 1)); }
 #endif
-    static u8 palMap[levelHeight][kPalCols];
+    static u8 palMap[kRingSlotsMax][kPalCols];
     static u8 palDirty[kPalCols];   // == palGen: this chunk changed that column's palette
     static u8 palGen;
 
@@ -347,13 +347,13 @@ namespace demo::level {
     // Pending rewrites. Entry e: slot e, or past the ring the copy of slot 0
     // (then of the last slot). Each keeps the one run of tile columns
     // [doneL, doneR) already rewritten; empty when the two are equal.
-    constexpr u8 kEntryCap = levelHeight + 2;
+    constexpr u8 kEntryCap = kRingSlotsMax + 2;
     static bool pend[kEntryCap];
     static bool enterTop[kEntryCap];    // entered above the view: its bottom tile row shows first
     static u16  doneL[kEntryCap], doneR[kEntryCap];
     static u8   oldRow[kEntryCap];      // row VRAM held there before, kNoRow if mixed
     static u8   nPending;
-    static u8   slotVram[levelHeight];  // row whole in VRAM per slot, kNoRow once touched
+    static u8   slotVram[kRingSlotsMax];  // row whole in VRAM per slot, kNoRow once touched
 
     // The chunk being written: an entry's columns [chunkL, chunkR), parts in
     // order: the entering tile row, attributes (from its palettes), the other tile row.
@@ -390,7 +390,7 @@ namespace demo::level {
         lastCamX = cameraX;
 
         // The view's rows, spare slots split either side of it.
-        constexpr u8 S = RingSlots();
+        const u8 S = RingSlots();
         const i16 v0 = static_cast<i16>(cameraY >> 4);
         const i16 v1 = static_cast<i16>((cameraY + PlayfieldPx() - 1) >> 4);
         i16 t = static_cast<i16>(v0 - ((S - (v1 - v0 + 1)) >> 1));
@@ -545,7 +545,7 @@ namespace demo::level {
 
     // One op of the column job; false when the batch is full.
     NI COLS static bool ColumnStep() {
-        constexpr u8 rows = RingSlots() * 2;
+        const u8 rows = static_cast<u8>(RingSlots() * 2);
         if (jobRow < rows) {
             const u8 fit = FitTilesC();
             if (!fit || cpuLeft < kCyclesColRun) return false;
@@ -755,7 +755,7 @@ namespace demo::level {
 
     // Moves the resident rows with the camera, the spare slot on ringSpareBelow's side.
     NI RING static void UpdateRing() {
-        constexpr u8 S = RingSlots();
+        const u8 S = RingSlots();
         if (S >= levelHeight) return;   // the whole level is resident
         const u16 cy = cameraY;
         const i16 v0 = static_cast<i16>(cy >> 4);
@@ -809,7 +809,7 @@ namespace demo::level {
 
     // A copy coming into use is rewritten whole; one leaving it is dropped.
     NI RING static void UpdateCopies() {
-        constexpr u8 S = RingSlots();
+        const u8 S = RingSlots();
         if (!HasCopy(0)) return;
         const u8 v0 = static_cast<u8>(cameraY >> 4);
         const u8 v1 = static_cast<u8>((cameraY + PlayfieldPx() - 1) >> 4);
@@ -853,7 +853,7 @@ namespace demo::level {
         if (r <= l) return;
         const u8 v0 = static_cast<u8>(cameraY >> 4);
         const u8 v1 = static_cast<u8>((cameraY + PlayfieldPx() - 1) >> 4);
-        u8 dists[levelHeight + 2];
+        u8 dists[kEntryCap];
         for (u8 e = 0; e < kEntryCap; ++e) {
             if (!pend[e]) continue;
             ++prepareUnits;

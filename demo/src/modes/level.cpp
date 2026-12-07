@@ -103,6 +103,26 @@ namespace demo::level {
     FIXED static u8 VBlankIrqRow() { return video::Is50Hz() ? 238 : 236; }
     static FIXED void VBlankIrqHandler();
 
+#ifdef TARGET_NES
+    // The frame wait in play. If the IRQ chain ever stops (an IRQ armed and
+    // never clocked), vblank never comes; after ~3 frames, do its work here:
+    // it waits for the vblank flag itself and re-arms the HUD, restarting the chain.
+    constexpr u16 kChainWatchdog = 6000;   // spins of ~15 cycles
+    static FIXED void WaitForVBlankWork() {
+#pragma clang loop unroll(disable)
+        for (u16 n = kChainWatchdog; !irq::nmi_done; ) {
+            if (!--n) {
+                irq::DisableInterrupts();
+                VBlankIrqHandler();
+                irq::EnableInterrupts();
+            }
+        }
+        irq::nmi_done = false;
+    }
+#else
+    static void WaitForVBlankWork() { video::WaitForPresent(); }
+#endif
+
     // NES counts the latch from the split row; elsewhere y = viewport_py() means VBlank.
     // PAL's split lands a row later, so it counts one less or it misses vblank.
     AI static void ScheduleVBlankIrq(const u16 fromRow) {
@@ -316,7 +336,7 @@ namespace demo::level {
                 vblankReserve = VBlankExtras();
                 { profile(StreamPrepare); mmc3::CallInBlock<ring_tag>([] { StreamPrepare(); }); }
                 { profile(StreamColumns); StreamBatch(); }
-                video::WaitForPresent();
+                WaitForVBlankWork();
             }
 
             // Stop the IRQ chain and blank the screen, as the title does before setup.

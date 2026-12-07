@@ -14,13 +14,17 @@ using namespace br0::intsh;
 #endif
 
 namespace demo::level {
-    // Fixed level height, in metatile rows. kHudPx is the HUD's screen height,
-    // and the band world Y keeps above the level.
-    constexpr auto levelHeight = 28;
+    // Each level's height, in metatile rows: set by LoadLevel. Arrays that hold
+    // a whole column are sized by the tallest exported level. kHudPx is the
+    // HUD's screen height, and the band world Y keeps above the level.
+    constexpr u8 kHeight_1_1 =
+        #include "../../../tiled/include/1-1_h"
+    ;
+    constexpr u8 kMaxLevelHeight = kHeight_1_1;   // the tallest of the levels above
+    extern u8 levelHeight;
     constexpr i16 kHudRows = 2;   // metatile rows
     constexpr u8  kLevelNtRow    = kHudRows * 2;       // title preview: nametable row of level tile row 0
     constexpr u16 kHudPx         = kHudRows * 16;
-    static_assert(levelHeight <= 32, "ring dirty masks are 32 bits");
 
 #if defined(TARGET_NES) && ALTERNATIVE_NAMETABLE != 1
 #error "the level needs four-screen nametables: the HUD lives in the bottom pages"
@@ -45,8 +49,11 @@ namespace demo::level {
     constexpr bool kWrapCopies = false;   // IRQs land exactly: every wrap is a split
 #endif
     constexpr u16 PagePx()    { return static_cast<u16>(PageRows() * 8); }
-    constexpr u8  RingSlots() { return PageRows() / 2 < levelHeight ? static_cast<u8>(PageRows() / 2) : levelHeight; }
-    constexpr u16 RingPx()    { return static_cast<u16>(RingSlots() * 16); }
+    // Slots: half a page's tile rows, fewer for a level shorter than that (set by LoadLevel).
+    constexpr u8  kRingSlotsMax = static_cast<u8>(PageRows() / 2);
+    extern u8 ringSlots;
+    AI inline u8  RingSlots() { return ringSlots; }
+    AI inline u16 RingPx()    { return static_cast<u16>(RingSlots() * 16); }
     constexpr u16 kCopyBand   = 16;      // px of wrap a slot copy covers
 
     constexpr u8  kHudPageRow = 4;       // clear of slot 0's copy, and attribute-aligned
@@ -103,7 +110,7 @@ namespace demo::level {
 #endif
     }
     AI inline u16 MaxCameraY() {
-        constexpr u16 levelPx = levelHeight * 16;
+        const u16 levelPx = static_cast<u16>(levelHeight * 16);
         return levelPx > PlayfieldPx() ? static_cast<u16>(levelPx - PlayfieldPx()) : 0;
     }
 

@@ -19,15 +19,10 @@ namespace demo::level {
 #define colmap_cold
 #endif
 
-colmap_cold u8  ViewMap[kColMapWidth * levelHeight];
+colmap_cold u8  ViewMap[kColMapWidth * kMaxLevelHeight];
 colmap_cold u16 ColMapBaseCol;
 colmap_cold u8  ColMapOrigin;
 
-static constexpr std::array<u16, kColMapWidth> kSlotOffset = []() constexpr {
-    std::array<u16, kColMapWidth> a{};
-    for (u8 i = 0; i < kColMapWidth; i++) a[i] = static_cast<u16>(i * levelHeight);
-    return a;
-}();
 
 namespace {
     colmap_cold Cursor        colLeftStat;
@@ -44,7 +39,7 @@ namespace {
     colmap_cold u16 ColMapMaxBase;
 
     colmap_cold u16 ColMapBasePx;                   // ColMapBaseCol * 16
-    colmap_cold u8* SlotCol[kColMapWidth];          // ViewMap + kSlotOffset[slot]
+    colmap_cold u8* SlotCol[kColMapWidth];          // ViewMap + slot * levelHeight; ColMapSeed sets them
 
     constexpr u8 kNoSlot = 0xFF;
 }
@@ -58,7 +53,7 @@ colmap_cold static CoinGate coinGate[2];
 // A run at a time: a coin is a run of one and air merges into long runs, so the
 // run bookkeeping is paid a few times per column, not per cell.
 NI LEVEL_CODE void ColMapStamp(const u8 slot, Cursor& stat, DynamicCursor& dyn) {
-    u8* col = ViewMap + kSlotOffset[slot];
+    u8* col = SlotCol[slot];
 
     ColStatBase[slot] = stat.dp;
     ColRunLen[slot]   = dyn.lp;
@@ -115,7 +110,7 @@ NI LEVEL_CODE void ColMapSeed(const u16 leftCol, Cursor stat, DynamicCursor dyn)
     cexpr(TARGET_NES) auto width = ColMapWidth();
     #pragma clang loop unroll(disable)   // unrolled, this was 4.6KB of level-code bank
     for (u8 i = 0; i < width; i++) {
-        SlotCol[i] = ViewMap + kSlotOffset[i];
+        SlotCol[i] = ViewMap + i * levelHeight;
         ColMapStamp(i, stat, dyn);     // leaves stat/dyn at the next column
     }
     colRightStat = stat;               // first column past the window, row 0
@@ -223,7 +218,7 @@ struct CellBox { u8 a, b, rowT, rowB; };   // a, b: left/right slots, b == a for
 
 AI static bool BoxFor(const u16 px, const u16 py, const vec2<u8> &d, CellBox& box) {
     const u8 hi = static_cast<u8>(py >> 8);
-    if (hi >= 4) return false;                                     // far below the world
+    if (hi >= 16) return false;                                    // past 4096px: no level reaches it (255 rows)
     const u8 lo = static_cast<u8>(py);
     const u8 t  = static_cast<u8>(hi << 4 | lo >> 4);              // py >> 4
     const u8 tb = static_cast<u8>(t + (static_cast<u8>((lo & 15) + d.y - 1) >> 4));
