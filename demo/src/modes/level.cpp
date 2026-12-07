@@ -61,6 +61,13 @@ namespace demo::level {
     static atomic bool splitsReady;
     static FIXED void PrepareSplits();
 
+    // One batch: the view's rows, columns, then off-screen rows, each in its bank.
+    static void StreamBatch() {
+        mmc3::CallInBlock<stream_tag>([] { StreamRows(); });
+        mmc3::CallInBlock<cols_tag>([] { StreamCols(); });
+        mmc3::CallInBlock<stream_tag>([] { StreamTails(); });
+    }
+
     // Wrap IRQ latch, counted from the HUD split: fires as far ahead of wrapRow
     // as the HUD's IRQ fires ahead of kHudSplitRow, so the same delay lands it.
     FIXED static u8 WrapLatch(const u16 row) {
@@ -228,7 +235,11 @@ namespace demo::level {
         // The view and its lookahead, wherever the camera starts; the rest streams in play.
         mmc3::CallInBlock<level_code_tag>([] { ColMapSeedAt(cameraX >> 4); StreamSeed(0); });
         ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;   // its flush would split ours mid-address
-        mmc3::CallInBlock<stream_tag>([] { while (StreamColumns(), vramOpCount) FlushVRAMOps(); });
+        for (;;) {   // setup draws with rendering off: flush each batch as it's built
+            StreamBatch();
+            if (!vramOpCount) break;
+            FlushVRAMOps();
+        }
         ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
 
         suppressNmiScroll = false;
@@ -278,16 +289,18 @@ namespace demo::level {
 
                 mmc3::Call<UpdateActors>();
                 { profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
-                // This vblank's coin and palette writes come out of the batch's time.
-                vblankReserve = static_cast<u8>(CoinVRAMLen + CoinAttrLen * 3 + (palette::pending ? 28 : 0));
-                { profile(StreamPrepare); mmc3::CallInBlock<ring_tag>([] { StreamPrepare(); }); }
-                { profile(StreamColumns); mmc3::CallInBlock<stream_tag>([] { StreamColumns(); }); }
                 { profile(Audio);
                   mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); }); }
                 { profile(FeedOAM);
                   mmc3::Call<FeedOAM>(); }
-                profile_end(Frame);   // before the splits: after them it lands on the wait's spin loop
                 PrepareSplits();
+                profile_end(Frame);   // the frame's own work is done: streaming fills what's left
+
+                // Last, so a long batch can't hold the frame back: it stops at
+                // vblank and goes up at the next one.
+                vblankReserve = static_cast<u8>(CoinVRAMLen + CoinAttrLen * 3 + (palette::pending ? 28 : 0));
+                { profile(StreamPrepare); mmc3::CallInBlock<ring_tag>([] { StreamPrepare(); }); }
+                { profile(StreamColumns); StreamBatch(); }
                 video::WaitForPresent();
             }
 
@@ -366,7 +379,7 @@ namespace demo::level {
 #endif
     }
 
-    // Drains StreamColumns' batch: the NMI's job in play, setup's while it draws.
+    // Drains the stream batch: the NMI's job in play, setup's while it draws.
     FIXED void FlushVRAMOps() {
         if (const u8 n = vramOpCount) SHADOW(ppu::PPUMASK) {
             ppu::PPUMASK = 0;

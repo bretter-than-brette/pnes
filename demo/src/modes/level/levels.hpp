@@ -107,7 +107,7 @@ namespace demo::level {
         return levelPx > PlayfieldPx() ? static_cast<u16>(levelPx - PlayfieldPx()) : 0;
     }
 
-    // One vblank's VRAM writes, built by StreamColumns and drained by the NMI.
+    // One vblank's VRAM writes, built by StreamRows/Cols/Tails and drained by the NMI.
     // Op i: len > 0 is a run of len & 0x7F bytes, taken in order from VRAMData,
     // down a column, or across a row with kVRAMHoriz; len == 0 is one attribute
     // byte, VRAMOpVal. NES ops carry a ready PPU address; elsewhere tile x, y,
@@ -139,8 +139,11 @@ namespace demo::level {
     // Streams ring-height tile columns as the camera moves sideways, and rewrites
     // a slot across the drawn columns when it moves a row up or down.
     void StreamSeed(u16 drawnTileCols);
-    void StreamPrepare();   // ring bank: moves the resident rows; before StreamColumns
-    void StreamColumns();
+    void StreamPrepare();   // ring bank: moves the resident rows; first
+    // Then the batch, by bank: StreamRows and StreamTails (stream), StreamCols (cols), in that order.
+    void StreamRows();
+    void StreamCols();
+    void StreamTails();
 
     // Which side of the view the ring keeps its spare row: set by player 1's
     // motion, below in a fall, above while a jump can still come.

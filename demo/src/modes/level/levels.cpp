@@ -10,6 +10,7 @@
 #include <pnes/technology.hpp>
 
 #include "../level.hpp"         // cameraX, cameraY
+#include "../../main.hpp"        // frameCounter: streaming stops when vblank comes
 #include <pnes/logger.hpp>      // profile(): zero-cost labels for pnes.lua
 #include "../../types.hpp"
 using namespace br0::intsh;
@@ -193,7 +194,7 @@ namespace demo::level {
     static u8 nOps, nData;
 
     // Queues a run of len tiles at tile (x, y); its tiles go to VRAMData after.
-    NI STREAM static void PutRun(const u16 x, const u16 y, const u8 len) {
+    AI static void PutRunI(const u16 x, const u16 y, const u8 len) {
 #ifdef TARGET_NES
         const u16 a = NtAddr(x, y);
         VRAMOpHi[nOps] = static_cast<u8>(a >> 8);
@@ -208,8 +209,10 @@ namespace demo::level {
 #endif
         ++nOps;
     }
+    NI STREAM static void PutRun(const u16 x, const u16 y, const u8 len) { PutRunI(x, y, len); }
+    NI COLS static void PutRunC(const u16 x, const u16 y, const u8 len) { PutRunI(x, y, len); }
     // Queues the attribute byte over tile (x, y).
-    NI STREAM static void PutAttr(const u16 x, const u16 y, const u8 val);
+    NI COLS static void PutAttr(const u16 x, const u16 y, const u8 val);
     atomic u8 vramOpCount;
 
     // A batch's flush cost, in units of one tile byte (~23 cycles). NTSC: the
@@ -222,19 +225,39 @@ namespace demo::level {
     constexpr u8 kAttrCost    = 2;     // ~40 cycles: one attribute byte, address included
     u8 vblankReserve;
 
-    // CPU a pass's batch build may spend, in estimated hundreds of cycles. The
-    // VRAM budget caps writes, not the attribute checks and urgency scans that
-    // decide them, which ran passes past 1.5 frames. Estimates: tune by profiler.
-    // Measured: 120 spent ~20000 real cycles, so units run ~1.7x their names.
-    // 84 holds streaming to ~14000, a pass's worst to ~86% of a frame.
-    constexpr u8 kStreamCycles = 84;
-    constexpr u8 kCyclesScan   = 20;    // one UrgentEntry
-    constexpr u8 kCyclesAttr   = 13;    // one RowAttrAt
-    constexpr u8 kCyclesRun    = 2;     // a row tile run's setup
-    constexpr u8 kCyclesColRun = 18;    // a column tile run: measured 1792 slowest
-    constexpr u8 kCyclesStep   = 5;     // any trip round the build loop: measured ~500 of glue
-    constexpr u8 kCyclesClaim  = 20;    // claiming a column: PickColumn, BeginColumn's entry walk
+    // CPU a pass's batch build may spend, in units of 216 cycles: each charge is
+    // its step's slowest measured cost over 216, rounded up. Streaming runs
+    // last in a pass and stops when vblank comes, so this only aims the batch
+    // to finish first on most frames: the rest of a pass averages ~9000.
+    constexpr u8 kStreamCycles = 85;
+    static u8 prepareUnits;   // this frame's StreamPrepare, charged first: ~10 plus a unit per pending row scanned
+    constexpr u8 kCyclesAttr    = 3;    // a column attribute byte: 630 slowest
+    constexpr u8 kCyclesRowAttr = 2;    // a row attribute byte, from palMap: ~300
+    constexpr u8 kCyclesRun     = 3;    // a row tile run's setup; its tiles cost a unit per two (~120 each)
+    constexpr u8 kCyclesColRun  = 14;   // a column tile run: 2880 slowest
+    constexpr u8 kCyclesStep    = 3;    // any trip round the build loop: ~570 of glue
+    constexpr u8 kCyclesClaim   = 10;   // claiming a column: PickColumn, BeginColumn's entry walk
     static u8 cpuLeft;                  // a row tile costs 1
+
+    // Pending entries missing the view, nearest row first: built once a frame
+    // in the ring bank. Urgency can't change within a pass, so the build
+    // works down it instead of rescanning.
+    static u8 urgentList[levelHeight + 2];
+    static u8 urgentCount, urgentNext;
+
+    // The palette each ring slot shows at each ring metatile column, recorded
+    // as tiles are queued: a row's attribute bytes come from here, not from
+    // the level's columns.
+#ifdef TARGET_NES
+    constexpr u8 kPalCols = 32;
+    AI static u8 PalPos(const u16 m) { return static_cast<u8>(m & 31); }
+#else
+    constexpr u8 kPalCols = 128;
+    AI static u8 PalPos(const u16 m) { return static_cast<u8>(m % (RingTiles() >> 1)); }
+#endif
+    static u8 palMap[levelHeight][kPalCols];
+    static u8 palDirty[kPalCols];   // == palGen: this chunk changed that column's palette
+    static u8 palGen;
 
     constexpr u8  kNoRow = 0xFF;
     constexpr u16 kNoCol = 0xFFFF;
@@ -264,15 +287,14 @@ namespace demo::level {
         rb = s1 < RingSlots() && (!copy || HasCopy(s1)) ? RowOfSlotI(s1) : kNoRow;
     }
     // One out-of-line copy each for the stream bank.
-    NI STREAM static u8 Pal(const u8* col, const u8 row) { return PalI(col, row); }
     NI STREAM static u8 RowOfSlot(const u8 s) { return RowOfSlotI(s); }
     // The attribute byte of block b (copy: its bottom-page copy), halves from l and r.
-    NI STREAM static u8 BlockAttr(const u8 b, const bool copy, const u8* l, const u8* r) {
+    NI COLS static u8 BlockAttr(const u8 b, const bool copy, const u8* l, const u8* r) {
         u8 rt, rb;
         BlockRowsI(b, copy, rt, rb);
-        return static_cast<u8>(Pal(l, rt) | Pal(r, rt) << 2 | Pal(l, rb) << 4 | Pal(r, rb) << 6);
+        return static_cast<u8>(PalI(l, rt) | PalI(r, rt) << 2 | PalI(l, rb) << 4 | PalI(r, rb) << 6);
     }
-    NI STREAM static void PutAttr(const u16 x, const u16 y, const u8 val) {
+    NI COLS static void PutAttr(const u16 x, const u16 y, const u8 val) {
 #ifdef TARGET_NES
         const u16 a = AtAddr(x, y);
         VRAMOpHi[nOps] = static_cast<u8>(a >> 8);
@@ -328,7 +350,7 @@ namespace demo::level {
     static u8   slotVram[levelHeight];  // row whole in VRAM per slot, kNoRow once touched
 
     // The chunk being written: an entry's columns [chunkL, chunkR), parts in
-    // order: attributes, the entering tile row, the other tile row.
+    // order: the entering tile row, attributes (from its palettes), the other tile row.
     static bool chunkActive, chunkUrgent;
 
     // Whether slot 0's copy (then the last slot's) is in use: within a row of
@@ -356,6 +378,7 @@ namespace demo::level {
         drawnR = drawnTileCols;
         jobActive = chunkActive = false;
         copyLive[0] = copyLive[1] = true;   // setup draws them; the first frame sorts it out
+        urgentCount = urgentNext = 0;
         for (bool& b : pend) b = false;
         nPending = 0;
         lastCamX = cameraX;
@@ -378,18 +401,18 @@ namespace demo::level {
         vramOpCount = 0;
     }
 
-    NI STREAM static const u8* ColPtr(const u16 m) {
+    NI COLS static const u8* ColPtr(const u16 m) {
         return m == kNoCol ? nullptr : ColMapColumn(m);
     }
     // Resolves the job's column pointers; the collision window can slide between frames.
-    NI STREAM static void Bind() {
+    NI COLS static void Bind() {
         jobSrc  = ColPtr(jobCol >> 1);
         jobPalL = ColPtr(jobAttrL);
         jobPalR = ColPtr(jobAttrR);
     }
 
     // The world metatile column the ring shows at m's place, kNoCol if none.
-    NI STREAM static u16 ShownCol(const u16 m) {
+    NI COLS static u16 ShownCol(const u16 m) {
         const u16 ring = static_cast<u16>(RingTiles() >> 1);
         const u16 cands[3] = { m, static_cast<u16>(m - ring), static_cast<u16>(m + ring) };
         for (const u16 c : cands) {
@@ -401,7 +424,7 @@ namespace demo::level {
 
     // Which world metatile column the nametable shows for half h of column c's
     // pair: c's own, else the one ShownCol finds (claims are narrower than the ring).
-    NI STREAM static u16 HalfOwner(const u16 c, const u16 h) {
+    NI COLS static u16 HalfOwner(const u16 c, const u16 h) {
         return h == c >> 1 ? h : ShownCol(h);
     }
 
@@ -421,7 +444,7 @@ namespace demo::level {
     }
 
     // The next tile column the camera wants claimed, if any.
-    NI STREAM static bool PickColumn(u16& col, bool& right) {
+    NI COLS static bool PickColumn(u16& col, bool& right) {
         const u16 c  = static_cast<u16>((cameraX + 7) >> 3);   // first unclipped tile
         const u8 look = lookTiles;
         u16 dL = c > look ? static_cast<u16>(c - look) : 0;
@@ -445,7 +468,7 @@ namespace demo::level {
     }
 
     // Claims col as the job, evicting the slot's old column.
-    NI STREAM static void BeginColumn(const u16 col, const bool right) {
+    NI COLS static void BeginColumn(const u16 col, const bool right) {
         const u16 ring = RingTiles();
         if (right) {
             if (col + 1 > ring && drawnL < col + 1 - ring) drawnL = static_cast<u16>(col + 1 - ring);
@@ -480,12 +503,14 @@ namespace demo::level {
         }
     }
 
-    NI STREAM static u8 FitTiles() {
+    AI static u8 FitTilesI() {
         if (nOps >= kVRAMOps || budget <= kRunCost) return 0;
         const u8 fit  = static_cast<u8>(budget - kRunCost);
         const u8 room = static_cast<u8>(kVRAMData - nData);
         return fit < room ? fit : room;
     }
+    NI STREAM static u8 FitTiles() { return FitTilesI(); }
+    NI COLS static u8 FitTilesC() { return FitTilesI(); }
 
     // Tiles of level tile rows [row, row + n) into VRAMData[d...], a metatile (two rows) per step.
     AI static void FillRun(const u8* Top, const u8* Bot, const u8* src, u8 row, u8 d, u8 n) {
@@ -500,9 +525,9 @@ namespace demo::level {
     }
 
     // Queues n tiles down the job's column from nametable row y: level tile rows from lt.
-    NI STREAM static void EmitColRun(const u16 y, const u8 lt, const u8 n) {
+    NI COLS static void EmitColRun(const u16 y, const u8 lt, const u8 n) {
         profile(SColRun);
-        PutRun(jobCol, y, n);
+        PutRunC(jobCol, y, n);
         const u8* src = jobSrc;
         const u8 d = nData;
         if (!src) {
@@ -512,12 +537,19 @@ namespace demo::level {
             FillRun(odd ? Metatiles_BL.data() : Metatiles_UL.data(),
                     odd ? Metatiles_BR.data() : Metatiles_UR.data(), src, lt, d, n);
         }
+        if (y < PageRows()) {   // the ring's own rows: record their palettes
+            u8* p = &palMap[y >> 1][PalPos(jobCol >> 1)];
+            u8 k = static_cast<u8>(((y + n + 1) >> 1) - (y >> 1));   // slots touched
+            u8 r = static_cast<u8>(lt >> 1);
+            #pragma clang loop unroll(disable)
+            for (; k; --k, ++r, p += kPalCols) *p = PalI(src, r);
+        }
         nData = static_cast<u8>(d + n);
         budget = static_cast<u8>(budget - kRunCost - n);
     }
 
     // Queues attribute block i of the job's pair: ring blocks, then slot 0's and the last slot's copies.
-    NI STREAM static void EmitColAttr(const u8 i) {
+    NI COLS static void EmitColAttr(const u8 i) {
         profile(SColAttr);
         const u8 nb = AttrBlocks();
         const bool copy = i >= nb;
@@ -526,24 +558,24 @@ namespace demo::level {
     }
 
     // One op of the column job; false when the batch is full.
-    NI STREAM static bool ColumnStep() {
+    NI COLS static bool ColumnStep() {
         constexpr u8 rows = RingSlots() * 2;
         if (jobRow < rows) {
-            const u8 fit = FitTiles();
+            const u8 fit = FitTilesC();
             if (!fit || cpuLeft < kCyclesColRun) return false;
             cpuLeft = static_cast<u8>(cpuLeft - kCyclesColRun);
             const u8 s   = static_cast<u8>(jobRow >> 1);
             const u8 end = s < ringTopSlot ? static_cast<u8>(ringTopSlot * 2) : rows;   // rows run on to here
             u8 n = static_cast<u8>(end - jobRow);
             if (n > fit) n = fit;
-            EmitColRun(jobRow, static_cast<u8>(RowOfSlot(s) * 2 + (jobRow & 1)), n);
+            EmitColRun(jobRow, static_cast<u8>(RowOfSlotI(s) * 2 + (jobRow & 1)), n);
             jobRow = static_cast<u8>(jobRow + n);
         } else if (jobCopy < 2) {
             const u8 s = jobCopy ? static_cast<u8>(RingSlots() - 1) : 0;
             if (HasCopy(s) && copyLive[jobCopy]) {
-                if (FitTiles() < 2 || cpuLeft < kCyclesColRun) return false;
+                if (FitTilesC() < 2 || cpuLeft < kCyclesColRun) return false;
                 cpuLeft = static_cast<u8>(cpuLeft - kCyclesColRun);
-                EmitColRun(static_cast<u16>(PageRows() + s * 2), static_cast<u8>(RowOfSlot(s) * 2), 2);
+                EmitColRun(static_cast<u16>(PageRows() + s * 2), static_cast<u8>(RowOfSlotI(s) * 2), 2);
             }
             ++jobCopy;
         } else if (jobAttr < JobAttrEnd()) {
@@ -618,6 +650,10 @@ namespace demo::level {
         chunkR = cr;
         chunkX = cl;
         chunkPart = 0;
+        if (++palGen == 0) {   // wrapped: no stale marks may match
+            for (u8& d : palDirty) d = 0;
+            palGen = 1;
+        }
         rowSlot = EntrySlot(e);
         rowCopy = e >= RingSlots();
         rowOld  = oldRow[e];
@@ -637,9 +673,14 @@ namespace demo::level {
         u16 m = static_cast<u16>(x >> 1);
         u8* out = VRAMData + d;
         bool right = x & 1;
+        u8* const pals = palMap[rowSlot];
+        #pragma clang loop unroll(disable)
         while (out != end) {
-            const u8* col = ColPtr(m++);   // out of line: ColMapColumn inlines large
+            const u8* col = ColMapColumn(m);   // straight to the window: m is never kNoCol here
             const u8 mt = col ? col[row] : 0;
+            const u8 pos = PalPos(m++);
+            const u8 pal = col ? static_cast<u8>(Metatiles_ATTR[mt] & MetatilePaletteMask) : 0;
+            if (pals[pos] != pal) { pals[pos] = pal; palDirty[pos] = palGen; }
             if (!right) { *out++ = col ? lt[mt] : 0; if (out == end) break; }
             *out++ = col ? rt[mt] : 0;
             right = false;
@@ -649,47 +690,39 @@ namespace demo::level {
         budget = static_cast<u8>(budget - kRunCost - n);
     }
 
-    // The chunk's attribute byte over tile columns [g, g + 4), its quadrant
-    // rows rt and rb; changed: VRAM may differ (false when the palettes match
-    // the old row's, or nothing shows).
-    NI STREAM static u8 RowAttrAt(const u16 g, const u8 rt, const u8 rb, bool& changed) {
-        profile(SRowAttrByte);
-        const u16 m0 = ShownCol(static_cast<u16>(g >> 1));
-        const u16 m1 = ShownCol(static_cast<u16>((g >> 1) + 1));
-        const u8* l = ColPtr(m0);
-        const u8* r = ColPtr(m1);
-        const u8 lt = Pal(l, rt), rtp = Pal(r, rt), lb = Pal(l, rb), rbp = Pal(r, rb);
-        const bool odd = rowSlot & 1;
-        changed = (m0 != kNoCol || m1 != kNoCol) &&
-                  (rowOld == kNoRow || Pal(l, rowOld) != (odd ? lb : lt) || Pal(r, rowOld) != (odd ? rbp : rtp));
-        return static_cast<u8>(lt | rtp << 2 | lb << 4 | rbp << 6);
-    }
-
     // One step of the chunk; false when the batch is full.
     NI STREAM static bool ChunkStep() {
-        if (chunkPart == 0) {   // attributes first, as runs across: the old row is off-screen
+        if (chunkPart == 1) {   // attributes, from the palettes the entering row recorded
             const u16 g = static_cast<u16>(chunkX & ~3u);
-            if (g >= chunkR) { chunkPart = 1; chunkX = chunkL; return true; }
+            if (g >= chunkR) { chunkPart = 2; chunkX = chunkL; return true; }
             const u8 fit = FitTiles();
-            if (!fit || cpuLeft < kCyclesAttr) return false;
-            const u8 b = static_cast<u8>(rowSlot >> 1);
-            u8 rt, rb;
-            BlockRowsI(b, rowCopy, rt, rb);   // per run: the partner slot may have moved
+            if (!fit || cpuLeft < kCyclesRowAttr) return false;
+            const u8 b  = static_cast<u8>(rowSlot >> 1);
+            const u8 s0 = static_cast<u8>(b * 2), s1 = static_cast<u8>(s0 + 1);
+            const bool hasT  = !rowCopy || HasCopy(s0);   // else that quadrant shows palette 3
+            const bool hasB  = s1 < RingSlots() && (!rowCopy || HasCopy(s1));
+            const bool force = rowCopy || rowOld == kNoRow;   // VRAM's old palettes unknown
             const u16 page = static_cast<u16>(RingTiles() >> 1);
             u16 end = static_cast<u16>((g / page + 1) * page);   // attribute rows end at the page
             if (end > chunkR) end = chunkR;
-            // Each byte once: unchanged ones skipped up to the first change,
-            // then a run on to the page's end.
+            // Unchanged bytes skipped up to the first change, then a run on to the page's end.
             profile(SRowAttrs);
             u8* const out = VRAMData + nData;
             u16 first = g, x = g;
             u8 n = 0;
-            for (; x < end && n < fit && cpuLeft >= kCyclesAttr; x = static_cast<u16>(x + 4)) {
-                cpuLeft = static_cast<u8>(cpuLeft - kCyclesAttr);
-                bool changed;
-                const u8 v = RowAttrAt(x, rt, rb, changed);
-                if (!n && !changed) { first = static_cast<u16>(x + 4); continue; }
-                out[n++] = v;
+            const u8* const top = hasT ? palMap[s0] : nullptr;
+            const u8* const bot = hasB ? palMap[s1] : nullptr;
+            #pragma clang loop unroll(disable)
+            for (; x < end && n < fit && cpuLeft >= kCyclesRowAttr; x = static_cast<u16>(x + 4)) {
+                cpuLeft = static_cast<u8>(cpuLeft - kCyclesRowAttr);
+                const u8 p0 = PalPos(x >> 1), p1 = PalPos((x >> 1) + 1);
+                if (!n && !force && palDirty[p0] != palGen && palDirty[p1] != palGen) {
+                    first = static_cast<u16>(x + 4);
+                    continue;
+                }
+                const u8 t = top ? static_cast<u8>(top[p0] | top[p1] << 2) : 0x0F;
+                const u8 v = bot ? static_cast<u8>(bot[p0] << 4 | bot[p1] << 6) : 0xF0;
+                out[n++] = static_cast<u8>(t | v);
             }
             if (n) {
                 PutAttrRun(first, static_cast<u16>(b * 4 + CopyRows(rowCopy)), n);
@@ -702,7 +735,7 @@ namespace demo::level {
         const u16 x   = chunkX < drawnL ? drawnL : chunkX;   // claims shrink as the camera moves
         const u16 end = chunkR < drawnR ? chunkR : drawnR;
         if (x >= end) {
-            if (++chunkPart < 3) { chunkX = chunkL; return true; }
+            if (chunkPart == 0) { chunkPart = 1; chunkX = chunkL; return true; }   // attributes next
             const u8 e = chunkEntry;   // done: the run grows by the chunk
             if (chunkL < doneL[e]) doneL[e] = chunkL;
             if (chunkR > doneR[e]) doneR[e] = chunkR;
@@ -718,9 +751,10 @@ namespace demo::level {
         if (n > pageEnd - x) n = static_cast<u16>(pageEnd - x);
         if (n > fit) n = fit;
         if (cpuLeft <= kCyclesRun) return false;
-        if (n > cpuLeft - kCyclesRun) n = static_cast<u16>(cpuLeft - kCyclesRun);
-        cpuLeft = static_cast<u8>(cpuLeft - kCyclesRun - n);
-        const bool bottom = (chunkPart == 1) == enterTop[chunkEntry];   // the entering tile row first
+        const u16 cpuN = static_cast<u16>((cpuLeft - kCyclesRun) * 2);   // a unit per two tiles
+        if (n > cpuN) n = cpuN;
+        cpuLeft = static_cast<u8>(cpuLeft - kCyclesRun - ((n + 1) >> 1));
+        const bool bottom = (chunkPart == 0) == enterTop[chunkEntry];   // the entering tile row first
         EmitRowRun(x, static_cast<u8>(n), bottom);
         chunkX = static_cast<u16>(x + n);
         return true;
@@ -761,40 +795,6 @@ namespace demo::level {
         }
     }
 
-    // The pending entry missing part of the view whose row is nearest it; 0xFF if none.
-    NI STREAM static u8 UrgentEntry(u16& l, u16& r) {
-        profile(SUrgentScan);
-        ViewCols(l, r);
-        const u8 v0 = static_cast<u8>(cameraY >> 4);
-        const u8 v1 = static_cast<u8>((cameraY + PlayfieldPx() - 1) >> 4);
-        u8 best = 0xFF, bestD = 0xFF;
-        for (u8 e = 0; nPending && e < kEntryCap; ++e) {
-            if (!pend[e] || !Misses(e, l, r)) continue;
-            const u8 s    = EntrySlot(e);
-            const u8 row  = RowOfSlot(s);
-            u8 dist = row < v0 ? static_cast<u8>(v0 - row) : (row > v1 ? static_cast<u8>(row - v1) : 0);
-            if (HasCopy(s)) {
-                const u8 edge = s ? v0 : v1;   // slot 0's copy shows as the bottom row, the last slot's as the top
-                if (e >= RingSlots()) {
-                    dist = row > edge ? static_cast<u8>(row - edge) : static_cast<u8>(edge - row);
-                    if (dist > 1) continue;    // further off, a tail
-                } else if (s ? row <= edge : row >= edge) {
-                    ++dist;                    // there the copy shows; the slot a row later
-                }
-            }
-            if (dist < bestD) { bestD = dist; best = e; }
-        }
-        return best;
-    }
-
-    // Covers the view for the most pressing entry; false if every entry does.
-    NI STREAM static bool StartUrgent() {
-        cpuLeft = cpuLeft > kCyclesScan ? static_cast<u8>(cpuLeft - kCyclesScan) : 0;
-        u16 l, r;
-        const u8 e = UrgentEntry(l, r);
-        return e != 0xFF && BeginChunk(e, l, r, 0xFFFF, true);
-    }
-
     // Off-screen columns of a pending entry, when nothing else wants the batch.
     NI STREAM static bool StartTail() {
         profile(STailPick);
@@ -811,6 +811,7 @@ namespace demo::level {
         u8 rt, rb;
         BlockRowsI(b, copy, rt, rb);
         const u16 pm = static_cast<u16>(col & ~1u);
+        if (!copy) palMap[slot][PalPos(col)] = PalI(ColMapColumn(col), RowOfSlotI(slot));   // the reveal's
         const u8 v = AttrValueI(ColMapColumn(pm), ColMapColumn(static_cast<u16>(pm + 1)), rt, rb);
         const u16 y = static_cast<u16>(b * 4 + CopyRows(copy));
 #ifdef TARGET_NES
@@ -854,55 +855,120 @@ namespace demo::level {
         if (scrolling) { if (scrollRight) viewR = 0xFFFF; else viewL = 0; }
     }
 
+    // Fills urgentList: pending entries missing the view and margin, nearest
+    // row first (ties: lower entry first).
+    NI RING static void BuildUrgent() {
+        profile(SUrgentScan);
+        urgentCount = urgentNext = 0;
+        prepareUnits = 10;
+        if (!nPending) return;
+        const u16 l = viewL > drawnL ? viewL : drawnL;
+        const u16 r = viewR < drawnR ? viewR : drawnR;
+        if (r <= l) return;
+        const u8 v0 = static_cast<u8>(cameraY >> 4);
+        const u8 v1 = static_cast<u8>((cameraY + PlayfieldPx() - 1) >> 4);
+        u8 dists[levelHeight + 2];
+        for (u8 e = 0; e < kEntryCap; ++e) {
+            if (!pend[e]) continue;
+            ++prepareUnits;
+            if (!Misses(e, l, r)) continue;
+            const u8 s   = EntrySlot(e);
+            const u8 row = RowOfSlotI(s);
+            u8 dist = row < v0 ? static_cast<u8>(v0 - row) : (row > v1 ? static_cast<u8>(row - v1) : 0);
+            if (HasCopy(s)) {
+                const u8 edge = s ? v0 : v1;   // slot 0's copy shows as the bottom row, the last slot's as the top
+                if (e >= RingSlots()) {
+                    dist = row > edge ? static_cast<u8>(row - edge) : static_cast<u8>(edge - row);
+                    if (dist > 1) continue;    // further off, a tail
+                } else if (s ? row <= edge : row >= edge) {
+                    ++dist;                    // there the copy shows; the slot a row later
+                }
+            }
+            u8 i = urgentCount++;
+            while (i && dists[i - 1] > dist) { urgentList[i] = urgentList[i - 1]; dists[i] = dists[i - 1]; --i; }
+            urgentList[i] = e;
+            dists[i] = dist;
+        }
+    }
+
     NI RING void StreamPrepare() {
+        prepareUnits = 0;
         if (vramOpCount) return;   // last batch not uploaded yet
         UpdateView();
         UpdateRing();
         UpdateCopies();
         if (nPending) ClipDrawn();
+        BuildUrgent();
     }
 
-    NI STREAM void StreamColumns() {
-        if (vramOpCount) return;   // last batch not uploaded yet
+    // A pass's batch, in three phases by bank: the view's rows, then columns,
+    // then off-screen row work, each while budget and CPU last.
+    static bool streamBuilt;   // this pass builds a batch (the last one was uploaded)
+    static bool streamOn;      // budget and CPU remain for the next phase
+    static u8   streamFrame;   // frameCounter's low byte when this batch began
 
-        cpuLeft = kStreamCycles;
-        if (chunkActive && !chunkUrgent) {   // a tail yields to the view
-            cpuLeft = static_cast<u8>(cpuLeft - kCyclesScan);
-            u16 l, r;
-            if (UrgentEntry(l, r) != 0xFF) chunkActive = false;
+    // Vblank came while building: stop, and the batch goes up at the next one.
+    AI static bool VBlankCame() { return static_cast<u8>(frameCounter) != streamFrame; }
+
+    NI STREAM void StreamRows() {
+        streamBuilt = streamOn = !vramOpCount;   // last batch not uploaded yet: no batch
+        if (!streamOn) return;
+        streamFrame = static_cast<u8>(frameCounter);
+        cpuLeft = kStreamCycles > prepareUnits ? static_cast<u8>(kStreamCycles - prepareUnits) : 0;
+        if (chunkActive && !chunkUrgent && urgentCount) {   // a tail yields to the view
+            chunkActive = false;
+            oldRow[chunkEntry] = kNoRow;   // its tiles may be out without its attributes: rewrite them all
         }
-
         const u8 full = video::Is50Hz() ? kBatchBudgetPAL : kBatchBudget;
         budget = full > vblankReserve ? static_cast<u8>(full - vblankReserve) : 0;
         nOps = nData = 0;
-        if (jobActive) Bind();
-        // Urgency only changes when a chunk ends: rescanning before every
-        // column step cost more than the steps.
-        bool rescan = true;
         for (;;) {
-            if (cpuLeft < kCyclesStep) break;   // no step is free
+            if (cpuLeft < kCyclesStep || VBlankCame()) { streamOn = false; return; }   // no step is free
             cpuLeft = static_cast<u8>(cpuLeft - kCyclesStep);
             if (chunkActive) {
-                if (!ChunkStep()) break;
-                if (!chunkActive) rescan = true;
+                if (!ChunkStep()) { streamOn = false; return; }
                 continue;
             }
-            if (rescan && cpuLeft >= kCyclesScan) {
-                rescan = false;
-                if (StartUrgent()) continue;
-            }
+            if (urgentNext >= urgentCount) return;   // the view's rows are done: columns next
+            const u8 e = urgentList[urgentNext];     // nearest first
+            u16 l, r;
+            ViewCols(l, r);
+            if (pend[e] && Misses(e, l, r) && BeginChunk(e, l, r, 0xFFFF, true)) continue;
+            ++urgentNext;
+        }
+    }
+
+    NI COLS void StreamCols() {
+        if (!streamOn) return;
+        if (jobActive) Bind();   // the collision window may have slid since
+        for (;;) {
+            if (cpuLeft < kCyclesStep || VBlankCame()) { streamOn = false; return; }
+            cpuLeft = static_cast<u8>(cpuLeft - kCyclesStep);
             if (!jobActive) {
-                u16 col; bool right;
-                if (cpuLeft < kCyclesClaim) break;
+                if (cpuLeft < kCyclesClaim) { streamOn = false; return; }
                 cpuLeft = static_cast<u8>(cpuLeft - kCyclesClaim);
-                if (PickColumn(col, right)) BeginColumn(col, right);
-                else if (StartTail()) continue;
-                else break;
+                u16 col; bool right;
+                if (!PickColumn(col, right)) return;   // nothing to claim: off-screen work next
+                BeginColumn(col, right);
             }
             bool stepped;
             { profile(SColumnStep); stepped = ColumnStep(); }
-            if (!stepped) break;
+            if (!stepped) { streamOn = false; return; }
         }
-        vramOpCount = nOps;
+    }
+
+    NI STREAM void StreamTails() {
+        if (streamOn) {
+            for (;;) {
+                if (cpuLeft < kCyclesStep || VBlankCame()) break;
+                cpuLeft = static_cast<u8>(cpuLeft - kCyclesStep);
+                if (chunkActive) {
+                    if (!ChunkStep()) break;
+                    continue;
+                }
+                if (!StartTail()) break;
+            }
+        }
+        if (streamBuilt) vramOpCount = nOps;
     }
 }

@@ -34,7 +34,7 @@ MEMORY {
   /* LEVEL STREAMING: nametable column and row writes, per frame in play. */
   prg_rom_stream : ORIGIN = 0x000b8000, LENGTH = 0x2000  /* bank 10, window 1 */
   prg_rom_ring : ORIGIN = 0x000c8000, LENGTH = 0x2000  /* bank 11, window 1 */
-  prg_rom_empty_4 : ORIGIN = 0x000d8000, LENGTH = 0x2000  /* bank 12, window 1 */
+  prg_rom_cols : ORIGIN = 0x000d8000, LENGTH = 0x2000  /* bank 12, window 1 */
   prg_rom_empty_5 : ORIGIN = 0x000e8000, LENGTH = 0x2000  /* bank 13, window 1 */
   prg_rom_empty_6 : ORIGIN = 0x000f8000, LENGTH = 0x2000  /* bank 14, window 1 */
   prg_rom_empty_7 : ORIGIN = 0x00108000, LENGTH = 0x2000  /* bank 15, window 1 */
@@ -78,8 +78,8 @@ __space_origin_prg_rom_stream = ORIGIN(prg_rom_stream);
 __space_length_prg_rom_stream = LENGTH(prg_rom_stream);
 __space_origin_prg_rom_ring = ORIGIN(prg_rom_ring);
 __space_length_prg_rom_ring = LENGTH(prg_rom_ring);
-__space_origin_prg_rom_empty_4 = ORIGIN(prg_rom_empty_4);
-__space_length_prg_rom_empty_4 = LENGTH(prg_rom_empty_4);
+__space_origin_prg_rom_cols = ORIGIN(prg_rom_cols);
+__space_length_prg_rom_cols = LENGTH(prg_rom_cols);
 __space_origin_prg_rom_empty_5 = ORIGIN(prg_rom_empty_5);
 __space_length_prg_rom_empty_5 = LENGTH(prg_rom_empty_5);
 __space_origin_prg_rom_empty_6 = ORIGIN(prg_rom_empty_6);
@@ -132,7 +132,7 @@ SECTIONS {
   .prg_rom_title : { *(.prg_rom_title .prg_rom_title.*) } >prg_rom_title
   .prg_rom_stream : { *(.prg_rom_stream .prg_rom_stream.*) } >prg_rom_stream
   .prg_rom_ring : { *(.prg_rom_ring .prg_rom_ring.*) } >prg_rom_ring
-  .prg_rom_empty_4 : { *(.prg_rom_empty_4 .prg_rom_empty_4.*) } >prg_rom_empty_4
+  .prg_rom_cols : { *(.prg_rom_cols .prg_rom_cols.*) } >prg_rom_cols
   .prg_rom_empty_5 : { *(.prg_rom_empty_5 .prg_rom_empty_5.*) } >prg_rom_empty_5
   .prg_rom_empty_6 : { *(.prg_rom_empty_6 .prg_rom_empty_6.*) } >prg_rom_empty_6
   .prg_rom_empty_7 : { *(.prg_rom_empty_7 .prg_rom_empty_7.*) } >prg_rom_empty_7
@@ -191,7 +191,7 @@ OUTPUT_FORMAT {
   FULL(prg_rom_title)
   FULL(prg_rom_stream)
   FULL(prg_rom_ring)
-  FULL(prg_rom_empty_4)
+  FULL(prg_rom_cols)
   FULL(prg_rom_empty_5)
   FULL(prg_rom_empty_6)
   FULL(prg_rom_empty_7)
