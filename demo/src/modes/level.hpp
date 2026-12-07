@@ -38,6 +38,6 @@ namespace demo::level {
     void FeedOAM();
 
     void nmi_handler();
-    void FlushVRAMOps();   // drains the streamed VRAM batch; NMI, or setup with NMI off
+    void FlushVRAMOps(u8 units);   // drains the streamed VRAM batch, units' worth; NMI, or setup with NMI off
     void irq_handler();
 }

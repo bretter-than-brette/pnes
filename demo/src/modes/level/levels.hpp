@@ -115,14 +115,30 @@ namespace demo::level {
     constexpr u8 kVRAMOps  = 32;
     constexpr u8 kVRAMHoriz = 0x80;
     constexpr u8 kVRAMData = 96;
+    // Two batches, drained in turn: one builds while the other waits for its
+    // vblank, so a batch that runs into vblank costs the next nothing.
+    constexpr u8 kVRAMBufs = 2;
 #ifdef TARGET_NES
-    extern u8 VRAMOpHi[kVRAMOps], VRAMOpLo[kVRAMOps];
+    extern u8 VRAMOpHi[kVRAMBufs][kVRAMOps], VRAMOpLo[kVRAMBufs][kVRAMOps];
 #else
-    extern u16 VRAMOpX[kVRAMOps], VRAMOpY[kVRAMOps];
+    extern u16 VRAMOpX[kVRAMBufs][kVRAMOps], VRAMOpY[kVRAMBufs][kVRAMOps];
 #endif
-    extern u8 VRAMOpLen[kVRAMOps], VRAMOpVal[kVRAMOps];
-    extern u8 VRAMData[kVRAMData];
-    extern atomic u8 vramOpCount;   // written last; the NMI zeroes it once drained
+    extern u8 VRAMOpLen[kVRAMBufs][kVRAMOps], VRAMOpVal[kVRAMBufs][kVRAMOps];
+    extern u8 VRAMData[kVRAMBufs][kVRAMData];
+    extern atomic u8 vramOpCount[kVRAMBufs];   // per batch, written last; the drain zeroes it
+    extern atomic u8 vramFlushBuf;             // the batch the next drain takes
+    extern u8 vramDrainOp, vramDrainData;      // where a part-drained batch resumes
+    extern u8 vramBatchesQueued;               // batches ever queued, wrapping
+    extern atomic u8 vramBatchesDone;          // and fully drained (or dropped)
+
+    // Flush costs, in units of one tile byte (16 cycles in the drain's loop).
+    constexpr u8 kRunCost  = 8;   // ~125 cycles: fit check, address, polarity, loop entry and exit
+    constexpr u8 kAttrCost = 4;   // ~60 cycles: fit check, one attribute byte, address included
+    // Units one vblank's drain may spend when nothing else is owed. NTSC: the
+    // drain starts by ~line 246.5 and must end before the pre-render line; 76
+    // fills that exactly, 64 leaves ~2 lines for IRQ entry jitter.
+    constexpr u8 kVBlankUnits    = 64;
+    constexpr u8 kVBlankUnitsPAL = 200;
 
     // Tile columns streamed ahead of the view, off-screen. Moving fast
     // vertically, claims stop at kLookTilesFast: every row crossed before a

@@ -183,12 +183,17 @@ namespace demo::level {
 
     // --- Streaming -----------------------------------------------------------
 #ifdef TARGET_NES
-    u8 VRAMOpHi[kVRAMOps], VRAMOpLo[kVRAMOps];
+    u8 VRAMOpHi[kVRAMBufs][kVRAMOps], VRAMOpLo[kVRAMBufs][kVRAMOps];
 #else
-    u16 VRAMOpX[kVRAMOps], VRAMOpY[kVRAMOps];
+    u16 VRAMOpX[kVRAMBufs][kVRAMOps], VRAMOpY[kVRAMBufs][kVRAMOps];
 #endif
-    u8 VRAMOpLen[kVRAMOps], VRAMOpVal[kVRAMOps];
-    u8 VRAMData[kVRAMData];
+    u8 VRAMOpLen[kVRAMBufs][kVRAMOps], VRAMOpVal[kVRAMBufs][kVRAMOps];
+    u8 VRAMData[kVRAMBufs][kVRAMData];
+    atomic u8 vramFlushBuf;
+    u8 vramDrainOp, vramDrainData;
+    u8 vramBatchesQueued;
+    atomic u8 vramBatchesDone;
+    static u8 bb;   // the batch being built
 
     static u8 budget;
     static u8 nOps, nData;
@@ -197,15 +202,15 @@ namespace demo::level {
     AI static void PutRunI(const u16 x, const u16 y, const u8 len) {
 #ifdef TARGET_NES
         const u16 a = NtAddr(x, y);
-        VRAMOpHi[nOps] = static_cast<u8>(a >> 8);
-        VRAMOpLo[nOps] = static_cast<u8>(a);
+        VRAMOpHi[bb][nOps] = static_cast<u8>(a >> 8);
+        VRAMOpLo[bb][nOps] = static_cast<u8>(a);
 #else
-        VRAMOpX[nOps] = x;
-        VRAMOpY[nOps] = y;
+        VRAMOpX[bb][nOps] = x;
+        VRAMOpY[bb][nOps] = y;
 #endif
-        VRAMOpLen[nOps] = len;
+        VRAMOpLen[bb][nOps] = len;
 #ifndef TARGET_NES
-        VRAMOpVal[nOps] = 0;   // tiles
+        VRAMOpVal[bb][nOps] = 0;   // tiles
 #endif
         ++nOps;
     }
@@ -213,25 +218,25 @@ namespace demo::level {
     NI COLS static void PutRunC(const u16 x, const u16 y, const u8 len) { PutRunI(x, y, len); }
     // Queues the attribute byte over tile (x, y).
     NI COLS static void PutAttr(const u16 x, const u16 y, const u8 val);
-    atomic u8 vramOpCount;
+    atomic u8 vramOpCount[kVRAMBufs];
 
-    // A batch's flush cost, in units of one tile byte (~23 cycles). NTSC: the
-    // vblank IRQ at 236 starts the flush ~line 246; the HUD IRQ must be armed
-    // before the pre-render line's dot ~260. 60 units arms it ~line 259, ~2.5
-    // lines spare. PAL's vblank is far longer.
-    constexpr u8 kBatchBudget    = 60;
-    constexpr u8 kBatchBudgetPAL = 96;
-    constexpr u8 kRunCost     = 5;     // ~105 cycles: address, polarity, loop entry and exit
-    constexpr u8 kAttrCost    = 2;     // ~40 cycles: one attribute byte, address included
+    // A batch aims to fit one vblank beside what that vblank already owes; the
+    // drain enforces it, so a batch that misses just finishes a vblank later.
     u8 vblankReserve;
 
-    // CPU a pass's batch build may spend, in units of 216 cycles: each charge is
-    // its step's slowest measured cost over 216, rounded up. Streaming runs
-    // last in a pass and stops when vblank comes, so this only aims the batch
-    // to finish first on most frames: the rest of a pass averages ~9000.
-    constexpr u8 kStreamCycles = 85;
+    // CPU a pass's batch build may spend, in units of ~216 cycles. Streaming
+    // runs last and stops at vblank, but not before its minimum: a busy frame
+    // (two players) then runs late rather than the level falling behind the camera.
+    constexpr u8 kStreamCycles = 250;
+    // The minimum, by players and region: PAL moves further a frame, and one
+    // player's leftover time covers more of it.
+    constexpr u8 kStreamMin1P    = 40;
+    constexpr u8 kStreamMin2P    = 56;
+    constexpr u8 kStreamMin1PPAL = 48;
+    constexpr u8 kStreamMin2PPAL = 68;
+    static u8 stopAt;   // cpuLeft at or under this: the pass has had its minimum
     static u8 prepareUnits;   // this frame's StreamPrepare, charged first: ~10 plus a unit per pending row scanned
-    constexpr u8 kCyclesAttr    = 3;    // a column attribute byte: 630 slowest
+    constexpr u8 kCyclesAttr    = 1;    // a column attribute byte, from palMap
     constexpr u8 kCyclesRowAttr = 2;    // a row attribute byte, from palMap: ~300
     constexpr u8 kCyclesRun     = 3;    // a row tile run's setup; its tiles cost a unit per two (~120 each)
     constexpr u8 kCyclesColRun  = 14;   // a column tile run: 2880 slowest
@@ -258,6 +263,7 @@ namespace demo::level {
     static u8 palMap[levelHeight][kPalCols];
     static u8 palDirty[kPalCols];   // == palGen: this chunk changed that column's palette
     static u8 palGen;
+
 
     constexpr u8  kNoRow = 0xFF;
     constexpr u16 kNoCol = 0xFFFF;
@@ -288,23 +294,26 @@ namespace demo::level {
     }
     // One out-of-line copy each for the stream bank.
     NI STREAM static u8 RowOfSlot(const u8 s) { return RowOfSlotI(s); }
-    // The attribute byte of block b (copy: its bottom-page copy), halves from l and r.
-    NI COLS static u8 BlockAttr(const u8 b, const bool copy, const u8* l, const u8* r) {
-        u8 rt, rb;
-        BlockRowsI(b, copy, rt, rb);
-        return static_cast<u8>(PalI(l, rt) | PalI(r, rt) << 2 | PalI(l, rb) << 4 | PalI(r, rb) << 6);
+    // The attribute byte of block b over ring metatile columns p0 and p1, from
+    // palMap; copy: its bottom-page copy (quadrants it doesn't hold show palette 3).
+    AI static u8 MapAttr(const u8 b, const bool copy, const u8 p0, const u8 p1) {
+        const u8 s0 = static_cast<u8>(b * 2), s1 = static_cast<u8>(s0 + 1);
+        const u8 t = !copy || HasCopy(s0) ? static_cast<u8>(palMap[s0][p0] | palMap[s0][p1] << 2) : 0x0F;
+        const u8 v = s1 < RingSlots() && (!copy || HasCopy(s1))
+                   ? static_cast<u8>(palMap[s1][p0] << 4 | palMap[s1][p1] << 6) : 0xF0;
+        return static_cast<u8>(t | v);
     }
     NI COLS static void PutAttr(const u16 x, const u16 y, const u8 val) {
 #ifdef TARGET_NES
         const u16 a = AtAddr(x, y);
-        VRAMOpHi[nOps] = static_cast<u8>(a >> 8);
-        VRAMOpLo[nOps] = static_cast<u8>(a);
+        VRAMOpHi[bb][nOps] = static_cast<u8>(a >> 8);
+        VRAMOpLo[bb][nOps] = static_cast<u8>(a);
 #else
-        VRAMOpX[nOps] = static_cast<u16>(x & ~3u);
-        VRAMOpY[nOps] = y;
+        VRAMOpX[bb][nOps] = static_cast<u16>(x & ~3u);
+        VRAMOpY[bb][nOps] = y;
 #endif
-        VRAMOpLen[nOps] = 0;
-        VRAMOpVal[nOps] = val;
+        VRAMOpLen[bb][nOps] = 0;
+        VRAMOpVal[bb][nOps] = val;
         ++nOps;
         budget = static_cast<u8>(budget - kAttrCost);
     }
@@ -312,14 +321,14 @@ namespace demo::level {
     NI STREAM static void PutAttrRun(const u16 x, const u16 y, const u8 n) {
 #ifdef TARGET_NES
         const u16 a = AtAddr(x, y);
-        VRAMOpHi[nOps] = static_cast<u8>(a >> 8);
-        VRAMOpLo[nOps] = static_cast<u8>(a);
+        VRAMOpHi[bb][nOps] = static_cast<u8>(a >> 8);
+        VRAMOpLo[bb][nOps] = static_cast<u8>(a);
 #else
-        VRAMOpX[nOps] = static_cast<u16>(x & ~3u);
-        VRAMOpY[nOps] = y;
-        VRAMOpVal[nOps] = 1;   // attribute bytes, 4 tile columns apart
+        VRAMOpX[bb][nOps] = static_cast<u16>(x & ~3u);
+        VRAMOpY[bb][nOps] = y;
+        VRAMOpVal[bb][nOps] = 1;   // attribute bytes, 4 tile columns apart
 #endif
-        VRAMOpLen[nOps] = static_cast<u8>(n | kVRAMHoriz);
+        VRAMOpLen[bb][nOps] = static_cast<u8>(n | kVRAMHoriz);
         ++nOps;
     }
     AI static u16 CopyRows(const bool copy) { return copy ? PageRows() : 0; }
@@ -328,15 +337,12 @@ namespace demo::level {
     static u16 drawnL, drawnR;   // tile columns claimed in the nametable
 
     // The column being streamed: ring tile rows [jobRow, 2 * RingSlots()), its
-    // slot copies (jobCopy), then for an odd column (a metatile's second) its
+    // slot copies (jobCopy), then for the column completing its pair, the
     // pair's attribute blocks from jobAttr: the ring's, then the copies'.
     static bool jobActive;
     static u16  jobCol;
     static u8   jobRow, jobCopy, jobAttr;
-    static u16  jobAttrL, jobAttrR;   // metatile columns owning the pair's halves
-    static const u8* jobSrc;          // this frame's column data, and the pair's (nullptr: air)
-    static const u8* jobPalL;
-    static const u8* jobPalR;
+    static const u8* jobSrc;          // this frame's column data (nullptr: air)
 
     // Pending rewrites. Entry e: slot e, or past the ring the copy of slot 0
     // (then of the last slot). Each keeps the one run of tile columns
@@ -398,7 +404,10 @@ namespace demo::level {
             const u8 at = static_cast<u8>(s + ringTopSlot >= S ? s + ringTopSlot - S : s + ringTopSlot);
             slotVram[at] = r++;
         }
-        vramOpCount = 0;
+        vramOpCount[0] = vramOpCount[1] = 0;
+        bb = vramFlushBuf = 0;
+        vramDrainOp = vramDrainData = 0;
+        vramBatchesDone = vramBatchesQueued;   // dropped batches count as done
     }
 
     NI COLS static const u8* ColPtr(const u16 m) {
@@ -406,26 +415,7 @@ namespace demo::level {
     }
     // Resolves the job's column pointers; the collision window can slide between frames.
     NI COLS static void Bind() {
-        jobSrc  = ColPtr(jobCol >> 1);
-        jobPalL = ColPtr(jobAttrL);
-        jobPalR = ColPtr(jobAttrR);
-    }
-
-    // The world metatile column the ring shows at m's place, kNoCol if none.
-    NI COLS static u16 ShownCol(const u16 m) {
-        const u16 ring = static_cast<u16>(RingTiles() >> 1);
-        const u16 cands[3] = { m, static_cast<u16>(m - ring), static_cast<u16>(m + ring) };
-        for (const u16 c : cands) {
-            const u16 t = static_cast<u16>(c * 2 + 1);
-            if (t >= drawnL && t < drawnR) return c;
-        }
-        return kNoCol;
-    }
-
-    // Which world metatile column the nametable shows for half h of column c's
-    // pair: c's own, else the one ShownCol finds (claims are narrower than the ring).
-    NI COLS static u16 HalfOwner(const u16 c, const u16 h) {
-        return h == c >> 1 ? h : ShownCol(h);
+        jobSrc = ColPtr(jobCol >> 1);
     }
 
     AI static u16 WinL() { return static_cast<u16>(ColMapBaseCol * 2); }
@@ -481,14 +471,9 @@ namespace demo::level {
         jobCol   = col;
         jobRow   = 0;
         jobCopy  = kWrapCopies ? 0 : 2;
-        jobAttr  = static_cast<u8>(JobAttrEnd());
-        jobAttrL = jobAttrR = kNoCol;
-        if (col & 1) {
-            const u16 pm = static_cast<u16>((col >> 1) & ~1u);
-            jobAttrL = HalfOwner(col, pm);
-            jobAttrR = HalfOwner(col, static_cast<u16>(pm + 1));
-            jobAttr  = 0;
-        }
+        // The column completing its pair writes the pair's attributes: the odd
+        // one moving right, the even one moving left. palMap has both halves then.
+        jobAttr  = (col & 1) == right ? 0 : static_cast<u8>(JobAttrEnd());
         jobActive = true;
         Bind();
 
@@ -515,13 +500,13 @@ namespace demo::level {
     // Tiles of level tile rows [row, row + n) into VRAMData[d...], a metatile (two rows) per step.
     AI static void FillRun(const u8* Top, const u8* Bot, const u8* src, u8 row, u8 d, u8 n) {
         u8 mt = static_cast<u8>(row >> 1);
-        if (row & 1) { VRAMData[d++] = Bot[src[mt++]]; --n; }
+        if (row & 1) { VRAMData[bb][d++] = Bot[src[mt++]]; --n; }
         for (; n >= 2; n = static_cast<u8>(n - 2), d = static_cast<u8>(d + 2)) {
             const u8 m = src[mt++];
-            VRAMData[d] = Top[m];
-            VRAMData[d + 1] = Bot[m];
+            VRAMData[bb][d] = Top[m];
+            VRAMData[bb][d + 1] = Bot[m];
         }
-        if (n) VRAMData[d] = Top[src[mt]];
+        if (n) VRAMData[bb][d] = Top[src[mt]];
     }
 
     // Queues n tiles down the job's column from nametable row y: level tile rows from lt.
@@ -531,7 +516,7 @@ namespace demo::level {
         const u8* src = jobSrc;
         const u8 d = nData;
         if (!src) {
-            for (u8 i = 0; i < n; ++i) VRAMData[d + i] = 0;
+            for (u8 i = 0; i < n; ++i) VRAMData[bb][d + i] = 0;
         } else {   // one copy, tables picked here: the stream bank is full
             const bool odd = jobCol & 1;
             FillRun(odd ? Metatiles_BL.data() : Metatiles_UL.data(),
@@ -554,7 +539,8 @@ namespace demo::level {
         const u8 nb = AttrBlocks();
         const bool copy = i >= nb;
         const u8 b = !copy ? i : (i == nb ? 0 : static_cast<u8>((RingSlots() - 1) >> 1));
-        PutAttr(jobCol, static_cast<u16>(b * 4 + CopyRows(copy)), BlockAttr(b, copy, jobPalL, jobPalR));
+        const u16 pm = static_cast<u16>((jobCol >> 1) & ~1u);   // the pair's metatile columns, as the ring shows them
+        PutAttr(jobCol, static_cast<u16>(b * 4 + CopyRows(copy)), MapAttr(b, copy, PalPos(pm), PalPos(static_cast<u16>(pm + 1))));
     }
 
     // One op of the column job; false when the batch is full.
@@ -669,9 +655,9 @@ namespace demo::level {
         const u8* const lt = bottom ? Metatiles_UR.data() : Metatiles_UL.data();   // a metatile's left tile
         const u8* const rt = bottom ? Metatiles_BR.data() : Metatiles_BL.data();   // and its right
         u8 d = nData;
-        const u8* const end = VRAMData + d + n;
+        const u8* const end = VRAMData[bb] + d + n;
         u16 m = static_cast<u16>(x >> 1);
-        u8* out = VRAMData + d;
+        u8* out = VRAMData[bb] + d;
         bool right = x & 1;
         u8* const pals = palMap[rowSlot];
         #pragma clang loop unroll(disable)
@@ -707,7 +693,7 @@ namespace demo::level {
             if (end > chunkR) end = chunkR;
             // Unchanged bytes skipped up to the first change, then a run on to the page's end.
             profile(SRowAttrs);
-            u8* const out = VRAMData + nData;
+            u8* const out = VRAMData[bb] + nData;
             u16 first = g, x = g;
             u8 n = 0;
             const u8* const top = hasT ? palMap[s0] : nullptr;
@@ -893,7 +879,7 @@ namespace demo::level {
 
     NI RING void StreamPrepare() {
         prepareUnits = 0;
-        if (vramOpCount) return;   // last batch not uploaded yet
+        if (vramOpCount[bb]) return;   // both batches still waiting
         UpdateView();
         UpdateRing();
         UpdateCopies();
@@ -908,18 +894,28 @@ namespace demo::level {
     static u8   streamFrame;   // frameCounter's low byte when this batch began
 
     // Vblank came while building: stop, and the batch goes up at the next one.
-    AI static bool VBlankCame() { return static_cast<u8>(frameCounter) != streamFrame; }
+    // Time to stop: vblank came and the pass has had its minimum.
+    AI static bool VBlankCame() {
+        return static_cast<u8>(frameCounter) != streamFrame && cpuLeft <= stopAt;
+    }
 
     NI STREAM void StreamRows() {
-        streamBuilt = streamOn = !vramOpCount;   // last batch not uploaded yet: no batch
+        streamBuilt = streamOn = !vramOpCount[bb];   // both batches still waiting: no batch
         if (!streamOn) return;
         streamFrame = static_cast<u8>(frameCounter);
+#ifdef PLAYER2_SUPPORTED
+        const bool two = multiplayer;
+#else
+        constexpr bool two = false;
+#endif
+        stopAt = static_cast<u8>(kStreamCycles - (video::Is50Hz() ? (two ? kStreamMin2PPAL : kStreamMin1PPAL)
+                                                                   : (two ? kStreamMin2P    : kStreamMin1P)));
         cpuLeft = kStreamCycles > prepareUnits ? static_cast<u8>(kStreamCycles - prepareUnits) : 0;
         if (chunkActive && !chunkUrgent && urgentCount) {   // a tail yields to the view
             chunkActive = false;
             oldRow[chunkEntry] = kNoRow;   // its tiles may be out without its attributes: rewrite them all
         }
-        const u8 full = video::Is50Hz() ? kBatchBudgetPAL : kBatchBudget;
+        const u8 full = video::Is50Hz() ? kVBlankUnitsPAL : kVBlankUnits;
         budget = full > vblankReserve ? static_cast<u8>(full - vblankReserve) : 0;
         nOps = nData = 0;
         for (;;) {
@@ -969,6 +965,10 @@ namespace demo::level {
                 if (!StartTail()) break;
             }
         }
-        if (streamBuilt) vramOpCount = nOps;
+        if (streamBuilt && nOps) {   // queue it; the next batch builds in the other
+            vramOpCount[bb] = nOps;
+            bb ^= 1;
+            ++vramBatchesQueued;
+        }
     }
 }
