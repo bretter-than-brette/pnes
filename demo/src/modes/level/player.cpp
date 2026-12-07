@@ -288,6 +288,7 @@ ACTORS void Player::Update() {
     if (this == &player1) {
         const u8 margin = static_cast<u8>(cameraY & 15);   // view top's depth into its row
         ringSpareBelow = vy > 0 || (!grounded && (vy == 0 || static_cast<i16>(vy * vy) >> 4 < margin));
+        lookTiles = vy > 16 || vy < -16 ? kLookTilesFast : kLookTiles;   // past 2 px/frame
     }
 
     profile_end(PlayerPhysics);

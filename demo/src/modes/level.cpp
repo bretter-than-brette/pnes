@@ -280,16 +280,14 @@ namespace demo::level {
                 { profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
                 // This vblank's coin and palette writes come out of the batch's time.
                 vblankReserve = static_cast<u8>(CoinVRAMLen + CoinAttrLen * 3 + (palette::pending ? 28 : 0));
-                { profile(StreamColumns);
-                  mmc3::CallInBlock<ring_tag>([] { StreamPrepare(); });
-                  mmc3::CallInBlock<stream_tag>([] { StreamColumns(); }); }
+                { profile(StreamPrepare); mmc3::CallInBlock<ring_tag>([] { StreamPrepare(); }); }
+                { profile(StreamColumns); mmc3::CallInBlock<stream_tag>([] { StreamColumns(); }); }
                 { profile(Audio);
                   mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); }); }
                 { profile(FeedOAM);
                   mmc3::Call<FeedOAM>(); }
+                profile_end(Frame);   // before the splits: after them it lands on the wait's spin loop
                 PrepareSplits();
-
-                profile_end(Frame);
                 video::WaitForPresent();
             }
 

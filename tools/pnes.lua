@@ -209,13 +209,19 @@ end
 
 -- Profiler for profile()/profile_begin()/profile_end(). Counts emulated cycles,
 -- so the script's own speed never skews a result.
-local PROFILE_FRAME_MARKER = "Frame" -- its begin closes one per-frame sample
+-- Samples close at every video frame: a scope's figure is what it used of that
+-- frame, never more. A scope running across a boundary splits there.
+local PROFILE_FRAME_MARKER = "Frame" -- the main loop; frames it didn't run in aren't recorded
 local PROFILE_HUD = true
 local PROFILE_HUD_REFRESH_FRAMES = 15
 local PROFILE_DUMP_KEY = nil  -- a Mesen key name, e.g. "F12": dumps to the log
 local PROFILE_RESET_KEY = nil -- a Mesen key name: clears all samples
 local PROFILE_CYCLE_KEYS = { "cpu.cycleCount", "masterClock" }
 local PROFILE_HIST_BUCKET = 16 -- cycles per histogram bucket (~0.05% of a frame)
+-- One main-loop pass (Frame begin to end) longer than this share of a frame
+-- pauses Mesen there and logs that pass's scopes: past ~93% it misses the
+-- vblank that takes its scroll. nil: never.
+local PROFILE_BREAK_SHARE = 0.93
 
 local profileByLma = {}
 local profileNames = {}
@@ -226,7 +232,8 @@ local profileHasFrameMarker = false
 local onProfileHit = nil
 
 local function newProfileStat()
-    return { depth = 0, start = 0, sum = 0, calls = 0, warned = false,
+    return { depth = 0, start = 0, sum = 0, calls = 0, seen = false, warned = false,
+             callStart = 0, callMax = 0, passSum = 0,
              frames = 0, totalCalls = 0, total = 0, max = 0, hist = {} }
 end
 
@@ -275,18 +282,37 @@ local function framePercent(v)
     return 100 * v / profileFrameCycles
 end
 
-local function closeProfileFrame()
+-- A pass of length d just ended: if over PROFILE_BREAK_SHARE, log its scopes and pause.
+local function breakOnLongPass(d)
+    if not (PROFILE_BREAK_SHARE and profileFrameCycles) then return end
+    if d < PROFILE_BREAK_SHARE * profileFrameCycles then return end
+    local parts = {}
     for _, name in ipairs(profileNames) do
         local st = profileStats[name]
-        if st.depth > 0 and name ~= PROFILE_FRAME_MARKER then
-            if not st.warned then
-                st.warned = true
-                emu.log("profile: " .. name .. " was still open at a frame boundary -- "
-                    .. "an end marker was skipped; dropping that call")
-            end
-            st.depth = 0
+        if st.passSum > 0 and name ~= PROFILE_FRAME_MARKER then
+            parts[#parts + 1] = string.format("%s %d", name, st.passSum)
         end
-        if st.calls > 0 then
+    end
+    emu.log(string.format("profile: long pass, %d cycles = %.0f%% of a frame -- %s",
+        d, 100 * d / profileFrameCycles, table.concat(parts, ", ")))
+    emu.breakExecution()
+end
+
+-- Closes one video frame's sample at cycle count now.
+local function closeProfileFrame(now)
+    for _, name in ipairs(profileNames) do   -- still running: its share up to here
+        local st = profileStats[name]
+        if st.depth > 0 then
+            st.sum = st.sum + math.floor(now - st.start)
+            st.start = now
+            st.seen = true
+        end
+    end
+    local fr = profileHasFrameMarker and profileStats[PROFILE_FRAME_MARKER]
+    local inLoop = not fr or fr.seen or fr.calls > 0
+    for _, name in ipairs(profileNames) do
+        local st = profileStats[name]
+        if inLoop and (st.calls > 0 or st.seen) then
             local v = st.sum
             st.frames = st.frames + 1
             st.totalCalls = st.totalCalls + st.calls
@@ -295,7 +321,7 @@ local function closeProfileFrame()
             local bucket = v // PROFILE_HIST_BUCKET
             st.hist[bucket] = (st.hist[bucket] or 0) + 1
         end
-        st.sum, st.calls = 0, 0
+        st.sum, st.calls, st.seen = 0, 0, false
     end
 end
 
@@ -308,13 +334,19 @@ onProfileHit = function(marks)
             if st.depth == 0 then
                 st.sum = st.sum + math.floor(now - st.start)
                 st.calls = st.calls + 1
+                local d = math.floor(now - st.callStart)   -- one call, frame splits ignored
+                if d > st.callMax then st.callMax = d end
+                st.passSum = st.passSum + d
+                if name == PROFILE_FRAME_MARKER then breakOnLongPass(d) end
             end
         end
     end
     for _, name in ipairs(marks.begins) do
-        if name == PROFILE_FRAME_MARKER then closeProfileFrame() end
+        if name == PROFILE_FRAME_MARKER then   -- a new pass: its scopes start from zero
+            for _, n in ipairs(profileNames) do profileStats[n].passSum = 0 end
+        end
         local st = profileStats[name]
-        if st.depth == 0 then st.start = now end
+        if st.depth == 0 then st.start = now; st.callStart = now end
         st.depth = st.depth + 1
     end
 end
@@ -324,8 +356,8 @@ local function dumpProfile(reason)
     emu.log(string.format("profile: report (%s) -- frame = %s cycles; 1%%/0.1%% = the "
         .. "cost the worst 1%%/0.1%% of frames reached", reason,
         profileFrameCycles and tostring(profileFrameCycles) or "unmeasured"))
-    emu.log(string.format("profile: %-16s %7s %6s | %15s | %15s | %15s | %15s",
-        "name", "frames", "calls", "avg", "1%", "0.1%", "worst"))
+    emu.log(string.format("profile: %-16s %7s %6s | %15s | %15s | %15s | %15s | %9s",
+        "name", "frames", "calls", "avg", "1%", "0.1%", "worst", "slowest call"))
     local function cell(v)
         return string.format("%7d (%5.1f%%)", math.floor(v + 0.5), framePercent(v))
     end
@@ -333,9 +365,9 @@ local function dumpProfile(reason)
         local st = profileStats[name]
         if st.frames > 0 then
             local p1, p01 = worstShares(st, 0.01, 0.001)
-            emu.log(string.format("profile: %-16s %7d %6.2f | %s | %s | %s | %s",
+            emu.log(string.format("profile: %-16s %7d %6.2f | %s | %s | %s | %s | %9d",
                 name, st.frames, st.totalCalls / st.frames,
-                cell(st.total / st.frames), cell(p1), cell(p01), cell(st.max)))
+                cell(st.total / st.frames), cell(p1), cell(p01), cell(st.max), st.callMax))
         else
             emu.log(string.format("profile: %-16s       0 -- never completed", name))
         end
@@ -386,7 +418,7 @@ local function startProfiling(profiles)
     end)
     emu.log("profile: " .. #profileNames .. " scope(s) via " .. cycleSource
         .. (profileHasFrameMarker and "" or
-        " -- no " .. PROFILE_FRAME_MARKER .. " marker, so samples close at each video frame"))
+        " -- no " .. PROFILE_FRAME_MARKER .. " marker, so every video frame is recorded"))
 
     local hudLines = {}
     local hudCountdown = 0
@@ -426,7 +458,7 @@ local function startProfiling(profiles)
         end
         lastFrameStart = now
 
-        if not profileHasFrameMarker then closeProfileFrame() end
+        closeProfileFrame(now)
         if keyPressed(PROFILE_DUMP_KEY) then dumpProfile("hotkey") end
         if keyPressed(PROFILE_RESET_KEY) then
             resetProfileSamples()

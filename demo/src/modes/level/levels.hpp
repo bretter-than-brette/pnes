@@ -124,8 +124,12 @@ namespace demo::level {
     extern u8 VRAMData[kVRAMData];
     extern atomic u8 vramOpCount;   // written last; the NMI zeroes it once drained
 
-    // Tile columns streamed ahead of the view, off-screen.
-    constexpr u16 kLookTiles = 8;
+    // Tile columns streamed ahead of the view, off-screen. Moving fast
+    // vertically, claims stop at kLookTilesFast: every row crossed before a
+    // claimed column shows must be rewritten into it.
+    constexpr u16 kLookTiles     = 8;
+    constexpr u8  kLookTilesFast = 3;
+    extern u8 lookTiles;   // set by player 1's motion
     // Tile columns drawn at setup: the view plus its lookahead, within the level.
     AI inline u16 SeedTileCols() {
         cexpr(PNES_FIXED_VIEWPORT) u16 n = static_cast<u16>(video::viewport_tx() + kLookTiles);
