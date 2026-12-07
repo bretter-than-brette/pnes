@@ -330,6 +330,18 @@ ACTORS static i16 SignedPY(const Actor* self) {
     return py >= static_cast<i16>(VoidPx()) && !playerDied ? static_cast<i16>(py - kWorldYPx) : py;
 }
 
+#ifdef PLAYER2_SUPPORTED
+// Player 2 out of the playfield this long counts as a death: the level restarts.
+constexpr u8 kLostSeconds = 3;
+static u8 p2LostFrames;
+
+// Whether the actor's collision box is wholly above or below the playfield.
+ACTORS static bool OutOfView(const Actor* self) {
+    const i16 top = static_cast<i16>(SignedPY(self) + kPlayerBox.collisionInsetY - kHudPx - static_cast<i16>(cameraY));
+    return top + kPlayerBox.collisionShape.y <= 0 || top >= static_cast<i16>(PlayfieldPx());
+}
+#endif
+
 ACTORS static oam::oam_t ScreenY(const Actor* self) {
     const i16 y = SignedPY(self) - static_cast<i16>(cameraY);
     return y < 0 || y >= static_cast<i16>(video::viewport_py())
@@ -366,6 +378,7 @@ NI ACTORS void PlacePlayers() {
     player2.actor.worldSpace.x = static_cast<u16>(levelSpawn[1].x << 3);
     player2.actor.worldSpace.y = static_cast<u16>((levelSpawn[1].y + kHudPx) << 3);
     PlayerFollowCamera(&player2);   // its screen x; pulled on-screen if the spawns are far apart
+    p2LostFrames = 0;
 #endif
     UpdateCameraY();
 }
@@ -378,6 +391,13 @@ ACTORS void UpdateActors() {
     }
 #endif
     UpdateCameraY();
+#ifdef PLAYER2_SUPPORTED
+    if (multiplayer) {   // after the camera: this frame's view
+        const u8 limit = static_cast<u8>(kLostSeconds * (video::Is50Hz() ? 50 : 60));
+        p2LostFrames = OutOfView(&player2.actor) ? static_cast<u8>(p2LostFrames + 1) : 0;
+        if (p2LostFrames >= limit) playerDied = true;
+    }
+#endif
 }
 
 }   // namespace demo::level

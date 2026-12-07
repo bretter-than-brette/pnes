@@ -30,7 +30,11 @@ namespace demo::level {
 constexpr u8 kColMapWidth = 24;                 // array bound AND ring modulus (folds)
 constexpr u8 ColMapWidth() { return kColMapWidth; }
 #else
-constexpr u8 kColMapWidth = 128;                // array bound only (super-ultrawide cap)
+#ifdef PNES_FIXED_VIEWPORT
+constexpr u8 kColMapWidth = static_cast<u8>((video::viewport_tx() >> 1) + 8);   // this platform's window exactly
+#else
+constexpr u8 kColMapWidth = 128;                // array bound only: runtime viewport (super-ultrawide cap)
+#endif
 inline u16 ColMapWidth() { return static_cast<u16>((video::viewport_tx() >> 1) + 8); }
 #endif
 
