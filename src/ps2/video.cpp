@@ -39,7 +39,9 @@ static GSTEXTURE  frameTex;
 alignas(64) static u32 frameBuf[VP_W_MAX * VP_H];
 
 static constexpr float SCREEN_W = 640.0f;
-static constexpr float SCREEN_H = 448.0f;
+// Exactly 2x VP_H: at 448, nearest sampling gave 32 rows one line instead of two.
+// gsKit centres it in the mode's display area (NTSC 480, PAL 576 lines).
+static constexpr float SCREEN_H = VP_H * 2.0f;
 
 // The framebuffer always spans the whole TV, so only the display aspect sets
 // how wide square world pixels come out; 52 tiles is a touch under 16:9.

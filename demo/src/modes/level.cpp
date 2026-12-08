@@ -502,18 +502,8 @@ namespace demo::level {
 #endif
 
     // The playfield starts at ringY in the top pages; past the ring's bottom it
-    // wraps to the ring's top, at screen row w.
-    // NES: the wrap split's commit lands before its line's Y increment, so the
-    // rows under it showed one line on; aim it a line above (y 0 wraps to 479).
-    // The HUD split lands after the increment: it takes its y as is.
-    AI static u16 WrapSplitY(const u16 y) {
-#ifdef TARGET_NES
-        return static_cast<u16>(y ? y - 1 : 2 * PagePx() - 1);
-#else
-        return y;
-#endif
-    }
-
+    // wraps to the ring's top, at screen row w. NES: both split handlers commit
+    // after the Y increment (same code, same IRQ lead), so each takes its y as is.
     static FIXED void PrepareSplits() {
         splitsReady = false;
         u16 ringY = cameraY;
@@ -526,7 +516,7 @@ namespace demo::level {
                 ringY = static_cast<u16>(ringY + PagePx());   // last slot's copy; hardware wraps on into the top
             } else if (!(kWrapCopies && w >= bottom - kCopyBand)) {   // else hardware wraps into slot 0's copy
                 row = w;
-                nextWrapScroll = ppu::CartesianToScroll({.x = cameraX, .y = WrapSplitY(0)});
+                nextWrapScroll = ppu::CartesianToScroll({.x = cameraX, .y = 0});
             }
         }
         nextWrapRow   = row;
