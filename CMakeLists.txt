@@ -950,15 +950,15 @@ elseif(TARGET_PLATFORM STREQUAL "gc" OR TARGET_PLATFORM STREQUAL "gc_ntscj" OR T
 
     set(OGC_ASSET_DIR ${CMAKE_BINARY_DIR}/ogc-assets)
     set(OGC_OGG ${OGC_ASSET_DIR}/pc_audio.ogg)
-    set(OGC_WAV ${CMAKE_SOURCE_DIR}/demo/audio/tracks/pc_audio.wav)
+    set(OGC_MUSIC_SRC ${CMAKE_SOURCE_DIR}/demo/audio/tracks/overworld.ogg)
     file(MAKE_DIRECTORY ${OGC_ASSET_DIR})
     add_custom_command(
             OUTPUT ${OGC_OGG}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${OGC_ASSET_DIR}
-            COMMAND ${FFMPEG} -y -loglevel error -i ${OGC_WAV}
+            COMMAND ${FFMPEG} -y -loglevel error -i ${OGC_MUSIC_SRC}
                     -ar 44100 -ac 2 -c:a libvorbis -q:a 4 ${OGC_OGG}
-            DEPENDS ${OGC_WAV}
-            COMMENT "Encoding GC/Wii audio: pc_audio.wav -> pc_audio.ogg (Vorbis, embedded)"
+            DEPENDS ${OGC_MUSIC_SRC}
+            COMMENT "Encoding GC/Wii audio: overworld.ogg -> pc_audio.ogg (Vorbis, embedded)"
             VERBATIM)
     add_custom_target(ogc-assets DEPENDS ${OGC_OGG})
     add_dependencies(pnes ogc-assets)
@@ -1172,15 +1172,15 @@ elseif(TARGET_PLATFORM STREQUAL "ctr")
     file(MAKE_DIRECTORY ${CTR_ROMFS}/tracks)
     file(MAKE_DIRECTORY ${CTR_ROMFS}/sfx)
 
-    set(CTR_OGG ${CTR_ROMFS}/tracks/pc_audio.ogg)
-    set(CTR_WAV ${CMAKE_SOURCE_DIR}/demo/audio/tracks/pc_audio.wav)
+    set(CTR_OGG ${CTR_ROMFS}/tracks/overworld.ogg)
+    set(CTR_MUSIC_SRC ${CMAKE_SOURCE_DIR}/demo/audio/tracks/overworld.ogg)
     add_custom_command(
             OUTPUT ${CTR_OGG}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${CTR_ROMFS}/tracks
-            COMMAND ${FFMPEG} -y -loglevel error -i ${CTR_WAV}
+            COMMAND ${FFMPEG} -y -loglevel error -i ${CTR_MUSIC_SRC}
                     -ar ${CTR_AUDIO_RATE} -ac 2 -c:a libvorbis -q:a 4 ${CTR_OGG}
-            DEPENDS ${CTR_WAV}
-            COMMENT "Encoding 3DS audio: pc_audio.wav -> RomFS pc_audio.ogg (Vorbis ${CTR_AUDIO_RATE}Hz)"
+            DEPENDS ${CTR_MUSIC_SRC}
+            COMMENT "Encoding 3DS audio: overworld.ogg -> RomFS overworld.ogg (Vorbis ${CTR_AUDIO_RATE}Hz)"
             VERBATIM)
 
     set(CTR_SFX_DIR ${CMAKE_SOURCE_DIR}/demo/audio/sfx CACHE PATH
@@ -1325,16 +1325,16 @@ transcoded into the .3dsx's RomFS as sfx/<name>.raw.")
 
         find_program(FFMPEG ffmpeg REQUIRED)
         set(NX_ROMFS ${CMAKE_BINARY_DIR}/romfs)
-        set(NX_RAW   ${NX_ROMFS}/tracks/pc_audio.raw)
-        set(NX_WAV   ${CMAKE_SOURCE_DIR}/demo/audio/tracks/pc_audio.wav)
+        set(NX_RAW   ${NX_ROMFS}/tracks/overworld.raw)
+        set(NX_MUSIC_SRC ${CMAKE_SOURCE_DIR}/demo/audio/tracks/overworld.ogg)
         file(MAKE_DIRECTORY ${NX_ROMFS}/tracks)
         add_custom_command(
                 OUTPUT ${NX_RAW}
                 COMMAND ${CMAKE_COMMAND} -E make_directory ${NX_ROMFS}/tracks
-                COMMAND ${FFMPEG} -y -loglevel error -i ${NX_WAV}
+                COMMAND ${FFMPEG} -y -loglevel error -i ${NX_MUSIC_SRC}
                         -ar 48000 -ac 2 -f s16le ${NX_RAW}
-                DEPENDS ${NX_WAV}
-                COMMENT "Encoding Switch audio: pc_audio.wav -> RomFS pc_audio.raw (48k s16le)"
+                DEPENDS ${NX_MUSIC_SRC}
+                COMMENT "Encoding Switch audio: overworld.ogg -> RomFS overworld.raw (48k s16le)"
                 VERBATIM)
         set(NX_SFX_DIR ${CMAKE_SOURCE_DIR}/demo/audio/sfx CACHE PATH
                 "Directory of the project's one-shot sound effects (*.ogg), \
@@ -1428,15 +1428,15 @@ transcoded into the .nro's RomFS as sfx/<name>.raw.")
 
         set(WIIU_ASSET_DIR ${CMAKE_BINARY_DIR}/wiiu-assets)
         set(WIIU_OGG ${WIIU_ASSET_DIR}/pc_audio.ogg)
-        set(WIIU_WAV ${CMAKE_SOURCE_DIR}/demo/audio/tracks/pc_audio.wav)
+        set(WIIU_MUSIC_SRC ${CMAKE_SOURCE_DIR}/demo/audio/tracks/overworld.ogg)
         file(MAKE_DIRECTORY ${WIIU_ASSET_DIR})
         add_custom_command(
                 OUTPUT ${WIIU_OGG}
                 COMMAND ${CMAKE_COMMAND} -E make_directory ${WIIU_ASSET_DIR}
-                COMMAND ${FFMPEG} -y -loglevel error -i ${WIIU_WAV}
+                COMMAND ${FFMPEG} -y -loglevel error -i ${WIIU_MUSIC_SRC}
                         -ar 48000 -ac 2 -c:a libvorbis -q:a 4 ${WIIU_OGG}
-                DEPENDS ${WIIU_WAV}
-                COMMENT "Encoding Wii U audio: pc_audio.wav -> pc_audio.ogg (Vorbis, embedded)"
+                DEPENDS ${WIIU_MUSIC_SRC}
+                COMMENT "Encoding Wii U audio: overworld.ogg -> pc_audio.ogg (Vorbis, embedded)"
                 VERBATIM)
         add_custom_target(wiiu-assets DEPENDS ${WIIU_OGG})
         add_dependencies(pnes wiiu-assets)
@@ -1622,15 +1622,15 @@ copied into the .wuhb content tree (mounted at /vol/content).")
 
         set(PSP_ASSET_DIR ${CMAKE_BINARY_DIR}/psp-assets)
         set(PSP_OGG ${PSP_ASSET_DIR}/pc_audio.ogg)
-        set(PSP_WAV ${CMAKE_SOURCE_DIR}/demo/audio/tracks/pc_audio.wav)
+        set(PSP_MUSIC_SRC ${CMAKE_SOURCE_DIR}/demo/audio/tracks/overworld.ogg)
         file(MAKE_DIRECTORY ${PSP_ASSET_DIR})
         add_custom_command(
                 OUTPUT ${PSP_OGG}
                 COMMAND ${CMAKE_COMMAND} -E make_directory ${PSP_ASSET_DIR}
-                COMMAND ${FFMPEG} -y -loglevel error -i ${PSP_WAV}
+                COMMAND ${FFMPEG} -y -loglevel error -i ${PSP_MUSIC_SRC}
                         -ar 44100 -ac 2 -c:a libvorbis -q:a 4 ${PSP_OGG}
-                DEPENDS ${PSP_WAV}
-                COMMENT "Encoding PSP audio: pc_audio.wav -> pc_audio.ogg (Vorbis, embedded)"
+                DEPENDS ${PSP_MUSIC_SRC}
+                COMMENT "Encoding PSP audio: overworld.ogg -> pc_audio.ogg (Vorbis, embedded)"
                 VERBATIM)
         add_custom_target(psp-assets DEPENDS ${PSP_OGG})
         add_dependencies(pnes psp-assets)
@@ -1737,7 +1737,7 @@ copied into the .wuhb content tree (mounted at /vol/content).")
 
         find_program(FFMPEG ffmpeg REQUIRED)
         set(PS2_ASSET_DIR ${CMAKE_BINARY_DIR}/ps2-assets)
-        set(PS2_WAV ${CMAKE_SOURCE_DIR}/demo/audio/tracks/pc_audio.wav)
+        set(PS2_MUSIC_SRC ${CMAKE_SOURCE_DIR}/demo/audio/tracks/overworld.ogg)
         file(MAKE_DIRECTORY ${PS2_ASSET_DIR})
 
         if(PS2_MUSIC STREQUAL "stream")
@@ -1750,11 +1750,11 @@ copied into the .wuhb content tree (mounted at /vol/content).")
             add_custom_command(
                     OUTPUT ${PS2_ADP}
                     COMMAND ${CMAKE_COMMAND} -E make_directory ${PS2_ASSET_DIR}
-                    COMMAND ${FFMPEG} -y -loglevel error -i ${PS2_WAV}
+                    COMMAND ${FFMPEG} -y -loglevel error -i ${PS2_MUSIC_SRC}
                             -ar ${PS2_STREAM_RATE} -ac 1 ${PS2_ADP_WAV}
                     COMMAND ${PS2_ADPENC} ${PS2_ADP_WAV} ${PS2_ADP}
-                    DEPENDS ${PS2_WAV}
-                    COMMENT "Encoding PS2 audio: pc_audio.wav -> pc_audio.adp (ADPCM stream @ ${PS2_STREAM_RATE}Hz mono, embedded)"
+                    DEPENDS ${PS2_MUSIC_SRC}
+                    COMMENT "Encoding PS2 audio: overworld.ogg -> pc_audio.adp (ADPCM stream @ ${PS2_STREAM_RATE}Hz mono, embedded)"
                     VERBATIM)
             add_custom_target(ps2-assets DEPENDS ${PS2_ADP})
             set(PS2_AUDIO_ASSET ${PS2_ADP})
@@ -1782,13 +1782,13 @@ copied into the .wuhb content tree (mounted at /vol/content).")
             add_custom_command(
                     OUTPUT ${PS2_ADP}
                     COMMAND ${CMAKE_COMMAND} -E make_directory ${PS2_ASSET_DIR}
-                    COMMAND ${FFMPEG} -y -loglevel error -i ${PS2_WAV}
+                    COMMAND ${FFMPEG} -y -loglevel error -i ${PS2_MUSIC_SRC}
                             -ar ${PS2_ADPCM_RATE} -ac 1 ${PS2_ADPCM_TRUNCATE} ${PS2_ADP_WAV}
                     COMMAND ${PS2_ADPENC} -L ${PS2_ADP_WAV} ${PS2_ADP}
                     COMMAND ${CMAKE_COMMAND} -DADP=${PS2_ADP} -DMAX=${PS2_ADPCM_MAX_BYTES}
                             -P ${CMAKE_SOURCE_DIR}/cmake/ps2_check_adpcm_size.cmake
-                    DEPENDS ${PS2_WAV} ${CMAKE_SOURCE_DIR}/cmake/ps2_check_adpcm_size.cmake
-                    COMMENT "Encoding PS2 audio: pc_audio.wav -> pc_audio.adp (SPU2 ADPCM @ ${PS2_ADPCM_RATE}Hz mono, ${PS2_ADPCM_SECONDS}s=0:all, embedded)"
+                    DEPENDS ${PS2_MUSIC_SRC} ${CMAKE_SOURCE_DIR}/cmake/ps2_check_adpcm_size.cmake
+                    COMMENT "Encoding PS2 audio: overworld.ogg -> pc_audio.adp (SPU2 ADPCM @ ${PS2_ADPCM_RATE}Hz mono, ${PS2_ADPCM_SECONDS}s=0:all, embedded)"
                     VERBATIM)
             add_custom_target(ps2-assets DEPENDS ${PS2_ADP})
             set(PS2_AUDIO_ASSET ${PS2_ADP})
@@ -1805,10 +1805,10 @@ copied into the .wuhb content tree (mounted at /vol/content).")
             add_custom_command(
                     OUTPUT ${PS2_OGG}
                     COMMAND ${CMAKE_COMMAND} -E make_directory ${PS2_ASSET_DIR}
-                    COMMAND ${FFMPEG} -y -loglevel error -i ${PS2_WAV}
+                    COMMAND ${FFMPEG} -y -loglevel error -i ${PS2_MUSIC_SRC}
                             -ar 44100 -ac 2 -c:a libvorbis -q:a 4 ${PS2_OGG}
-                    DEPENDS ${PS2_WAV}
-                    COMMENT "Encoding PS2 audio: pc_audio.wav -> pc_audio.ogg (Vorbis, embedded)"
+                    DEPENDS ${PS2_MUSIC_SRC}
+                    COMMENT "Encoding PS2 audio: overworld.ogg -> pc_audio.ogg (Vorbis, embedded)"
                     VERBATIM)
             add_custom_target(ps2-assets DEPENDS ${PS2_OGG})
             set(PS2_AUDIO_ASSET ${PS2_OGG})
@@ -1905,15 +1905,15 @@ copied into the .wuhb content tree (mounted at /vol/content).")
 
         set(PS3_ASSET_DIR ${CMAKE_BINARY_DIR}/ps3-assets)
         set(PS3_OGG ${PS3_ASSET_DIR}/pc_audio.ogg)
-        set(PS3_WAV ${CMAKE_SOURCE_DIR}/demo/audio/tracks/pc_audio.wav)
+        set(PS3_MUSIC_SRC ${CMAKE_SOURCE_DIR}/demo/audio/tracks/overworld.ogg)
         file(MAKE_DIRECTORY ${PS3_ASSET_DIR})
         add_custom_command(
                 OUTPUT ${PS3_OGG}
                 COMMAND ${CMAKE_COMMAND} -E make_directory ${PS3_ASSET_DIR}
-                COMMAND ${FFMPEG} -y -loglevel error -i ${PS3_WAV}
+                COMMAND ${FFMPEG} -y -loglevel error -i ${PS3_MUSIC_SRC}
                         -ar 48000 -ac 2 -c:a libvorbis -q:a 4 ${PS3_OGG}
-                DEPENDS ${PS3_WAV}
-                COMMENT "Encoding PS3 audio: pc_audio.wav -> pc_audio.ogg (Vorbis 48kHz, embedded)"
+                DEPENDS ${PS3_MUSIC_SRC}
+                COMMENT "Encoding PS3 audio: overworld.ogg -> pc_audio.ogg (Vorbis 48kHz, embedded)"
                 VERBATIM)
         add_custom_target(ps3-assets DEPENDS ${PS3_OGG})
         add_dependencies(pnes ps3-assets)
@@ -1980,9 +1980,32 @@ copied into the .wuhb content tree (mounted at /vol/content).")
         _make_consh_available()
         _fixup_fetched_cxx_std_targets()
 
+        # Audio is a driver the project picks from src/nds/audio/, as on GBA.
+        file(GLOB NDS_AUDIO_DRIVERS RELATIVE ${CMAKE_SOURCE_DIR}/src/nds/audio
+                CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/nds/audio/*.cpp)
+        list(TRANSFORM NDS_AUDIO_DRIVERS REPLACE "\\.cpp$" "")
+        if(NOT PNES_NDS_AUDIO_DRIVER IN_LIST NDS_AUDIO_DRIVERS)
+            message(FATAL_ERROR
+                    "PNES_NDS_AUDIO_DRIVER is \"${PNES_NDS_AUDIO_DRIVER}\"; it must name a "
+                    "driver in src/nds/audio/: ${NDS_AUDIO_DRIVERS}. See local.cmake.example.")
+        endif()
+        set(NDS_AUDIO_SOURCE ${CMAKE_SOURCE_DIR}/src/nds/audio/${PNES_NDS_AUDIO_DRIVER}.cpp)
+
         file(GLOB NDS_SOURCES CONFIGURE_DEPENDS src/nds/*.cpp src/emu/*.cpp src/emu/mappers/*.cpp)
         file(GLOB_RECURSE ALL_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/all/*.cpp)
-        add_library(pnes STATIC ${NDS_SOURCES} ${ALL_SOURCES})
+        add_library(pnes STATIC ${NDS_SOURCES} ${ALL_SOURCES} ${NDS_AUDIO_SOURCE})
+
+        if(PNES_NDS_AUDIO_DRIVER STREQUAL "maxmod")
+            if(NOT MAXMOD_NDS_CONFIG OR NOT EXISTS "${MAXMOD_NDS_CONFIG}")
+                message(FATAL_ERROR
+                        "MAXMOD_NDS_CONFIG is \"${MAXMOD_NDS_CONFIG}\"; it must name the "
+                        "project's Maxmod DS config header. See local.cmake.example.")
+            endif()
+            set_source_files_properties(${NDS_AUDIO_SOURCE} PROPERTIES
+                    COMPILE_DEFINITIONS "MAXMOD_CONFIG=\"${MAXMOD_NDS_CONFIG}\""
+                    OBJECT_DEPENDS "${MAXMOD_NDS_CONFIG}")
+            target_link_libraries(pnes PUBLIC mm9)
+        endif()
         target_include_directories(pnes PUBLIC
                 ${CMAKE_SOURCE_DIR}/include
                 ${CMAKE_SOURCE_DIR}/include/umbrella
@@ -2007,6 +2030,91 @@ copied into the .wuhb content tree (mounted at /vol/content).")
         add_executable(demo_elf ${DEMO_SOURCES})
         set_target_properties(demo_elf PROPERTIES OUTPUT_NAME demo SUFFIX ".elf")
         target_link_libraries(demo_elf PRIVATE pnes nds9)
+
+        # The demo's Maxmod assets (demo/maxmod_nds_config.hpp names them): a
+        # soundbank of effects in kSfxTable order, and each track as raw s8 PCM
+        # at the config's stream rate, in tracks[] order.
+        if(PNES_NDS_AUDIO_DRIVER STREQUAL "maxmod")
+            find_program(FFMPEG ffmpeg REQUIRED)
+
+            file(STRINGS ${MAXMOD_NDS_CONFIG} NDS_RATE_LINE REGEX "#define[ \t]+MAXMOD_CFG_STREAM_RATE[ \t]")
+            file(STRINGS ${MAXMOD_NDS_CONFIG} NDS_CH_LINE REGEX "#define[ \t]+MAXMOD_CFG_STREAM_CHANNELS[ \t]")
+            string(REGEX MATCH "[0-9]+[ \t]*$" NDS_STREAM_RATE "${NDS_RATE_LINE}")
+            string(REGEX MATCH "[0-9]+[ \t]*$" NDS_STREAM_CHANNELS "${NDS_CH_LINE}")
+            string(STRIP "${NDS_STREAM_RATE}" NDS_STREAM_RATE)
+            string(STRIP "${NDS_STREAM_CHANNELS}" NDS_STREAM_CHANNELS)
+            if(NOT NDS_STREAM_RATE OR NOT NDS_STREAM_CHANNELS)
+                message(FATAL_ERROR "Could not read MAXMOD_CFG_STREAM_RATE/CHANNELS from ${MAXMOD_NDS_CONFIG}")
+            endif()
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MAXMOD_NDS_CONFIG})
+
+            set(NDS_MUSIC_TRACKS ${CMAKE_SOURCE_DIR}/demo/audio/tracks/overworld.ogg CACHE STRING
+                    "Music sources for the DS stream, in tracks[] order (any format ffmpeg reads).")
+            set(NDS_TRACK_RAWS)
+            set(NDS_TRACK_DECLS "")
+            set(NDS_TRACK_BEGINS "")
+            set(NDS_TRACK_ENDS "")
+            set(NDS_TRACK_INDEX 0)
+            foreach(NDS_TRACK_SRC ${NDS_MUSIC_TRACKS})
+                get_filename_component(NDS_TRACK_STEM ${NDS_TRACK_SRC} NAME_WE)
+                set(NDS_TRACK_RAW ${CMAKE_BINARY_DIR}/nds_tracks/track${NDS_TRACK_INDEX}.raw)
+                add_custom_command(
+                        OUTPUT ${NDS_TRACK_RAW}
+                        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/nds_tracks
+                        COMMAND ${FFMPEG} -y -loglevel error -i ${NDS_TRACK_SRC}
+                                -ac ${NDS_STREAM_CHANNELS} -ar ${NDS_STREAM_RATE} -f s8 ${NDS_TRACK_RAW}
+                        DEPENDS ${NDS_TRACK_SRC} ${MAXMOD_NDS_CONFIG}
+                        COMMENT "Encoding DS music: ${NDS_TRACK_STEM} -> track${NDS_TRACK_INDEX}.raw (${NDS_STREAM_RATE}Hz s8 x${NDS_STREAM_CHANNELS})"
+                        VERBATIM)
+                list(APPEND NDS_TRACK_RAWS ${NDS_TRACK_RAW})
+                string(APPEND NDS_TRACK_DECLS "extern const u8 track${NDS_TRACK_INDEX}_raw[], track${NDS_TRACK_INDEX}_raw_end[];\n")
+                string(APPEND NDS_TRACK_BEGINS "track${NDS_TRACK_INDEX}_raw, ")
+                string(APPEND NDS_TRACK_ENDS "track${NDS_TRACK_INDEX}_raw_end, ")
+                math(EXPR NDS_TRACK_INDEX "${NDS_TRACK_INDEX} + 1")
+            endforeach()
+
+            set(NDS_SFX_ORDER Toggle Select Deselect SelectPrev SelectNext)
+            set(NDS_SFX_TRIM "areverse,silenceremove=start_periods=1:start_threshold=-60dB:start_silence=0.05:detection=peak,areverse")
+            set(NDS_SFX_WAVS)
+            foreach(NDS_SFX_NAME ${NDS_SFX_ORDER})
+                set(NDS_SFX_SRC ${CMAKE_SOURCE_DIR}/demo/audio/sfx/${NDS_SFX_NAME}.ogg)
+                set(NDS_SFX_WAV ${CMAKE_BINARY_DIR}/nds_sfx/${NDS_SFX_NAME}.wav)
+                add_custom_command(
+                        OUTPUT ${NDS_SFX_WAV}
+                        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/nds_sfx
+                        COMMAND ${FFMPEG} -y -loglevel error -i ${NDS_SFX_SRC}
+                                -af ${NDS_SFX_TRIM} -ac 1 -ar 22050 -c:a pcm_s16le ${NDS_SFX_WAV}
+                        DEPENDS ${NDS_SFX_SRC}
+                        COMMENT "Encoding DS SFX: ${NDS_SFX_NAME}.ogg -> ${NDS_SFX_NAME}.wav (22kHz s16 mono)"
+                        VERBATIM)
+                list(APPEND NDS_SFX_WAVS ${NDS_SFX_WAV})
+            endforeach()
+
+            set(NDS_SOUNDBANK_INCLUDE ${CMAKE_BINARY_DIR}/nds_soundbank)
+            mm_add_soundbank_target(nds_soundbank
+                    OUTPUT ${NDS_SOUNDBANK_INCLUDE}/demo_soundbank.bin
+                    HEADER ${NDS_SOUNDBANK_INCLUDE}/demo_soundbank.h
+                    INPUTS ${NDS_SFX_WAVS})
+            enable_language(ASM)
+            add_custom_target(nds_tracks DEPENDS ${NDS_TRACK_RAWS})
+            dkp_set_target_file(nds_tracks ${NDS_TRACK_RAWS})
+            dkp_add_embedded_binary_library(nds_audio_bin nds_soundbank nds_tracks)
+
+            file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/nds_tracks.cpp CONTENT
+"// Generated by CMakeLists.txt from NDS_MUSIC_TRACKS: track N is tracks[N].
+typedef unsigned char u8;
+extern \"C\" {
+${NDS_TRACK_DECLS}extern const u8* const demo_nds_tracks[] = { ${NDS_TRACK_BEGINS}};
+extern const u8* const demo_nds_track_ends[] = { ${NDS_TRACK_ENDS}};
+extern const u8 demo_nds_track_count = ${NDS_TRACK_INDEX};
+}
+")
+            target_sources(demo_elf PRIVATE ${CMAKE_BINARY_DIR}/nds_tracks.cpp)
+            target_link_libraries(demo_elf PRIVATE nds_audio_bin)
+            target_include_directories(demo_elf PRIVATE ${NDS_SOUNDBANK_INCLUDE})
+            target_compile_definitions(demo_elf PRIVATE DEMO_MAXMOD_SOUNDBANK)
+            add_dependencies(demo_elf nds_soundbank)
+        endif()
 
         target_compile_definitions(demo_elf PRIVATE "GEN_TARGET_DIR=${DEMO_TITLE_DIR}")
 
@@ -2041,9 +2149,33 @@ copied into the .wuhb content tree (mounted at /vol/content).")
 
         set(DEMO_TITLE_DIR gba)
 
+        # Audio is a driver the project picks from src/gba/audio/, as NES picks
+        # FamiStudio: no default, and an unknown name is fatal.
+        file(GLOB GBA_AUDIO_DRIVERS RELATIVE ${CMAKE_SOURCE_DIR}/src/gba/audio
+                CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/gba/audio/*.cpp)
+        list(TRANSFORM GBA_AUDIO_DRIVERS REPLACE "\\.cpp$" "")
+        if(NOT PNES_GBA_AUDIO_DRIVER IN_LIST GBA_AUDIO_DRIVERS)
+            message(FATAL_ERROR
+                    "PNES_GBA_AUDIO_DRIVER is \"${PNES_GBA_AUDIO_DRIVER}\"; it must name a "
+                    "driver in src/gba/audio/: ${GBA_AUDIO_DRIVERS}. See local.cmake.example.")
+        endif()
+        set(GBA_AUDIO_SOURCE ${CMAKE_SOURCE_DIR}/src/gba/audio/${PNES_GBA_AUDIO_DRIVER}.cpp)
+
         file(GLOB GBA_SOURCES CONFIGURE_DEPENDS src/gba/*.cpp src/emu/*.cpp src/emu/mappers/*.cpp)
         file(GLOB_RECURSE ALL_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/all/*.cpp)
-        add_library(pnes STATIC ${GBA_SOURCES} ${ALL_SOURCES})
+        add_library(pnes STATIC ${GBA_SOURCES} ${ALL_SOURCES} ${GBA_AUDIO_SOURCE})
+
+        if(PNES_GBA_AUDIO_DRIVER STREQUAL "maxmod")
+            if(NOT MAXMOD_CONFIG OR NOT EXISTS "${MAXMOD_CONFIG}")
+                message(FATAL_ERROR
+                        "MAXMOD_CONFIG is \"${MAXMOD_CONFIG}\"; it must name the "
+                        "project's Maxmod config header. See local.cmake.example.")
+            endif()
+            set_source_files_properties(${GBA_AUDIO_SOURCE} PROPERTIES
+                    COMPILE_DEFINITIONS "MAXMOD_CONFIG=\"${MAXMOD_CONFIG}\""
+                    OBJECT_DEPENDS "${MAXMOD_CONFIG}")
+            target_link_libraries(pnes PUBLIC mm)
+        endif()
         target_include_directories(pnes PUBLIC
                 ${CMAKE_SOURCE_DIR}/include
                 ${CMAKE_SOURCE_DIR}/include/umbrella
@@ -2064,54 +2196,51 @@ copied into the .wuhb content tree (mounted at /vol/content).")
         set_source_files_properties(${CMAKE_SOURCE_DIR}/demo/src/graphics/chr_rom.cpp
                 PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/demo/chr/chr.bin")
 
-        # Maxmod soundbank: tracker modules are the music, the shared SFX become
-        # samples. WAVs go in first so SFX ids start at 0, in the order of
-        # pnes_mm_sfx_names; track N plays the Nth module by file name.
-        find_program(FFMPEG ffmpeg REQUIRED)
-        set(GBA_MUSIC_DIR ${CMAKE_SOURCE_DIR}/demo/audio/gba CACHE PATH
-                "Directory of tracker modules (*.mod/*.xm/*.s3m/*.it) for the GBA soundbank.")
-        file(GLOB GBA_MODULES CONFIGURE_DEPENDS
-                ${GBA_MUSIC_DIR}/*.mod ${GBA_MUSIC_DIR}/*.xm ${GBA_MUSIC_DIR}/*.s3m ${GBA_MUSIC_DIR}/*.it)
-        list(SORT GBA_MODULES)
-
-        set(GBA_SFX_TRIM "areverse,silenceremove=start_periods=1:start_threshold=-60dB:start_silence=0.05:detection=peak,areverse")
-        file(GLOB GBA_SFX_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/audio/sfx/*.ogg)
-        list(SORT GBA_SFX_SOURCES)
-        set(GBA_SFX_WAVS)
-        set(GBA_SFX_NAMES "")
-        foreach(GBA_SFX_SRC ${GBA_SFX_SOURCES})
-            get_filename_component(GBA_SFX_NAME ${GBA_SFX_SRC} NAME_WE)
-            set(GBA_SFX_WAV ${CMAKE_BINARY_DIR}/gba_sfx/${GBA_SFX_NAME}.wav)
-            add_custom_command(
-                    OUTPUT ${GBA_SFX_WAV}
-                    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/gba_sfx
-                    COMMAND ${FFMPEG} -y -loglevel error -i ${GBA_SFX_SRC}
-                            -af ${GBA_SFX_TRIM} -ac 1 -ar 16000 -c:a pcm_u8 ${GBA_SFX_WAV}
-                    DEPENDS ${GBA_SFX_SRC}
-                    COMMENT "Encoding GBA SFX: ${GBA_SFX_NAME}.ogg -> ${GBA_SFX_NAME}.wav (16kHz u8 mono)"
-                    VERBATIM)
-            list(APPEND GBA_SFX_WAVS ${GBA_SFX_WAV})
-            string(APPEND GBA_SFX_NAMES "\"${GBA_SFX_NAME}\", ")
-        endforeach()
-        list(LENGTH GBA_SFX_WAVS GBA_SFX_COUNT)
-
-        mm_add_soundbank_target(gba_soundbank
-                OUTPUT ${CMAKE_BINARY_DIR}/pnes_soundbank.bin
-                HEADER ${CMAKE_BINARY_DIR}/pnes_soundbank.h
-                INPUTS ${GBA_SFX_WAVS} ${GBA_MODULES})
-        enable_language(ASM)
-        dkp_add_embedded_binary_library(gba_soundbank_bin gba_soundbank)
-
-        file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/gba_sfx_names.cpp CONTENT
-"// Generated by CMakeLists.txt: an effect's Maxmod sample id is its index here.
-extern \"C\" const char* const pnes_mm_sfx_names[] = { ${GBA_SFX_NAMES}nullptr };
-extern \"C\" const unsigned char pnes_mm_sfx_count = ${GBA_SFX_COUNT};
-")
-
-        add_executable(demo ${DEMO_SOURCES} ${CMAKE_BINARY_DIR}/gba_sfx_names.cpp)
+        add_executable(demo ${DEMO_SOURCES})
         set_target_properties(demo PROPERTIES SUFFIX ".elf")
-        target_link_libraries(demo PRIVATE pnes gba_soundbank_bin)
-        target_link_libraries(pnes PUBLIC mm)
+        target_link_libraries(demo PRIVATE pnes)
+
+        # The demo's Maxmod soundbank (demo/maxmod_config.hpp names it). Effects go
+        # in first, in kSfxTable order (demo/ui/impl/sounds.hpp), so sample id ==
+        # effect index; track N plays the Nth module by file name.
+        if(PNES_GBA_AUDIO_DRIVER STREQUAL "maxmod")
+            find_program(FFMPEG ffmpeg REQUIRED)
+            set(GBA_MUSIC_DIR ${CMAKE_SOURCE_DIR}/demo/audio/gba CACHE PATH
+                    "Directory of tracker modules (*.mod/*.xm/*.s3m/*.it) for the GBA soundbank.")
+            file(GLOB GBA_MODULES CONFIGURE_DEPENDS
+                    ${GBA_MUSIC_DIR}/*.mod ${GBA_MUSIC_DIR}/*.xm ${GBA_MUSIC_DIR}/*.s3m ${GBA_MUSIC_DIR}/*.it)
+            list(SORT GBA_MODULES)
+
+            set(GBA_SFX_ORDER Toggle Select Deselect SelectPrev SelectNext)
+            set(GBA_SFX_TRIM "areverse,silenceremove=start_periods=1:start_threshold=-60dB:start_silence=0.05:detection=peak,areverse")
+            set(GBA_SFX_WAVS)
+            foreach(GBA_SFX_NAME ${GBA_SFX_ORDER})
+                set(GBA_SFX_SRC ${CMAKE_SOURCE_DIR}/demo/audio/sfx/${GBA_SFX_NAME}.ogg)
+                set(GBA_SFX_WAV ${CMAKE_BINARY_DIR}/gba_sfx/${GBA_SFX_NAME}.wav)
+                add_custom_command(
+                        OUTPUT ${GBA_SFX_WAV}
+                        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/gba_sfx
+                        COMMAND ${FFMPEG} -y -loglevel error -i ${GBA_SFX_SRC}
+                                -af ${GBA_SFX_TRIM} -ac 1 -ar 16000 -c:a pcm_u8 ${GBA_SFX_WAV}
+                        DEPENDS ${GBA_SFX_SRC}
+                        COMMENT "Encoding GBA SFX: ${GBA_SFX_NAME}.ogg -> ${GBA_SFX_NAME}.wav (16kHz u8 mono)"
+                        VERBATIM)
+                list(APPEND GBA_SFX_WAVS ${GBA_SFX_WAV})
+            endforeach()
+
+            set(GBA_SOUNDBANK_INCLUDE ${CMAKE_BINARY_DIR}/gba_soundbank)
+            mm_add_soundbank_target(gba_soundbank
+                    OUTPUT ${GBA_SOUNDBANK_INCLUDE}/demo_soundbank.bin
+                    HEADER ${GBA_SOUNDBANK_INCLUDE}/demo_soundbank.h
+                    INPUTS ${GBA_SFX_WAVS} ${GBA_MODULES})
+            enable_language(ASM)
+            dkp_add_embedded_binary_library(gba_soundbank_bin gba_soundbank)
+
+            target_link_libraries(demo PRIVATE gba_soundbank_bin)
+            target_include_directories(demo PRIVATE ${GBA_SOUNDBANK_INCLUDE})
+            target_compile_definitions(demo PRIVATE DEMO_MAXMOD_SOUNDBANK)
+            add_dependencies(demo gba_soundbank)
+        endif()
 
         target_compile_definitions(demo PRIVATE "GEN_TARGET_DIR=${DEMO_TITLE_DIR}")
 

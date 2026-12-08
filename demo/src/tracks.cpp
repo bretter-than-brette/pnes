@@ -6,7 +6,7 @@ using namespace br0::intsh;
 
 #ifndef TARGET_NES
 constexpr audio::music_t tracks[] = {
-    {.fp ="tracks/pc_audio.wav", .loop_start = 0}
+    {.fp = "tracks/overworld.ogg", .loop_start = 0}
 };
 constexpr u8 nTracks = sizeof(tracks) / sizeof(audio::music_t);
 #else

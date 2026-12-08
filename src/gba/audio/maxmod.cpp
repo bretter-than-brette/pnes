@@ -1,15 +1,30 @@
 /**
- * @file audio.cpp
- * @brief GBA audio over Maxmod: tracker modules for music, the shared SFX as
+ * @file maxmod.cpp
+ * @brief GBA audio driver over Maxmod: tracker modules for music, effects as
  *        soundbank samples.
  *
- * The project links a soundbank as `pnes_soundbank_bin` plus the SFX name table
- * the build generates; without them every call is a silent no-op. Track N plays
- * the bank's Nth module, and an effect resolves by its file stem.
+ * Selected with PNES_GBA_AUDIO_DRIVER=maxmod. The project owns the engine
+ * config (MAXMOD_CONFIG) and the soundbank, as it does FamiStudio's on NES.
+ * Track N plays the bank's Nth module; effect N plays sample N, so the bank
+ * must list its effects first, in ::sfxs order.
  *
- * mmVBlank runs in the VBlank IRQ, mmFrame in a VCount IRQ at line 0 so mixing
- * keeps pace when the game drops to 30fps and never eats the vblank uploads.
+ * mmVBlank runs in the VBlank IRQ, mmFrame in a VCount IRQ so mixing keeps pace
+ * at 30fps and never eats the vblank uploads.
  */
+#ifndef MAXMOD_CONFIG
+#error "MAXMOD_CONFIG is not set. It names the project's Maxmod config \
+header (demo/maxmod_config.hpp is a worked example). Set it from CMake."
+#endif
+#include MAXMOD_CONFIG
+
+#if !defined(MAXMOD_CFG_SOUNDBANK) || !defined(MAXMOD_CFG_MIX_KHZ) || \
+    !defined(MAXMOD_CFG_MOD_CHANNELS) || !defined(MAXMOD_CFG_MIX_CHANNELS) || \
+    !defined(MAXMOD_CFG_MIX_LINE)
+#error "Maxmod config is incomplete: it must define MAXMOD_CFG_SOUNDBANK, \
+MAXMOD_CFG_MIX_KHZ, MAXMOD_CFG_MOD_CHANNELS, MAXMOD_CFG_MIX_CHANNELS and \
+MAXMOD_CFG_MIX_LINE (see demo/maxmod_config.hpp)."
+#endif
+
 #include <gba_types.h>
 #include <gba_base.h>
 #include <gba_interrupt.h>
@@ -18,33 +33,35 @@
 #include <cstring>
 #include <pnes/audio.hpp>
 
-extern "C" {
-extern const u8 pnes_soundbank_bin[] __attribute__((weak));
-extern const char* const pnes_mm_sfx_names[] __attribute__((weak));
-extern const unsigned char pnes_mm_sfx_count __attribute__((weak));
-}
+#define PNES_MM_CAT2(a, b, c) a##b##c
+#define PNES_MM_CAT(a, b, c)  PNES_MM_CAT2(a, b, c)
+
+extern "C" const u8 MAXMOD_CFG_SOUNDBANK[];
 
 float *audio::pcm_buffer = nullptr;
 u32 audio::pcm_buffer_size = 0;
 
 namespace {
 
-constexpr u32 kChannels = 8;
-constexpr u8  kMixLine  = 0;
+constexpr mm_mixmode kMixMode = PNES_MM_CAT(MM_MIX_, MAXMOD_CFG_MIX_KHZ, KHZ);
+constexpr u32 kMixLen  = PNES_MM_CAT(MM_MIXLEN_, MAXMOD_CFG_MIX_KHZ, KHZ);
+constexpr u32 kModChannels = MAXMOD_CFG_MOD_CHANNELS;
+constexpr u32 kMixChannels = MAXMOD_CFG_MIX_CHANNELS;
+constexpr u32 kMixLine = MAXMOD_CFG_MIX_LINE;
+static_assert(kMixLine < 228, "MAXMOD_CFG_MIX_LINE is past the GBA's last scanline (227)");
+static_assert(kMixChannels >= kModChannels, "mix channels must cover the module channels");
 constexpr mm_sfxhand kNoSfx = 0;
 
-u8 g_mixing_memory[MM_MIXLEN_16KHZ] __attribute__((aligned(4)));   // IWRAM
-EWRAM_BSS u8 g_wave_memory[MM_MIXLEN_16KHZ] __attribute__((aligned(4)));
-EWRAM_BSS u8 g_mod_channels[kChannels * MM_SIZEOF_MODCH] __attribute__((aligned(4)));
-EWRAM_BSS u8 g_act_channels[kChannels * MM_SIZEOF_ACTCH] __attribute__((aligned(4)));
-EWRAM_BSS u8 g_mix_channels[kChannels * MM_SIZEOF_MIXCH] __attribute__((aligned(4)));
+u8 g_mixing_memory[kMixLen] __attribute__((aligned(4)));   // IWRAM
+EWRAM_BSS u8 g_wave_memory[kMixLen] __attribute__((aligned(4)));
+EWRAM_BSS u8 g_mod_channels[kModChannels * MM_SIZEOF_MODCH] __attribute__((aligned(4)));
+EWRAM_BSS u8 g_act_channels[kModChannels * MM_SIZEOF_ACTCH] __attribute__((aligned(4)));
+EWRAM_BSS u8 g_mix_channels[kMixChannels * MM_SIZEOF_MIXCH] __attribute__((aligned(4)));
 
 bool g_ready = false;
 u16  g_modules = 0;
 u16  g_samples = 0;
 mm_sfxhand g_voice[audio::sfxChannels] = {};
-constexpr u8 kNoId = 0xFF;
-EWRAM_BSS u8 g_sfx_id[256];   // registered sfx index -> Maxmod sample id
 
 /// Maxmod is not reentrant: masks the mixing IRQ around main-thread calls.
 struct MixLock {
@@ -61,52 +78,25 @@ void mix_irq() {
     REG_IE |= IRQ_VCOUNT;
 }
 
-const char* stem(const char* path, u32* len) {
-    const char* base = path;
-    for (const char* p = path; *p; ++p) if (*p == '/') base = p + 1;
-    const char* dot = std::strrchr(base, '.');
-    *len = dot ? static_cast<u32>(dot - base) : static_cast<u32>(std::strlen(base));
-    return base;
-}
-
-void resolve_sfx() {
-    std::memset(g_sfx_id, kNoId, sizeof g_sfx_id);
-    if (!&pnes_mm_sfx_count) return;
-    for (u32 i = 0; i < nSfx; ++i) {
-        u32 len;
-        const char* name = stem(sfxs[i].fp, &len);
-        for (u32 id = 0; id < pnes_mm_sfx_count && id < g_samples && id < kNoId; ++id) {
-            const char* bank = pnes_mm_sfx_names[id];
-            if (std::strlen(bank) == len && std::memcmp(bank, name, len) == 0) {
-                g_sfx_id[i] = static_cast<u8>(id);
-                break;
-            }
-        }
-    }
-}
-
 } // namespace
 
 void audio::Init(u8) {
-    if (!pnes_soundbank_bin) return;
-
     // MSL header: u16 sample count, u16 module count.
-    std::memcpy(&g_samples, pnes_soundbank_bin, 2);
-    std::memcpy(&g_modules, pnes_soundbank_bin + 2, 2);
+    std::memcpy(&g_samples, MAXMOD_CFG_SOUNDBANK, 2);
+    std::memcpy(&g_modules, MAXMOD_CFG_SOUNDBANK + 2, 2);
 
     mm_gba_system sys = {
-        .mixing_mode       = MM_MIX_16KHZ,
-        .mod_channel_count = kChannels,
-        .mix_channel_count = kChannels,
+        .mixing_mode       = kMixMode,
+        .mod_channel_count = kModChannels,
+        .mix_channel_count = kMixChannels,
         .module_channels   = g_mod_channels,
         .active_channels   = g_act_channels,
         .mixing_channels   = g_mix_channels,
         .mixing_memory     = g_mixing_memory,
         .wave_memory       = g_wave_memory,
-        .soundbank         = const_cast<u8*>(pnes_soundbank_bin),
+        .soundbank         = const_cast<u8*>(MAXMOD_CFG_SOUNDBANK),
     };
     mmInit(&sys);
-    resolve_sfx();
 
     irqSet(IRQ_VBLANK, mmVBlank);
     irqSet(IRQ_VCOUNT, mix_irq);
@@ -144,9 +134,9 @@ void audio::TrackVolume(const u8 percent) {
 }
 
 void audio::SfxPlay(const u8 index, const u8 channel, const u8 atVolume) {
-    if (!g_ready || index >= nSfx || channel >= sfxChannels || g_sfx_id[index] == kNoId) return;
+    if (!g_ready || index >= nSfx || index >= g_samples || channel >= sfxChannels) return;
     mm_sound_effect fx = {};
-    fx.id      = g_sfx_id[index];
+    fx.id      = index;
     fx.rate    = 1024;
     fx.volume  = atVolume;
     fx.panning = 128;

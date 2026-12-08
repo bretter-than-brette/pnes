@@ -183,7 +183,9 @@ services:
       - -c
       - |
         set -euo pipefail
-        cmake --preset "$$PRESET" -B "cmake-build-ci-$$PRESET" -DALTERNATIVE_NAMETABLE=1
+        cmake --preset "$$PRESET" -B "cmake-build-ci-$$PRESET" -DALTERNATIVE_NAMETABLE=1 \
+          -DPNES_NDS_AUDIO_DRIVER=maxmod \
+          -DMAXMOD_NDS_CONFIG=/tmp/pnes/demo/maxmod_nds_config.hpp
         cmake --build "cmake-build-ci-$$PRESET" -j"$$(nproc)"
         echo "Built: cmake-build-ci-$$PRESET/demo.nds"
 
@@ -204,7 +206,9 @@ services:
       - -c
       - |
         set -euo pipefail
-        cmake --preset "$$PRESET" -B "cmake-build-ci-$$PRESET" -DALTERNATIVE_NAMETABLE=1
+        cmake --preset "$$PRESET" -B "cmake-build-ci-$$PRESET" -DALTERNATIVE_NAMETABLE=1 \
+          -DPNES_GBA_AUDIO_DRIVER=maxmod \
+          -DMAXMOD_CONFIG=/tmp/pnes/demo/maxmod_config.hpp
         cmake --build "cmake-build-ci-$$PRESET" -j"$$(nproc)"
         echo "Built: cmake-build-ci-$$PRESET/demo.gba"
 

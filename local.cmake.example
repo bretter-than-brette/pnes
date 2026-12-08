@@ -73,6 +73,18 @@ set(TOPLEVEL_LD "${CMAKE_SOURCE_DIR}/demo/link.ld" CACHE FILEPATH "" FORCE)
 # crash with no diagnostic.
 set(PNES_AUDIO_SECTION ".prg_rom_audio" CACHE STRING "" FORCE)
 
+# GBA audio driver: the name of a file in src/gba/audio/ (today: maxmod).
+# Compulsory, like PNES_AUDIO_SECTION -- the library picks no engine for you.
+set(PNES_GBA_AUDIO_DRIVER "maxmod" CACHE STRING "" FORCE)
+# The maxmod driver's config header, the GBA counterpart of famistudio_config.s.
+set(MAXMOD_CONFIG "${CMAKE_SOURCE_DIR}/demo/maxmod_config.hpp" CACHE FILEPATH "" FORCE)
+
+# DS audio driver: the name of a file in src/nds/audio/ (today: maxmod).
+# Compulsory, like the GBA's.
+set(PNES_NDS_AUDIO_DRIVER "maxmod" CACHE STRING "" FORCE)
+# The DS maxmod driver's config header (stream rate, track table, soundbank).
+set(MAXMOD_NDS_CONFIG "${CMAKE_SOURCE_DIR}/demo/maxmod_nds_config.hpp" CACHE FILEPATH "" FORCE)
+
 # ELF section the UI toolkit (src/all/extras/ui/*.cpp) is placed into.
 # Compulsory, like audio's above -- there is no default, because a guessed
 # section would place this module wherever the library guessed with no

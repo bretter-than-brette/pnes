@@ -47,7 +47,7 @@ decalred with:
         // SDL3
 
         TRACKS(
-            {.fp ="tracks/pc_audio.wav", .loop_start = 0}
+            {.fp = "tracks/overworld.ogg", .loop_start = 0}
         );
 
 .. code-block:: c

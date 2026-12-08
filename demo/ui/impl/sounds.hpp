@@ -34,6 +34,15 @@ namespace ui::impl {
                   "effects there are -- one of the two was added to and the other was not");
 #endif
 
+#ifdef DEMO_MAXMOD_SOUNDBANK
+#include <demo_soundbank.h>
+    // Maxmod plays effect N as sample N: GBA_SFX_ORDER/NDS_SFX_ORDER in CMakeLists.txt must match.
+    static_assert(SFX_TOGGLE == sfx::toggle && SFX_SELECT == sfx::select &&
+                  SFX_DESELECT == sfx::deselect && SFX_SELECTPREV == sfx::selectprev &&
+                  SFX_SELECTNEXT == sfx::selectnext,
+                  "GBA_SFX_ORDER/NDS_SFX_ORDER in CMakeLists.txt and kSfxTable disagree on effect order");
+#endif
+
     inline void RegisterSfx() {
 #ifndef TARGET_NES
         audio::SetSfx(kSfxTable, static_cast<u8>(sfx::count));
