@@ -10,7 +10,10 @@ namespace demo::level {
 // The dynamic (coin) plane: RLE in RAM so it can be edited as coins are taken,
 // composited over the static plane by collision_map.
 
-constexpr u16 DynRunCapacity = 512;
+#ifndef DYN_RUN_CAPACITY
+#error "DYN_RUN_CAPACITY must be defined (CMake cache: DYN_RUN_CAPACITY)"
+#endif
+constexpr u16 DynRunCapacity = DYN_RUN_CAPACITY;
 
 extern u8 DynData[DynRunCapacity];
 

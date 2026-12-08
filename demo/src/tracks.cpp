@@ -14,7 +14,7 @@ constexpr u8 nTracks = sizeof(tracks) / sizeof(audio::music_t);
 #ifdef __cplusplus
 extern "C" {
 #endif
-extern const u8 _music_data_mega_man_2[];
+extern const u8 _music_data_untitled[];
 #ifdef __cplusplus
 }
 #endif
@@ -28,5 +28,5 @@ extern const u8 _music_data_mega_man_2[];
 // There is no matching line for the effects. FamiStudio hardcodes that
 // symbol, so src/nes/audio/famistudio.cpp names `_sounds` itself -- having
 // the SFX export in the ROM is the whole of what this project has to do.
-CARTMEM const u8* const tracks = _music_data_mega_man_2;
+CARTMEM const u8* const tracks = _music_data_untitled;
 #endif

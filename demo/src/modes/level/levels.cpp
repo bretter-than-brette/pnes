@@ -42,7 +42,7 @@ namespace demo::level {
 
     static_assert(sizeof(TileData_1_1) % kHeight_1_1 == 0, "1-1's static plane is not whole columns");
     static_assert(sizeof(DynLengths_1_1) <= DynRunCapacity,
-                  "1-1's dynamic plane has more runs than DynRunCapacity: thin its coins");
+                  "1-1's dynamic plane has more runs than DYN_RUN_CAPACITY: thin its coins or raise it");
 
     constexpr Level Levels[] = {
         {TileData_1_1, sizeof(TileData_1_1) / kHeight_1_1, kHeight_1_1,

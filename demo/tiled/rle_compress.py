@@ -1,3 +1,4 @@
+import sys
 from argparse import ArgumentParser
 from pathlib import Path
 from json    import load
@@ -7,8 +8,6 @@ base        : Path = Path(__file__).resolve().parent   # runs from any cwd (the 
 tmx_path    : Path = base / "tilemaps"   # Tiled's own maps, read directly
 input_path  : Path = base / "exports"    # .tmj exports, used only when no .tmx exists
 output_path : Path = base / "include"
-
-DYN_RUN_CAPACITY : int = 512   # DynRunCapacity in dynamic.hpp
 
 
 FLIP_MASK : int = 0x1FFFFFFF   # strips Tiled's H/V/D flip flags from a GID
@@ -180,6 +179,8 @@ def __main__() -> None:
     args.add_argument("--multiplayer", type=Path, metavar="DIR",
                       help="also export player 2's spawn, to DIR/<level>_spawn (per build: "
                            "include/ keeps the one-player spawn every system can use)")
+    args.add_argument("--dyn-capacity", type=int, required=True, metavar="RUNS",
+                      help="dynamic-plane run cap (DYN_RUN_CAPACITY); a level over it fails the export")
     opts = args.parse_args()
     if opts.multiplayer:
         opts.multiplayer.mkdir(parents=True, exist_ok=True)
@@ -192,6 +193,7 @@ def __main__() -> None:
         print("no tmx or tmj files found")
         return
 
+    over_cap : list[str] = []
     for tmj in maps:
         if tmj.suffix == ".tmx":
             tmj_content = load_tmx(tmj)
@@ -217,16 +219,16 @@ def __main__() -> None:
         # Dynamic plane: air-only RLE so each consumable tile is its own run.
         dt_c, dt_s, dyn_runs = rle_dynamic(dt)
 
-        # DynData[] is a fixed RAM pool (DynRunCapacity in dynamic.hpp).  Each
-        # run costs one byte there, so warn loudly if a level overflows it; the
-        # build's static_assert stops it too.
-        if dyn_runs > DYN_RUN_CAPACITY:
-            print(f"  WARNING: {tmj.stem} dynamic plane has {dyn_runs} runs > "
-                  f"DynRunCapacity ({DYN_RUN_CAPACITY}); raise the RAM pool or "
-                  f"thin the layer")
-        else:
-            print(f"  {tmj.stem}: {dyn_runs} dynamic runs "
-                  f"(cap {DYN_RUN_CAPACITY}), static {width*height} bytes flat")
+        # DynData[] is a fixed RAM pool, one byte per run: over the cap is an
+        # error, and that level's outputs are left unwritten.
+        if dyn_runs > opts.dyn_capacity:
+            print(f"error: {tmj.name}: dynamic plane has {dyn_runs} runs, over "
+                  f"DYN_RUN_CAPACITY ({opts.dyn_capacity}); thin the layer or raise "
+                  f"DYN_RUN_CAPACITY", file=sys.stderr)
+            over_cap.append(tmj.name)
+            continue
+        print(f"  {tmj.stem}: {dyn_runs} dynamic runs "
+              f"(cap {opts.dyn_capacity}), static {width*height} bytes flat")
 
         outputs = {
             f"{tmj.stem}_st": st_flat, # static: flat column-major, no compression
@@ -247,6 +249,9 @@ def __main__() -> None:
             if out.exists() and out.read_text() == body:
                 continue   # untouched, so levels.cpp isn't recompiled
             out.write_text(body)
+
+    if over_cap:
+        sys.exit(f"level export failed: {', '.join(over_cap)} over DYN_RUN_CAPACITY")
 
 
 if __name__ == "__main__":
