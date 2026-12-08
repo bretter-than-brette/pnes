@@ -278,6 +278,64 @@ jobs:
           path: cmake-build-ci-nds-release/demo.nds
           if-no-files-found: error
 
+  gba:
+    name: Game Boy Advance (.gba)
+    needs: codegen-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download generated UI code
+        uses: actions/download-artifact@v7
+        with:
+          name: demo-gen
+          path: demo/gen
+
+      - name: Cache build tree
+        uses: actions/cache@v5
+        with:
+          path: cmake-build-ci-gba-release
+          key: gba-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'docker/Dockerfile.gba') }}
+          restore-keys: gba-
+
+      - name: Build demo.gba
+        run: docker compose run --rm --build build-gba
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-gba
+          path: cmake-build-ci-gba-release/demo.gba
+          if-no-files-found: error
+
+  psp:
+    name: PlayStation Portable (EBOOT)
+    needs: codegen-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download generated UI code
+        uses: actions/download-artifact@v7
+        with:
+          name: demo-gen
+          path: demo/gen
+
+      - name: Cache build tree
+        uses: actions/cache@v5
+        with:
+          path: cmake-build-ci-psp-release
+          key: psp-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'docker/Dockerfile.psp') }}
+          restore-keys: psp-
+
+      - name: Build EBOOT.PBP
+        run: docker compose run --rm --build build-psp
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-psp
+          path: cmake-build-ci-psp-release/EBOOT.PBP
+          if-no-files-found: error
+
   wiiu:
     name: Wii U (.rpx)
     needs: codegen-check

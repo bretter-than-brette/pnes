@@ -24,8 +24,11 @@ Which will demonstrate how you can easily begin using this project.
 >   1. SDL3
 >      1. libusb (linux only)
 > 
-> **3ds/ds/wiiu/switch**
+> **3ds/ds/gba/wiiu/switch**
 >   1. devKitPro 
+> 
+> **psp**
+>   1. pspdev
 
 ### 3DS audio: the player needs their console's DSP firmware
 

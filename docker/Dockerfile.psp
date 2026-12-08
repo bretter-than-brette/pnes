@@ -1,0 +1,16 @@
+# PlayStation Portable build image (pspdev toolchain + pspsdk). The base image
+# sets PSPDEV; ffmpeg transcodes the music asset the EBOOT embeds.
+FROM pspdev/pspdev:latest
+
+RUN apk add --no-cache \
+        bash \
+        cmake \
+        ninja \
+        git \
+        wget \
+        ca-certificates \
+        xz \
+        file \
+        ffmpeg
+
+WORKDIR /src

@@ -362,7 +362,7 @@
       "name": "gba-release",
       "inherits": "_base",
       "displayName": "Game Boy Advance (Release)",
-      "description": "Game Boy Advance .gba via devkitPro's GBA.cmake (needs gba-dev and DEVKITPRO set). For module testing only: not built by CI or shipped as a demo release.",
+      "description": "Game Boy Advance .gba via devkitPro's GBA.cmake (needs gba-dev and DEVKITPRO set).",
       "cacheVariables": {
         "TARGET_PLATFORM": "gba",
         "CMAKE_BUILD_TYPE": "Release",
