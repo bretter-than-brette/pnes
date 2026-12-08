@@ -90,7 +90,11 @@ void main() {
     loggedErr = response.err;
     log("pregame: GetSaveLocation err=%d", loggedErr);
 
-    switch (response.err) {
+    // Cart saves ask nothing, as on NES: the game starts from the save if one
+    // loads, else from the defaults seeded above.
+    if constexpr (kCartSave) {
+        if (response.err == save::found) LoadSave();
+    } else switch (response.err) {
        case save::found: {
             if (!savePath && response.path) {
                 const std::size_t sPath = strlen(response.path);    // we don't need to free, as it will be free on next load, I think
@@ -518,6 +522,9 @@ void SaveScreenPump() {
 }
 
 bool SaveScreen() {
+    // Cart saves draw and ask nothing, as on NES: the title's screen stays theirs.
+    if constexpr (kCartSave) return SaveGame(nullptr).err == save::found;
+
     saveScreenBuilt = false;
 
     bool saved = false;
@@ -554,9 +561,13 @@ bool LoadSave() {
     }
 
     if (!ValidateSave()) {
-        if constexpr (kCartSave) {
+        if constexpr (kCartSave) {   // erased to the defaults (NES: saveData is the battery RAM)
             saveData = SaveFile{};
             PopulateSaveData();
+            save::Response written { };
+            while (written = save::Save(&saveData, sizeof(saveData)), !written.done) {
+                WaitBody();
+            }
             return true;
         }
 

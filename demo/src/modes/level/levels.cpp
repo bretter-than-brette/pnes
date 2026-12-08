@@ -1,5 +1,5 @@
 #include "levels.hpp"
-#include "collision_map.hpp"   // ColMapColumn: read the composited column the window already built
+#include "collision_map.hpp"   // SlotCol: read the composited columns the window already built
 #include "../../graphics/metatiles.hpp"
 #include "../../banks.hpp"     // ACTORS, LEVEL_CODE
 #include <pnes/mappers/mmc3.hpp>  // mmc3::CallInBlock
@@ -181,28 +181,35 @@ namespace demo::level {
 
     // --- Streaming -----------------------------------------------------------
     // One unit, built whole by the main loop and uploaded by the vblank IRQ: a
-    // ring row (both tile rows and its attribute row, across the ring's full
-    // width) or a metatile column (the ring's height, its attribute bytes and the
-    // slot copies). Fixed shapes, so the NES upload is straight stores.
+    // ring row (both tile rows and its attribute row, across the draw window)
+    // or a metatile column (the ring's height, its attribute bytes and the slot
+    // copies). Fixed shapes, so the NES upload is straight stores.
 
     constexpr u8 kNoRow = 0xFF;
+    constexpr u8 kNoRowPals = 0x0F;   // a half attribute byte off the ring: palette 3 both sides, as the HUD
 
-    // Palette of level row of col; kNoRow (off the ring) gets palette 3, as the HUD.
+    // Palette of metatile mt; of level row of col, kNoRow (off the ring) 3, as the HUD.
     AI static u8 Pal(const u8 mt) { return static_cast<u8>(Metatiles_ATTR[mt] & MetatilePaletteMask); }
-    AI static u8 PalI(const u8* col, const u8 row) {
-        if (row == kNoRow) return 3;
-        return col ? static_cast<u8>(Metatiles_ATTR[col[row]] & MetatilePaletteMask) : 0;
-    }
-    // Collision-window column m, never null: past the window's right end the
-    // level has ended and the camera never goes, so its last column stands in.
-    AI static const u8* WindowColumn(const u16 m) {
-        const u8 W = static_cast<u8>(ColMapWidth());
-        u16 d = static_cast<u16>(m - ColMapBaseCol);
-        if (d >= W) d = static_cast<u16>(W - 1);
-        u8 slot = static_cast<u8>(ColMapOrigin + d);
-        if (slot >= W) slot = static_cast<u8>(slot - W);
-        return SlotCol[slot];
-    }
+    AI static u8 PalI(const u8* col, const u8 row) { return row == kNoRow ? u8{3} : Pal(col[row]); }
+
+    // Walks the collision window's columns from m, never null: the camera never
+    // shows past its right end, so the last column repeats there, unseen.
+    struct WindowWalk {
+        u8 d, slot;   // place in the window, and its slot
+        AI explicit WindowWalk(const u16 m) {
+            u16 dd = static_cast<u16>(m - ColMapBaseCol);
+            if (dd >= ColMapWidth()) dd = static_cast<u16>(ColMapWidth() - 1);
+            d    = static_cast<u8>(dd);
+            slot = static_cast<u8>(ColMapOrigin + d);
+            if (slot >= ColMapWidth()) slot = static_cast<u8>(slot - ColMapWidth());
+        }
+        AI const u8* Take() {   // this column, then on to the next
+            const u8* col = SlotCol[slot];
+            if (static_cast<u8>(d + 1) < ColMapWidth()) { ++d; if (++slot == ColMapWidth()) slot = 0; }
+            return col;
+        }
+    };
+    AI static const u8* WindowColumn(const u16 m) { return WindowWalk(m).Take(); }
     // An attribute byte: quadrant rows rt (top) and rb (bottom), halves from l and r.
     AI static u8 AttrValueI(const u8* l, const u8* r, const u8 rt, const u8 rb) {
         return static_cast<u8>(PalI(l, rt) | PalI(r, rt) << 2 | PalI(l, rb) << 4 | PalI(r, rb) << 6);
@@ -245,7 +252,7 @@ namespace demo::level {
     static u8 colCopy[8];
     static u8 colAttr[kColBlocks + 2];
 #ifdef TARGET_NES
-    static u16 rowAddr[6];                    // top pages A, B; attributes A, B; bottom pages A, B
+    static u16 rowAddr[6];                    // top tile row UL, UR; attributes UL, UR; bottom tile row UL, UR (copies: BL, BR)
     static u16 colAddr[6 + kColBlocks + 2];   // tiles L, R; copies; attributes
 #else
     static u16 rowY;     // the unit's top tile row
@@ -289,6 +296,9 @@ namespace demo::level {
     // --- Draw window -----------------------------------------------------------
     // Metatile columns kept drawn: the collision window less a column either
     // side, pair-aligned, so its data is always there. [drawnL, drawnR) are written.
+    // A column is drawn whole (every slot, its attributes, the copies) before it
+    // counts: rows write only the window, and their fixed-size upload leaves
+    // stale bytes past it, which this rewrites before they can show.
     static u16 drawnL, drawnR;
     static u16 lastCamX;
     static bool scrollRight = true;
@@ -349,8 +359,8 @@ namespace demo::level {
         return pick;
     }
 
-    // Builds entry e's row across the whole ring: the draw window's columns, and
-    // past them whatever the window holds (unseen, unclaimed).
+    // Builds entry e's row across the draw window. The buffer's other ring
+    // positions keep old bytes: they upload unseen (see the draw window).
     NI STREAM static void BuildRow(const u8 e) {
         profile(SRow);
         const u8 s = EntrySlot(e);
@@ -359,26 +369,17 @@ namespace demo::level {
         const u8 b = static_cast<u8>(s >> 1);
         u8 rt, rb;
         BlockRowsI(b, copy, rt, rb);
-        // Only the draw window: the column streamer rewrites the rest of the
-        // ring before it shows, so the buffer's other positions upload unseen.
         const u16 dl = DrawLeft();
         RingX x = static_cast<RingX>(RingPos(dl) * 2);   // the pair's left tile; dl is even
-        const u8 W = static_cast<u8>(ColMapWidth());
-        u8 d = static_cast<u8>(dl - ColMapBaseCol);      // dl's place in the collision window
-        u8 slot = static_cast<u8>(ColMapOrigin + d);
-        if (slot >= W) slot = static_cast<u8>(slot - W);
-        // Past the window's right end the level has ended and the camera never
-        // goes: the last column repeats there, unseen, so no column is ever null.
-        const auto next = [&] {
-            if (static_cast<u8>(d + 1) < W) { ++d; if (++slot == W) slot = 0; }
-        };
+        WindowWalk walk(dl);
         // The attribute byte: this row's palettes, and its block partner's.
         const bool low = s & 1;                          // this row is the block's lower half
         const u8 partner = low ? rt : rb;                // kNoRow: palette 3, as the HUD
         #pragma clang loop unroll(disable)
-        for (u8 n = static_cast<u8>(DrawWidth() >> 1); n; --n) {   // a pair: one attribute byte
-            const u8* l = SlotCol[slot]; next();
-            const u8* r = SlotCol[slot]; next();
+        // Pairs rounded up: an odd window (3DS 31, GBA 21) still gets its last column.
+        for (u8 n = static_cast<u8>((DrawWidth() + 1) >> 1); n; --n) {   // a pair: one attribute byte
+            const u8* l = walk.Take();
+            const u8* r = walk.Take();
             const u8 ml = l[row], mr = r[row];
             rowTiles[x]                  = Metatiles_UL[ml];   // metatile quadrants: UL, BL across the top
             rowTiles[x + 1]              = Metatiles_BL[ml];
@@ -389,7 +390,7 @@ namespace demo::level {
             rowTiles[x + RowHalf() + 2]  = Metatiles_UR[mr];
             rowTiles[x + RowHalf() + 3]  = Metatiles_BR[mr];
             const u8 own = static_cast<u8>(Pal(ml) | Pal(mr) << 2);
-            const u8 oth = partner == kNoRow ? u8{0x0F} : static_cast<u8>(Pal(l[partner]) | Pal(r[partner]) << 2);
+            const u8 oth = partner == kNoRow ? kNoRowPals : static_cast<u8>(Pal(l[partner]) | Pal(r[partner]) << 2);
             rowAttr[x >> 2] = low ? static_cast<u8>(oth | own << 4) : static_cast<u8>(own | oth << 4);
             x = WrapX(static_cast<RingX>(x + 4));
         }
@@ -437,8 +438,8 @@ namespace demo::level {
             if (++k == S) k = 0;
         }
         #pragma clang loop unroll(disable)
-        for (k = S; k < kColRows / 2; ++k) { put(k, 0); pal[k] = 0x0F; }
-        pal[kColRows / 2] = 0x0F;                             // the last block's missing half
+        for (k = S; k < kColRows / 2; ++k) { put(k, 0); pal[k] = kNoRowPals; }
+        pal[kColRows / 2] = kNoRowPals;                       // the last block's missing half
         #pragma clang loop unroll(disable)
         for (u8 b = 0; b < kColBlocks; ++b)
             colAttr[b] = static_cast<u8>(pal[b * 2] | pal[b * 2 + 1] << 4);
@@ -450,8 +451,8 @@ namespace demo::level {
             colCopy[c * 4 + 2] = colTiles[kColRows + cs * 2];
             colCopy[c * 4 + 3] = colTiles[kColRows + cs * 2 + 1];
             const u8 s0 = static_cast<u8>(cs & ~1u), s1 = static_cast<u8>(s0 + 1);   // its block's slots
-            const u8 p0 = HasCopy(s0) ? pal[s0] : u8{0x0F};   // only copied slots show there
-            const u8 p1 = s1 < S && HasCopy(s1) ? pal[s1] : u8{0x0F};
+            const u8 p0 = HasCopy(s0) ? pal[s0] : kNoRowPals;   // only copied slots show there
+            const u8 p1 = s1 < S && HasCopy(s1) ? pal[s1] : kNoRowPals;
             colAttr[kColBlocks + c] = static_cast<u8>(p0 | p1 << 4);
         }
 #ifdef TARGET_NES
@@ -585,7 +586,7 @@ namespace demo::level {
         u8 rt, rb;
         BlockRowsI(b, copy, rt, rb);
         const u16 pm = static_cast<u16>(col & ~1u);
-        const u8 v = AttrValueI(ColMapColumn(pm), ColMapColumn(static_cast<u16>(pm + 1)), rt, rb);
+        const u8 v = AttrValueI(WindowColumn(pm), WindowColumn(static_cast<u16>(pm + 1)), rt, rb);
         const u16 y = static_cast<u16>(b * 4 + CopyRows(copy));
 #ifdef TARGET_NES
         return { AtAddr(static_cast<u16>(pm * 2), y), v };

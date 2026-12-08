@@ -115,8 +115,8 @@ namespace demo::level {
     }
 
     // Streaming: once a frame, after the camera and the collision window move,
-    // StreamFrame builds one unit -- a ring row across the ring's full width, or
-    // a metatile column down the ring -- and the vblank IRQ uploads it whole.
+    // StreamFrame builds one unit -- a ring row across the draw window, or a
+    // metatile column down the ring -- and the vblank IRQ uploads it whole.
     void StreamSeed();        // setup: places the ring around the camera
     void StreamFrame();       // stream bank: retires the last unit, builds the next
     void UploadStreamUnit();  // vblank, or setup with rendering off: writes a built unit

@@ -601,6 +601,7 @@ extern u8 PPUMASK;
 if (1)
 
 #endif
+
 namespace ppu {
 #ifdef TARGET_NES
 namespace detail {

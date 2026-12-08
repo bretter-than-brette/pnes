@@ -130,21 +130,14 @@ AI void SetScroll(const vec2<u16> &pos) {
                static_cast<u8>((y & 0xF8) << 2 | (x & 0xFF) >> 3));
 }
 
-// The plain buffer writes inline kChunk stores a run (see detail::PutRuns).
+// The plain buffer writes are the <kChunk> ones: kChunk stores inlined a run.
 constexpr u8 kChunk = 8;
 
 __attribute__((hot))
 AI void WriteFromBufferToNameTable(
     const u16 address, const u8* source, const u8 sBuffer, const u8 polarity
 ) {
-    u8 ctrl = PPUCTRL & ~ctrl::POLARITY;
-    if (polarity) ctrl = ctrl | ctrl::POLARITY;
-    PPUCTRL = ctrl;   // one write back: shadow + hardware
-
-    tech::peek(raw::PPUSTATUS);
-    tech::poke(raw::PPUADDR, static_cast<u8>(address >> 8));
-    tech::poke(raw::PPUADDR, static_cast<u8>(address & 0xFF));
-    detail::PutRuns<kChunk>(source, sBuffer);
+    WriteFromBufferToNameTable<kChunk>(address, source, sBuffer, polarity);
 }
 
 __attribute__((hot))
@@ -227,9 +220,8 @@ __attribute__((hot))
 AI void WriteFromBufferToAttributeTable(
     const u16 address, const u8* source, const u8 sBuffer, const u8 polarity
 ) {
-    PPUCTRL = PPUCTRL & ~ctrl::POLARITY;
-
-    if (polarity) {
+    if (polarity) {   // the template's runs don't apply: a fresh address per byte
+        PPUCTRL = PPUCTRL & ~ctrl::POLARITY;
         const u8 hi = static_cast<u8>(address >> 8);
         const u8 lo = static_cast<u8>(address & 0xFF);
         for (u8 i = 0; i < sBuffer; i++) {
@@ -241,10 +233,7 @@ AI void WriteFromBufferToAttributeTable(
         return;
     }
 
-    tech::peek(raw::PPUSTATUS);
-    tech::poke(raw::PPUADDR, static_cast<u8>(address >> 8));
-    tech::poke(raw::PPUADDR, static_cast<u8>(address & 0xFF));
-    detail::PutRuns<kChunk>(source, sBuffer);
+    WriteFromBufferToAttributeTable<kChunk>(address, source, sBuffer, 0);
 }
 
 __attribute__((hot))
