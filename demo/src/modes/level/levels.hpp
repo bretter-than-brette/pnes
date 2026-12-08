@@ -114,66 +114,17 @@ namespace demo::level {
         return levelPx > PlayfieldPx() ? static_cast<u16>(levelPx - PlayfieldPx()) : 0;
     }
 
-    // One vblank's VRAM writes, built by StreamRows/Cols/Tails and drained by the NMI.
-    // Op i: len > 0 is a run of len & 0x7F bytes, taken in order from VRAMData,
-    // down a column, or across a row with kVRAMHoriz; len == 0 is one attribute
-    // byte, VRAMOpVal. NES ops carry a ready PPU address; elsewhere tile x, y,
-    // and VRAMOpVal 1 marks a run of attribute bytes across.
-    constexpr u8 kVRAMOps  = 32;
-    constexpr u8 kVRAMHoriz = 0x80;
-    constexpr u8 kVRAMData = 96;
-    // Two batches, drained in turn: one builds while the other waits for its
-    // vblank, so a batch that runs into vblank costs the next nothing.
-    constexpr u8 kVRAMBufs = 2;
-#ifdef TARGET_NES
-    extern u8 VRAMOpHi[kVRAMBufs][kVRAMOps], VRAMOpLo[kVRAMBufs][kVRAMOps];
-#else
-    extern u16 VRAMOpX[kVRAMBufs][kVRAMOps], VRAMOpY[kVRAMBufs][kVRAMOps];
-#endif
-    extern u8 VRAMOpLen[kVRAMBufs][kVRAMOps], VRAMOpVal[kVRAMBufs][kVRAMOps];
-    extern u8 VRAMData[kVRAMBufs][kVRAMData];
-    extern atomic u8 vramOpCount[kVRAMBufs];   // per batch, written last; the drain zeroes it
-    extern atomic u8 vramFlushBuf;             // the batch the next drain takes
-    extern u8 vramDrainOp, vramDrainData;      // where a part-drained batch resumes
-    extern u8 vramBatchesQueued;               // batches ever queued, wrapping
-    extern atomic u8 vramBatchesDone;          // and fully drained (or dropped)
-
-    // Flush costs, in units of one tile byte (16 cycles in the drain's loop).
-    constexpr u8 kRunCost  = 8;   // ~125 cycles: fit check, address, polarity, loop entry and exit
-    constexpr u8 kAttrCost = 4;   // ~60 cycles: fit check, one attribute byte, address included
-    // Units one vblank's drain may spend when nothing else is owed. NTSC: the
-    // drain starts by ~line 246.5 and must end before the pre-render line; 76
-    // fills that exactly, 64 leaves ~2 lines for IRQ entry jitter.
-    constexpr u8 kVBlankUnits    = 64;
-    constexpr u8 kVBlankUnitsPAL = 200;
-
-    // Tile columns streamed ahead of the view, off-screen. Moving fast
-    // vertically, claims stop at kLookTilesFast: every row crossed before a
-    // claimed column shows must be rewritten into it.
-    constexpr u16 kLookTiles     = 8;
-    constexpr u8  kLookTilesFast = 3;
-    extern u8 lookTiles;   // set by player 1's motion
-    // Tile columns drawn at setup: the view plus its lookahead, within the level.
-    AI inline u16 SeedTileCols() {
-        cexpr(PNES_FIXED_VIEWPORT) u16 n = static_cast<u16>(video::viewport_tx() + kLookTiles);
-        return n < nColumns * 2 ? n : static_cast<u16>(nColumns * 2);
-    }
-
-    // Streams ring-height tile columns as the camera moves sideways, and rewrites
-    // a slot across the drawn columns when it moves a row up or down.
-    void StreamSeed(u16 drawnTileCols);
-    void StreamPrepare();   // ring bank: moves the resident rows; first
-    // Then the batch, by bank: StreamRows and StreamTails (stream), StreamCols (cols), in that order.
-    void StreamRows();
-    void StreamCols();
-    void StreamTails();
+    // Streaming: once a frame, after the camera and the collision window move,
+    // StreamFrame builds one unit -- a ring row across the ring's full width, or
+    // a metatile column down the ring -- and the vblank IRQ uploads it whole.
+    void StreamSeed();        // setup: places the ring around the camera
+    void StreamFrame();       // stream bank: retires the last unit, builds the next
+    void UploadStreamUnit();  // vblank, or setup with rendering off: writes a built unit
+    bool StreamUnitReady();   // a unit is built and not yet uploaded
 
     // Which side of the view the ring keeps its spare row: set by player 1's
     // motion, below in a fall, above while a jump can still come.
     extern bool ringSpareBelow;
-
-    // Flush units this vblank already owes elsewhere (coin writes, palette).
-    extern u8 vblankReserve;
 
     // One attribute byte write, ready for vblank: where, and the byte.
     struct AttrWrite {

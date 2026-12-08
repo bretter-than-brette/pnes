@@ -601,3 +601,57 @@ extern u8 PPUMASK;
 if (1)
 
 #endif
+namespace ppu {
+#ifdef TARGET_NES
+namespace detail {
+    // Chunk straight stores from source: lda abs / sta $2007 when source is known.
+    template <u8 Chunk, u8 K = 0>
+    AI inline void PutRun(const u8* source) {
+        if constexpr (K < Chunk) {
+            tech::poke(raw::PPUDATA, source[K]);
+            PutRun<Chunk, K + 1>(source);
+        }
+    }
+    // n bytes as runs of Chunk, then a store a byte for the rest.
+    template <u8 Chunk>
+    AI inline void PutRuns(const u8* source, const u8 n) {
+        u8 i = 0;
+        for (; static_cast<u8>(n - i) >= Chunk; i = static_cast<u8>(i + Chunk)) PutRun<Chunk>(source + i);
+        for (; i < n; i++) tech::poke(raw::PPUDATA, source[i]);
+    }
+}   // namespace detail
+#endif
+
+/// As the plain overloads, with Chunk the bytes inlined per run of stores on
+/// systems short on speed or size (NES): Chunk >= sBuffer unrolls the whole
+/// write, smaller trades speed for size. Elsewhere Chunk is ignored.
+template <u8 Chunk>
+AI inline void WriteFromBufferToNameTable(const u16 address, const u8* source, const u8 sBuffer, const u8 polarity) {
+#ifdef TARGET_NES
+    u8 c = PPUCTRL & ~ctrl::POLARITY;
+    if (polarity) c = c | ctrl::POLARITY;
+    PPUCTRL = c;
+    tech::peek(raw::PPUSTATUS);
+    tech::poke(raw::PPUADDR, static_cast<u8>(address >> 8));
+    tech::poke(raw::PPUADDR, static_cast<u8>(address & 0xFF));
+    detail::PutRuns<Chunk>(source, sBuffer);
+#else
+    WriteFromBufferToNameTable(address, source, sBuffer, polarity);
+#endif
+}
+
+/// As WriteFromBufferToNameTable<Chunk>. Polarity's per-byte addresses never run.
+template <u8 Chunk>
+AI inline void WriteFromBufferToAttributeTable(const u16 address, const u8* source, const u8 sBuffer, const u8 polarity) {
+#ifdef TARGET_NES
+    if (polarity) { WriteFromBufferToAttributeTable(address, source, sBuffer, polarity); return; }
+    PPUCTRL = PPUCTRL & ~ctrl::POLARITY;
+    tech::peek(raw::PPUSTATUS);
+    tech::poke(raw::PPUADDR, static_cast<u8>(address >> 8));
+    tech::poke(raw::PPUADDR, static_cast<u8>(address & 0xFF));
+    detail::PutRuns<Chunk>(source, sBuffer);
+#else
+    WriteFromBufferToAttributeTable(address, source, sBuffer, polarity);
+#endif
+}
+}   // namespace ppu

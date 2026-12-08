@@ -61,11 +61,9 @@ namespace demo::level {
     static atomic bool splitsReady;
     static FIXED void PrepareSplits();
 
-    // One batch: the view's rows, columns, then off-screen rows, each in its bank.
-    static void StreamBatch() {
-        mmc3::CallInBlock<stream_tag>([] { StreamRows(); });
-        mmc3::CallInBlock<cols_tag>([] { StreamCols(); });
-        mmc3::CallInBlock<stream_tag>([] { StreamTails(); });
+    // The frame's stream unit, built in the stream bank.
+    static void StreamBuild() {
+        mmc3::CallInBlock<stream_tag>([] { StreamFrame(); });
     }
 
     // Wrap IRQ latch, counted from the HUD split: fires as far ahead of wrapRow
@@ -140,32 +138,23 @@ namespace demo::level {
     static AttrWrite CoinAttr[kCoinAttrCap];
     static u8 CoinAttrLen;
 
+    // Coin writes go up once, after the vblank's stream unit: a unit is built
+    // from the collision window, which already holds the reveal.
     static void CoinVRAMReset() { CoinVRAMLen = 0; CoinAttrLen = 0; }
-    // Coin writes repeat each vblank until every batch queued before them is
-    // drained: one still part-drained may hold the coin's old tiles.
-    static u8 coinHold;
-
-    // Flush units vblank owes besides the batch, from the disassembly: the
-    // palette ~330 cycles; coins ~60, then ~110 a record and ~60 an attribute.
-    AI static u8 VBlankExtras() {
-        u8 u = palette::pending ? 21 : 0;
-        if (CoinVRAMLen) u = static_cast<u8>(u + 4 + (CoinVRAMLen >> 2) * 7 + CoinAttrLen * 4);
-        return u;
-    }
     static bool suppressNmiScroll;
 
     ACTORS void CoinVRAMPush(const u16 address, const u8 v0, const u8 v1) {
-        if (CoinVRAMLen + kCoinVRAMRec > kCoinVRAMCap) return;
-        coinHold = vramBatchesQueued;
-        CoinVRAM[CoinVRAMLen++] = static_cast<u8>(address >> 8);
-        CoinVRAM[CoinVRAMLen++] = static_cast<u8>(address & 0xFF);
-        CoinVRAM[CoinVRAMLen++] = v0;
-        CoinVRAM[CoinVRAMLen++] = v1;
+        const u8 n = CoinVRAMLen;
+        if (n + kCoinVRAMRec > kCoinVRAMCap) return;
+        CoinVRAM[n]     = static_cast<u8>(address >> 8);
+        CoinVRAM[n + 1] = static_cast<u8>(address & 0xFF);
+        CoinVRAM[n + 2] = v0;
+        CoinVRAM[n + 3] = v1;
+        CoinVRAMLen = static_cast<u8>(n + kCoinVRAMRec);   // last: vblank takes whole records only
     }
 
     ACTORS void CoinAttrPush(const AttrWrite& w) {
         if (CoinAttrLen >= kCoinAttrCap) return;
-        coinHold = vramBatchesQueued;
         CoinAttr[CoinAttrLen] = w;
         ++CoinAttrLen;   // after write: vblank may read it any time
     }
@@ -241,9 +230,6 @@ namespace demo::level {
         mmc3::CallInBlock<actor_tag>([] { PlacePlayers(); });   // sets cameraX for the draw below
 
         ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);   // every page: HUD and blank plane
-        vramOpCount[0] = vramOpCount[1] = 0;   // drop any batch a previous session left queued
-        vramFlushBuf = vramDrainOp = vramDrainData = 0;
-        vramBatchesDone = vramBatchesQueued;
 
         oam::PopulateFromProvider(OAMBuffer, 0, oam::y, Clear, 64);
 
@@ -267,13 +253,13 @@ namespace demo::level {
         constexpr u8 coinUI[] = {windows::ui + blob::ui::hud_coin, windows::ui + (blob::ui::font + 0), windows::ui + (blob::ui::font + 0)};
         ppu::WriteFromBufferToNameTable({.x = static_cast<u16>(video::viewport_tx() - sizeof(coinUI)), .y = static_cast<u16>(HudTileRow() + 1)}, SIZED_OBJ(coinUI), 0);
 
-        // The view and its lookahead, wherever the camera starts; the rest streams in play.
-        mmc3::CallInBlock<level_code_tag>([] { ColMapSeedAt(cameraX >> 4); StreamSeed(0); });
-        ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;   // its flush would split ours mid-address
-        for (;;) {   // setup draws with rendering off: flush each batch as it's built
-            StreamBatch();
-            if (!vramOpCount[vramFlushBuf]) break;
-            FlushVRAMOps(0xFF);
+        // The draw window, wherever the camera starts: a column a unit, uploaded as built.
+        mmc3::CallInBlock<level_code_tag>([] { ColMapSeedAt(cameraX >> 4); StreamSeed(); });
+        ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;   // its upload would split ours mid-address
+        for (;;) {   // setup draws with rendering off
+            StreamBuild();
+            if (!StreamUnitReady()) break;   // the window is drawn
+            UploadStreamUnit();
         }
         ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
 
@@ -328,14 +314,13 @@ namespace demo::level {
                   mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); }); }
                 { profile(FeedOAM);
                   mmc3::Call<FeedOAM>(); }
-                PrepareSplits();
                 profile_end(Frame);   // the frame's own work is done: streaming fills what's left
 
-                // Last, so a long batch can't hold the frame back: it stops at
-                // vblank and goes up at the next one.
-                vblankReserve = VBlankExtras();
-                { profile(StreamPrepare); mmc3::CallInBlock<ring_tag>([] { StreamPrepare(); }); }
-                { profile(StreamColumns); StreamBatch(); }
+                // The unit, from this frame's camera and window, then the splits:
+                // a frame that overruns shows the last one whole, not this camera
+                // before its rows.
+                { profile(StreamFrame); StreamBuild(); }
+                PrepareSplits();
                 WaitForVBlankWork();
             }
 
@@ -416,68 +401,6 @@ namespace demo::level {
 
     // Drains the oldest batch while its ops fit in units; the rest resumes next
     // time. The NMI's job in play, setup's while it draws.
-    FIXED void FlushVRAMOps(u8 units) {
-        const u8 fb = vramFlushBuf;   // batches drain in the order they were queued
-        if (const u8 n = vramOpCount[fb]) SHADOW(ppu::PPUMASK) {
-            ppu::PPUMASK = 0;
-            u8 i = vramDrainOp;
-            u8 d = vramDrainData;   // runs take their tiles from VRAMData in order
-            const u8* const opLen = VRAMOpLen[fb];
-            const u8* const opVal = VRAMOpVal[fb];
-            const u8* const data  = VRAMData[fb];
-#ifdef TARGET_NES
-            const u8 across = ppu::PPUCTRL & ~ppu::ctrl::POLARITY;
-            const u8 down   = across | ppu::ctrl::POLARITY;
-            u8 ctrl = down;
-            ppu::PPUCTRL = ctrl;
-            (void)tech::peek(ppu::raw::PPUSTATUS);   // address writes stay paired from here
-            for (; i < n; ++i) {
-                const u8 len = opLen[i];
-                const u8 cost = len ? static_cast<u8>((len & ~kVRAMHoriz) + kRunCost) : kAttrCost;
-                if (cost > units) break;
-                units = static_cast<u8>(units - cost);
-                if (len) {   // +32 down a column, +1 across a row
-                    const u8 want = len & kVRAMHoriz ? across : down;
-                    if (want != ctrl) ppu::PPUCTRL = ctrl = want;
-                }
-                tech::poke(ppu::raw::PPUADDR, VRAMOpHi[fb][i]);
-                tech::poke(ppu::raw::PPUADDR, VRAMOpLo[fb][i]);
-                if (!len) { tech::poke(ppu::raw::PPUDATA, opVal[i]); continue; }
-                const u8 end = static_cast<u8>(d + (len & ~kVRAMHoriz));
-                do { tech::poke(ppu::raw::PPUDATA, data[d]); } while (++d != end);
-            }
-            ppu::PPUCTRL = across;   // back to +1; pattern-table bits untouched
-#else
-            for (; i < n; ++i) {
-                const vec2<u16> p{VRAMOpX[fb][i], VRAMOpY[fb][i]};
-                const u8 len = opLen[i];
-                const u8 cost = len ? static_cast<u8>((len & ~kVRAMHoriz) + kRunCost) : kAttrCost;
-                if (cost > units) break;
-                units = static_cast<u8>(units - cost);
-                if (len) {
-                    const u8 k = static_cast<u8>(len & ~kVRAMHoriz);
-                    if (opVal[i]) {   // attribute bytes across
-                        for (u8 j = 0; j < k; ++j)
-                            ppu::WriteSingleToAttributeTable({static_cast<u16>(p.x + j * 4), p.y}, data[d + j]);
-                    } else {
-                        ppu::WriteFromBufferToNameTable(p, data + d, k, len & kVRAMHoriz ? 0 : 1);
-                    }
-                    d = static_cast<u8>(d + k);
-                }
-                else ppu::WriteSingleToAttributeTable(p, opVal[i]);
-            }
-#endif
-            if (i == n) {   // done: the other batch is next
-                i = d = 0;
-                vramOpCount[fb] = 0;
-                vramFlushBuf = static_cast<u8>(fb ^ 1);
-                ++vramBatchesDone;
-            }
-            vramDrainOp   = i;
-            vramDrainData = d;
-        }
-    }
-
     FIXED void nmi_handler() {
         // PPU-free work first: NTSC arrives while line 239 still draws (VBlankIrqRow).
         lastPort1 = port1; lastPort2 = port2;
@@ -500,35 +423,30 @@ namespace demo::level {
         while (!(tech::peek(ppu::raw::PPUSTATUS) & 0x80)) {}
 #endif
 
-        const u8 owed = VBlankExtras();   // before the palette's flush clears pending
-        if (palette::pending) SHADOW(ppu::PPUMASK) {   // IRQ vblank starts a row early
+        const bool fading = palette::pending;   // before the flush clears it
+        if (fading) SHADOW(ppu::PPUMASK) {   // IRQ vblank starts a row early
             ppu::PPUMASK = 0;
             palette::Flush();
         }
 
-        {   // what's left of vblank once the palette and coins are paid for
-#ifdef TARGET_NES
-            const u8 cap = video::Is50Hz() ? kVBlankUnitsPAL : kVBlankUnits;
-            FlushVRAMOps(cap > owed ? static_cast<u8>(cap - owed) : 0);
-#else
-            (void)owed;
-            FlushVRAMOps(0xFF);
-#endif
-        }
+        // NTSC fits a unit or a coin's writes or a palette, not two: the unit
+        // goes next vblank, still built (rows and columns are queued ahead).
+        const u8 coinLen = CoinVRAMLen, attrLen = CoinAttrLen;
+        if (video::Is50Hz() || !(fading || coinLen)) UploadStreamUnit();
 
-        if (CoinVRAMLen) SHADOW(ppu::PPUMASK) {
+        if (coinLen) SHADOW(ppu::PPUMASK) {
             ppu::PPUMASK = 0;
-            for (u8 i = 0; i < CoinVRAMLen; i += kCoinVRAMRec)
-                ppu::WriteFromBufferToNameTable(static_cast<u16>((CoinVRAM[i] << 8) | CoinVRAM[i + 1]),
-                                                &CoinVRAM[i + 2], 2, 0);
-            for (u8 i = 0; i < CoinAttrLen; ++i)
+            for (u8 i = 0; i < coinLen; i += kCoinVRAMRec)   // a record: address, then a tile pair across
+                ppu::WriteFromBufferToNameTable<2>(static_cast<u16>((CoinVRAM[i] << 8) | CoinVRAM[i + 1]),
+                                                   &CoinVRAM[i + 2], 2, 0);
+            for (u8 i = 0; i < attrLen; ++i)
 #ifdef TARGET_NES
                 ppu::WriteSingleToAttributeTable(CoinAttr[i].addr, CoinAttr[i].value);
 #else
                 ppu::WriteSingleToAttributeTable(CoinAttr[i].pos, CoinAttr[i].value);
 #endif
         }
-        if (static_cast<i8>(vramBatchesDone - coinHold) >= 0) CoinVRAMReset();
+        CoinVRAMReset();
 
         // Armed after the writes: one stepping VRAM past $2FFF (the bottom-right
         // page's last attribute row) raises A12 and would clock the counter early.
@@ -577,6 +495,16 @@ namespace demo::level {
 
     // The playfield starts at ringY in the top pages; past the ring's bottom it
     // wraps to the ring's top, at screen row w.
+    // NES: a split's commit lands before its line's Y increment, so the row
+    // under it shows one line on; aim a line above (y 0 wraps to 479).
+    AI static u16 SplitY(const u16 y) {
+#ifdef TARGET_NES
+        return static_cast<u16>(y ? y - 1 : 2 * PagePx() - 1);
+#else
+        return y;
+#endif
+    }
+
     static FIXED void PrepareSplits() {
         splitsReady = false;
         u16 ringY = cameraY;
@@ -589,13 +517,13 @@ namespace demo::level {
                 ringY = static_cast<u16>(ringY + PagePx());   // last slot's copy; hardware wraps on into the top
             } else if (!(kWrapCopies && w >= bottom - kCopyBand)) {   // else hardware wraps into slot 0's copy
                 row = w;
-                nextWrapScroll = ppu::CartesianToScroll({.x = cameraX, .y = 0});
+                nextWrapScroll = ppu::CartesianToScroll({.x = cameraX, .y = SplitY(0)});
             }
         }
         nextWrapRow   = row;
         nextWrapLatch       = WrapLatch(row);
         nextWrapVBlankLatch = static_cast<u8>(VBlankIrqRow() - row - video::Is50Hz());
-        nextHudScroll = ppu::CartesianToScroll({.x = cameraX, .y = ringY});
+        nextHudScroll = ppu::CartesianToScroll({.x = cameraX, .y = SplitY(ringY)});
         splitsReady   = true;   // last: the IRQ may land anywhere above
     }
 

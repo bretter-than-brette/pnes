@@ -26,21 +26,20 @@ namespace demo::level {
 // held, so the non-power-of-2 width needs subtract and one conditional wrap
 // rather than a modulo.
 
-#ifdef TARGET_NES
-constexpr u8 kColMapWidth = 24;                 // array bound AND ring modulus (folds)
-constexpr u8 ColMapWidth() { return kColMapWidth; }
-#else
+// Every platform: the viewport's metatile columns plus 4 either side, at the
+// level's full height. A fixed viewport sizes the array to it exactly.
 #ifdef PNES_FIXED_VIEWPORT
-constexpr u8 kColMapWidth = static_cast<u8>((video::viewport_tx() >> 1) + 8);   // this platform's window exactly
+constexpr u8 ColMapWidth() { return static_cast<u8>((video::viewport_tx() >> 1) + 8); }   // NES 24, GBA 23
+constexpr u8 kColMapWidth = ColMapWidth();      // array bound AND ring modulus
 #else
-constexpr u8 kColMapWidth = 128;                // array bound only: runtime viewport (super-ultrawide cap)
-#endif
 inline u16 ColMapWidth() { return static_cast<u16>((video::viewport_tx() >> 1) + 8); }
+constexpr u8 kColMapWidth = 128;                // array bound only: runtime viewport (super-ultrawide cap)
 #endif
 
 extern u8 ViewMap[];
 extern u16 ColMapBaseCol;
 extern u8  ColMapOrigin;
+extern u8* SlotCol[];   // a window slot's column
 
 const u8* ColMapColumn(u16 col);
 

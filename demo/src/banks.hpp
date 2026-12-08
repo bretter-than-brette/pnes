@@ -23,11 +23,6 @@ inline u8 LevelDynamicBank(const u16 levelIndex) {
     return 6;
 }
 
-inline u8 LevelGraphicsBank(const u16 levelIndex) {
-    (void)levelIndex;
-    return 7;
-}
-
 #ifdef TARGET_NES
 template <> struct mmc3::bank_layout<level_code_tag> {
     static constexpr mmc3::section_t section() { return { 0x00018000u, 0x2000u }; }
@@ -107,7 +102,8 @@ template <> struct mmc3::bank_layout<cols_tag> {
 
 #define LEVEL_DYNAMIC CREATE_SEGMENT_KEYWORD(".prg_rom_level_dynamic")
 
-#define LEVEL_GRAPHICS CREATE_SEGMENT_KEYWORD(".prg_rom_level_graphics")
+// Level graphics data shares the level code bank (window 1).
+#define LEVEL_GRAPHICS CREATE_SEGMENT_KEYWORD(".prg_rom_level_code.rodata")
 
 
 #ifdef TARGET_NES

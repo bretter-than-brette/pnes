@@ -15,7 +15,7 @@
 // buffer.
 //
 // LEVEL_GRAPHICS, not a plain `inline constexpr` -- level's own text, same
-// bank as its metatiles/palette. See ::level_graphics_tag.
+// bank as its metatiles/palette.
 LEVEL_GRAPHICS inline constexpr auto msg_mary = charmap_generic.encode("MARY");
 
 

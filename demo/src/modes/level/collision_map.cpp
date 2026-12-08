@@ -2,7 +2,7 @@
 
 #include "levels.hpp"                  // levelHeight, kHudRows
 #include "../../graphics/metatiles.hpp"   // GetMetatileCollisions, MetatileCollision
-#include "../../banks.hpp"             // FIXED, LEVEL_CODE
+#include "../../banks.hpp"             // LEVEL_CODE
 #include <pnes/logger.hpp>             // profile
 
 #include <array>
@@ -22,6 +22,7 @@ namespace demo::level {
 colmap_cold u8  ViewMap[kColMapWidth * kMaxLevelHeight];
 colmap_cold u16 ColMapBaseCol;
 colmap_cold u8  ColMapOrigin;
+colmap_cold u8* SlotCol[kColMapWidth];   // ViewMap + slot * levelHeight; ColMapSeed sets them
 
 
 namespace {
@@ -39,7 +40,6 @@ namespace {
     colmap_cold u16 ColMapMaxBase;
 
     colmap_cold u16 ColMapBasePx;                   // ColMapBaseCol * 16
-    colmap_cold u8* SlotCol[kColMapWidth];          // ViewMap + slot * levelHeight; ColMapSeed sets them
 
     constexpr u8 kNoSlot = 0xFF;
 }
@@ -107,7 +107,7 @@ NI LEVEL_CODE void ColMapSeed(const u16 leftCol, Cursor stat, DynamicCursor dyn)
     colLeftDyn    = dyn;
     ColMapBasePx  = static_cast<u16>(leftCol << 4);
     coinGate[0].dry = coinGate[1].dry = false;
-    cexpr(TARGET_NES) auto width = ColMapWidth();
+    cexpr(PNES_FIXED_VIEWPORT) auto width = ColMapWidth();
     #pragma clang loop unroll(disable)   // unrolled, this was 4.6KB of level-code bank
     for (u8 i = 0; i < width; i++) {
         SlotCol[i] = ViewMap + i * levelHeight;
@@ -193,7 +193,7 @@ AI static u8 ColMapSlot(const u16 col) {
     return slot;
 }
 
-FIXED const u8* ColMapColumn(const u16 col) {
+const u8* ColMapColumn(const u16 col) {
     const u8 slot = ColMapSlot(col);
     if (slot == kNoSlot) return nullptr;          // outside window = air (caller skips)
     return SlotCol[slot];
@@ -246,7 +246,7 @@ AI static bool ColumnHits(const u8 slot, const u8 rowT, const u8 rowB, const u8 
 }
 
 // AABB test against the window's cells. `collectBlocks` makes coins solid too.
-NI FIXED bool Blocked(const u16 px, const u16 py, const vec2<u8> dimensions, const bool collectBlocks) {
+NI bool Blocked(const u16 px, const u16 py, const vec2<u8> dimensions, const bool collectBlocks) {
     profile(Blocked);
     CellBox box;
     if (!BoxFor(px, py, dimensions, box)) return false;
@@ -256,7 +256,7 @@ NI FIXED bool Blocked(const u16 px, const u16 py, const vec2<u8> dimensions, con
 }
 
 // Takes the coin at (slot, r) if the dynamic plane still holds one there.
-NI FIXED static bool TakeCell(const u8 slot, const u8 r) {
+NI static bool TakeCell(const u8 slot, const u8 r) {
     DynamicCursor pd{ ColRunLen[slot], ColRunData[slot], ColRunProg[slot] };
     DynSkip(pd, r);
     if (pd.Fetch() == 0) return false;            // static coin art: not collectable
@@ -277,7 +277,7 @@ AI static bool TakeFromColumn(const u8 slot, const u8 rowT, const u8 rowB) {
 }
 
 // At most one coin per call, which bounds the VRAM-queue burst.
-NI FIXED bool CollectCoins(const u8 who, const u16 px, const u16 py, const vec2<u8> dimensions) {
+NI bool CollectCoins(const u8 who, const u16 px, const u16 py, const vec2<u8> dimensions) {
     profile(CollectCoins);
     CellBox box;
     if (!BoxFor(px, py, dimensions, box)) return false;

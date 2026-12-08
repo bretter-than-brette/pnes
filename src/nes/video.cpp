@@ -130,6 +130,9 @@ AI void SetScroll(const vec2<u16> &pos) {
                static_cast<u8>((y & 0xF8) << 2 | (x & 0xFF) >> 3));
 }
 
+// The plain buffer writes inline kChunk stores a run (see detail::PutRuns).
+constexpr u8 kChunk = 8;
+
 __attribute__((hot))
 AI void WriteFromBufferToNameTable(
     const u16 address, const u8* source, const u8 sBuffer, const u8 polarity
@@ -141,10 +144,7 @@ AI void WriteFromBufferToNameTable(
     tech::peek(raw::PPUSTATUS);
     tech::poke(raw::PPUADDR, static_cast<u8>(address >> 8));
     tech::poke(raw::PPUADDR, static_cast<u8>(address & 0xFF));
-
-    for (auto i = 0; i < sBuffer; i++) {
-        tech::poke(raw::PPUDATA, source[i]);
-    }
+    detail::PutRuns<kChunk>(source, sBuffer);
 }
 
 __attribute__((hot))
@@ -244,9 +244,7 @@ AI void WriteFromBufferToAttributeTable(
     tech::peek(raw::PPUSTATUS);
     tech::poke(raw::PPUADDR, static_cast<u8>(address >> 8));
     tech::poke(raw::PPUADDR, static_cast<u8>(address & 0xFF));
-    for (u8 i = 0; i < sBuffer; i++) {
-        tech::poke(raw::PPUDATA, source[i]);
-    }
+    detail::PutRuns<kChunk>(source, sBuffer);
 }
 
 __attribute__((hot))

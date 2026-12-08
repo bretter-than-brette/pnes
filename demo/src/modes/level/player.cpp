@@ -98,7 +98,7 @@ ACTORS static void PushCoinVRAM(const CoinPick& pick) {
 #endif
         CoinVRAMPush(top,    Metatiles_UL[m], Metatiles_UR[m]);
         CoinVRAMPush(bottom, Metatiles_BL[m], Metatiles_BR[m]);
-        CoinAttrPush(AttrAt(pick.col, slot, copy));
+        CoinAttrPush(InColdBank([&] { return AttrAt(pick.col, slot, copy); }));
     }
 }
 
@@ -293,9 +293,9 @@ ACTORS void Player::Update() {
     // The ring's spare row: above while grounded (a jump launches fast), below
     // once falling, or once the rise left (A held: vy^2/16 px) cannot reach the row above.
     if (this == &player1) {
+        // Grounded vy reads +gravity, so grounded is tested first. Rise: v(v+1)/16 px.
         const u8 margin = static_cast<u8>(cameraY & 15);   // view top's depth into its row
-        ringSpareBelow = vy > 0 || (!grounded && (vy == 0 || static_cast<i16>(vy * vy) >> 4 < margin));
-        lookTiles = vy > 16 || vy < -16 ? kLookTilesFast : kLookTiles;   // past 2 px/frame
+        ringSpareBelow = !grounded && (vy >= 0 || static_cast<i16>(vy * vy - vy) >> 4 < margin);
     }
 
     profile_end(PlayerPhysics);
