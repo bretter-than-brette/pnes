@@ -27,6 +27,39 @@
 #include "../../ui/impl/buttons.hpp"
 using namespace br0::intsh;
 
+// TEMP: PS2 memory-card diagnostics; remove once the card is found.
+#if defined(TARGET_PS2) && !defined(NDEBUG)
+#include <libmc.h>
+#include <smod.h>
+#include <smem.h>
+
+static void ProbePs2Card() {
+    smod_mod_info_t mod, next;
+    char name[33];
+    for (int ok = smod_get_next_mod(nullptr, &mod); ok; ok = smod_get_next_mod(&mod, &next), mod = next) {
+        smem_read(mod.name, name, 32);
+        name[32] = '\0';
+        log("probe: IOP module id=%u '%s' v%x", mod.id, name, mod.version);
+    }
+
+    for (u8 p = 0; p < 2; p++) {
+        const save::Response r = save::GetDeviceStatus(p);
+        log("probe: GetDeviceStatus(%u) done=%d err=%d", p, r.done, r.err);
+    }
+
+    log("probe: mcInit(MC_TYPE_MC)=%d", mcInit(MC_TYPE_MC));
+    alignas(64) static int type, freeC, format;
+    for (int p = 0; p < 2; p++) {
+        type = freeC = format = -99;
+        const int issued = mcGetInfo(p, 0, &type, &freeC, &format);
+        int result = -99;
+        if (issued == 0) mcSync(MC_WAIT, nullptr, &result);
+        log("probe: mcGetInfo(%d) issued=%d result=%d type=%d free=%d format=%d",
+            p, issued, result, type, freeC, format);
+    }
+}
+#endif
+
 namespace pregame {
 static u8 SfxLevel() { return ui::impl::SfxLevel(); }
 
@@ -89,6 +122,9 @@ void main() {
 
     loggedErr = response.err;
     log("pregame: GetSaveLocation err=%d", loggedErr);
+#if defined(TARGET_PS2) && !defined(NDEBUG)
+    ProbePs2Card();
+#endif
 
     // Cart saves ask nothing, as on NES: the game starts from the save if one
     // loads, else from the defaults seeded above.

@@ -72,7 +72,7 @@ using namespace br0::intsh;
 /// constant. A generated UI node's position is constexpr on the latter and a
 /// mutable `atomic vec2` a Make_* call fills on the former. Mirrors uitk's own
 /// kVariadicTargets grouping.
-#if defined(TARGET_NES) || defined(TARGET_GBA) || defined(TARGET_PSP) || defined(TARGET_PS2) || defined(TARGET_PS3)
+#if defined(TARGET_NES) || defined(TARGET_GBA) || defined(TARGET_PSP) || defined(TARGET_PS3)
   #define TARGET_VARIADIC_DISPLAY 0
 #else
   #define TARGET_VARIADIC_DISPLAY 1

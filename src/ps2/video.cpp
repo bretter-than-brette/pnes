@@ -7,15 +7,16 @@
  * core renders the native 256x240 frame into an ARGB8888 staging buffer in EE
  * RAM, this uploads it as one texture per frame and draws one scaled quad.
  *
- * A 4:3-only console with no hardware widescreen path worth using, so unlike the
- * Switch/Wii U branch this renders no extra world: it stretches the native frame
- * to fill a true 4:3 area and pillarboxes the rest.
+ * Widescreen is anamorphic: the TV type comes from the console's system config
+ * and picks 40 or 52 tiles of world, squeezed into the same 640px framebuffer.
  */
 #include "internal.hpp"
 
 #include <sifrpc.h>
+#include <iopcontrol.h>
 #include <kernel.h>
 #include <gsKit.h>
+#include <osd_config.h>
 #include <dmaKit.h>
 
 #include <pnes/video.hpp>
@@ -25,20 +26,26 @@
 
 #include <cstring>
 
-static constexpr int VP_W = video::viewport_px();   // 256 -- NES-native, see video.hpp's TARGET_PS2 branch
-static constexpr int VP_H = video::viewport_py();   // 240 -- NES-native
+u16 ps2_world_tx = 40;
+
+static constexpr u16 WORLD_TX_4_3  = 40;   // 320px: exactly 4:3 at 240 lines
+static constexpr u16 WORLD_TX_16_9 = 52;   // 416px: ~16:9, kept on the 32px attribute grid
+static constexpr int VP_W_MAX = WORLD_TX_16_9 << 3;
+static constexpr int VP_H     = 240;
 
 static GSGLOBAL  *gsGlobal = nullptr;
 static GSTEXTURE  frameTex;
 
-alignas(64) static u32 frameBuf[VP_W * VP_H];
+alignas(64) static u32 frameBuf[VP_W_MAX * VP_H];
 
 static constexpr float SCREEN_W = 640.0f;
 static constexpr float SCREEN_H = 448.0f;
 
+// The framebuffer always spans the whole TV, so only the display aspect sets
+// how wide square world pixels come out; 52 tiles is a touch under 16:9.
+static float quad_w  = SCREEN_W;
+static float quad_x0 = 0.0f;
 static constexpr float QUAD_H  = SCREEN_H;
-static constexpr float QUAD_W  = QUAD_H * 4.0f / 3.0f;
-static constexpr float QUAD_X0 = (SCREEN_W - QUAD_W) / 2.0f;
 static constexpr float QUAD_Y0 = 0.0f;
 
 // A real kernel wait on vblank rather than a spin, which is what lets the kernel
@@ -46,7 +53,13 @@ static constexpr float QUAD_Y0 = 0.0f;
 // donates time that actually exists.
 static s32 vblank_sema = -1;
 
+// Half rate for now (30fps at 60Hz, 25 at 50Hz): a flip every second vblank.
+static constexpr u32 kVblanksPerFrame = 2;
+static volatile u32 vblank_count = 0;
+static u32 last_flip = 0;
+
 static s32 vblank_handler(s32) {
+    vblank_count = vblank_count + 1;
     iSignalSema(vblank_sema);
     ExitHandler();
     return 0;
@@ -74,8 +87,12 @@ static void vblank_pacing_init() {
 static void present_flip() {
     gsKit_queue_exec(gsGlobal);
 
-    if (vblank_sema >= 0) WaitSema(vblank_sema);
-    else                  gsKit_vsync_wait();
+    if (vblank_sema >= 0) {
+        do WaitSema(vblank_sema); while (vblank_count - last_flip < kVblanksPerFrame);
+        last_flip = vblank_count;
+    } else {
+        for (u32 i = 0; i < kVblanksPerFrame; i++) gsKit_vsync_wait();
+    }
 
     gsKit_display_buffer(gsGlobal);
     gsKit_switch_context(gsGlobal);
@@ -87,16 +104,17 @@ static inline u32 argb_to_rgba(const u32 p) {
 }
 
 static void present_frame() {
-    emu::GenerateFrame(frameBuf, VP_W);
+    const int vp_w = video::viewport_px();
+    emu::GenerateFrame(frameBuf, vp_w);
 
-    for (int i = 0; i < VP_W * VP_H; i++) frameBuf[i] = argb_to_rgba(frameBuf[i]);
+    for (int i = 0; i < vp_w * VP_H; i++) frameBuf[i] = argb_to_rgba(frameBuf[i]);
 
     gsKit_texture_upload(gsGlobal, &frameTex);
 
     gsKit_clear(gsGlobal, GS_SETREG_RGBAQ(0x00, 0x00, 0x00, 0x00, 0x00));
     gsKit_prim_sprite_texture(gsGlobal, &frameTex,
-                               QUAD_X0, QUAD_Y0, 0.0f, 0.0f,
-                               QUAD_X0 + QUAD_W, QUAD_Y0 + QUAD_H, static_cast<float>(VP_W), static_cast<float>(VP_H),
+                               quad_x0, QUAD_Y0, 0.0f, 0.0f,
+                               quad_x0 + quad_w, QUAD_Y0 + QUAD_H, static_cast<float>(vp_w), static_cast<float>(VP_H),
                                1, GS_SETREG_RGBAQ(0x80, 0x80, 0x80, 0x80, 0x00));
 
     present_flip();
@@ -121,12 +139,31 @@ void WaitForPresent() {
     emu::EndOfFrame();
 }
 
+// gsKit_check_rom already read the console's region into Mode.
+bool DetectRefresh() {
+    return gsGlobal && gsGlobal->Mode == GS_MODE_PAL;
+}
+
 }   // namespace video
 
 void irq::init() {
     log("irq::init: entered");
     sceSifInitRpc(0);
-    log("irq::init: sceSifInitRpc returned");
+
+    // A clean IOP before any driver loads: whatever the BIOS or loader left
+    // resident (e.g. XMCMAN) makes our rom0 drivers refuse to load.
+    while (!SifIopReset("", 0)) {}
+    while (!SifIopSync()) {}
+    sceSifInitRpc(0);
+    log("irq::init: IOP reset, RPC up");
+
+    // TV_SCREEN_FULL means "stretch 4:3 to fill", so only an explicit 16:9 widens.
+    const bool widescreen = configGetTvScreenType() == TV_SCREEN_169;
+    ps2_world_tx = widescreen ? WORLD_TX_16_9 : WORLD_TX_4_3;
+    const float aspect = widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
+    quad_w  = SCREEN_W * static_cast<float>(video::viewport_px()) / (VP_H * aspect);
+    quad_x0 = (SCREEN_W - quad_w) / 2.0f;
+    log("irq::init: %s, %u tiles wide", widescreen ? "16:9" : "4:3", ps2_world_tx);
 
     emu::InitMemory(video::vram_bytes());
     log("irq::init: emu::InitMemory returned");
@@ -160,7 +197,7 @@ void irq::init() {
     vblank_pacing_init();
     log("irq::init: vblank pacing installed (sema=%d)", vblank_sema);
 
-    frameTex.Width  = VP_W;
+    frameTex.Width  = video::viewport_px();
     frameTex.Height = VP_H;
     frameTex.PSM    = GS_PSM_CT32;
     frameTex.Filter = GS_FILTER_NEAREST;   // crisp NES pixels, same convention every other backend keeps

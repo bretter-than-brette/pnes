@@ -13,7 +13,8 @@ namespace demo::actor {
 constexpr u8 kWalkCycleBudgetBase  = 80;
 constexpr u8 kWalkCycleBudgetPAL   { PalFrames(kWalkCycleBudgetBase) };
 constexpr u8 kWalkCycleBudget30FPS { Fps30Frames(kWalkCycleBudgetBase) };
-AI static constexpr u8 WalkCycleBudget() { return ByRegion(kWalkCycleBudgetBase, kWalkCycleBudgetPAL, kWalkCycleBudget30FPS); }
+constexpr u8 kWalkCycleBudget25FPS { Fps30Frames(kWalkCycleBudgetPAL) };
+AI static constexpr u8 WalkCycleBudget() { return ByRegion(kWalkCycleBudgetBase, kWalkCycleBudgetPAL, kWalkCycleBudget30FPS, kWalkCycleBudget25FPS); }
 
 ACTORS void NextFrame(Actor* self, const bool grounded) {
     using walk = gen::mary_walking;

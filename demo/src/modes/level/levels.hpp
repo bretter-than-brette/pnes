@@ -8,9 +8,9 @@
 #include <pnes/video.hpp>      // viewport/panel sizes
 using namespace br0::intsh;
 
-// Dual-screen: the level stays on the top panel; the lower panel shows empty plane.
+// Dual-screen: the level fills the top panel; the HUD tops the lower panel, empty plane below it.
 #if defined(TARGET_NDS) || defined(TARGET_CTR)
-#define LEVEL_BLANK_LOWER_PANEL 1
+#define LEVEL_HUD_LOWER_PANEL 1
 #endif
 
 namespace demo::level {
@@ -25,6 +25,18 @@ namespace demo::level {
     constexpr i16 kHudRows = 2;   // metatile rows
     constexpr u8  kLevelNtRow    = kHudRows * 2;       // title preview: nametable row of level tile row 0
     constexpr u16 kHudPx         = kHudRows * 16;
+    // Screen row the playfield starts at: under the HUD, or the top of a panel of its own.
+#ifdef LEVEL_HUD_LOWER_PANEL
+    constexpr u16 kPlayfieldTop  = 0;
+    constexpr u8  kHudPanel      = 1;
+#else
+    constexpr u16 kPlayfieldTop  = kHudPx;
+    constexpr u8  kHudPanel      = 0;
+#endif
+    // HUD text is right-aligned to its panel's right edge, in plane tiles.
+    constexpr u16 HudRightTx() {
+        return static_cast<u16>((video::panel_rect(kHudPanel).x + video::panel_rect(kHudPanel).w) >> 3);
+    }
 
 #if defined(TARGET_NES) && ALTERNATIVE_NAMETABLE != 1
 #error "the level needs four-screen nametables: the HUD lives in the bottom pages"
@@ -101,10 +113,10 @@ namespace demo::level {
     extern u8 levelSpawnFlags[2];
     bool LoadLevel(u16 n);
 
-    // Pixel height of the scrolling playfield under the HUD.
+    // Pixel height of the scrolling playfield.
     AI inline u16 PlayfieldPx() {
-#ifdef LEVEL_BLANK_LOWER_PANEL
-        return static_cast<u16>(video::panel_rect(0).h - kHudPx);   // lower panel is blanked
+#ifdef LEVEL_HUD_LOWER_PANEL
+        return video::panel_rect(0).h;   // the whole top panel
 #else
         return static_cast<u16>(video::viewport_py() - kHudPx);
 #endif

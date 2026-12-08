@@ -239,15 +239,18 @@ std::size_t freeMaskSize   = 0;
 u8          freeMaskAccess = 0;
 bool        freeMaskValid  = false;
 
-// SIO2MAN is already resident: input_init loads it during irq::init.
+// SIO2MAN is already resident: input_init loads it during irq::init. The X
+// set pairs with XSIO2MAN, which input_init falls back to the same way.
 bool EnsureInit() {
     static bool tried = false;
     static bool ok    = false;
     if (tried) return ok;
     tried = true;
-    ok = SifLoadModule("rom0:MCMAN", 0, nullptr) >= 0 &&
-         SifLoadModule("rom0:MCSERV", 0, nullptr) >= 0 &&
-         mcInit(MC_TYPE_MC) >= 0;
+    const bool plain = SifLoadModule("rom0:MCMAN", 0, nullptr) >= 0 &&
+                       SifLoadModule("rom0:MCSERV", 0, nullptr) >= 0;
+    const bool x     = plain || (SifLoadModule("rom0:XMCMAN", 0, nullptr) >= 0 &&
+                                 SifLoadModule("rom0:XMCSERV", 0, nullptr) >= 0);
+    ok = x && mcInit(plain ? MC_TYPE_MC : MC_TYPE_XMC) >= 0;
     return ok;
 }
 

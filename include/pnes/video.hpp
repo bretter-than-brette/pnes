@@ -260,6 +260,9 @@ extern u16 ogc_world_tx;
 #if defined(TARGET_WIIU)
 extern u16 wiiu_world_tx;
 #endif
+#if defined(TARGET_PS2)
+extern u16 ps2_world_tx;
+#endif
 
 namespace video {
 /// ::PNES_FIXED_VIEWPORT marks branches whose viewport_tx() is a literal, for cexpr().
@@ -319,10 +322,9 @@ namespace video {
     constexpr u16 viewport_px() { return viewport_tx() << 3; }
     constexpr u16 viewport_py() { return viewport_ty() << 3; }
 #elif defined(TARGET_PS2)
-    #define PNES_FIXED_VIEWPORT 1
-    // The GS scales a textured quad for free, so there is no reason to render
-    // more or less than the NES's own 32x30.
-    constexpr u16 viewport_tx() { return 32; }
+    // Runtime, because the PS2's TV type is a system setting: 52 tiles on 16:9
+    // (anamorphic), 40 (exactly 4:3) otherwise -- the same split as the Wii.
+    constexpr u16 viewport_tx() { return ps2_world_tx; }
     constexpr u16 viewport_ty() { return 30; }
     constexpr u16 viewport_px() { return viewport_tx() << 3; }
     constexpr u16 viewport_py() { return viewport_ty() << 3; }

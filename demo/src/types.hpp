@@ -37,6 +37,12 @@ constexpr int Fps30Frames(const int x) { return x / 2; }
 #  define DEMO_30FPS
 #endif
 
+// PS2 runs at half its TV's rate: the 30fps value at 60Hz, the 25fps one at 50Hz.
+// Everything else follows the region as normal.
+#if defined(TARGET_PS2)
+#  define DEMO_HALF_RATE
+#endif
+
 // A plain select: split timings are tuned against this codegen, so keep it.
 template <typename T>
 AI constexpr T ByRegion(const T base, const T pal) {
@@ -48,13 +54,17 @@ AI constexpr T ByRegion(const T base, const T pal) {
 #endif
 }
 
+// fps25 is the PAL value at half rate, for targets that halve a 50Hz TV.
 template <typename T>
-AI constexpr T ByRegion(const T base, const T pal, const T fps30) {
-#ifdef DEMO_30FPS
-    (void)base; (void)pal;
+AI constexpr T ByRegion(const T base, const T pal, const T fps30, const T fps25) {
+#if defined(DEMO_30FPS)
+    (void)base; (void)pal; (void)fps25;
     return fps30;
+#elif defined(DEMO_HALF_RATE)
+    (void)base; (void)pal;
+    return ::video::Is50Hz() ? fps25 : fps30;
 #else
-    (void)fps30;
+    (void)fps30; (void)fps25;
     return ByRegion(base, pal);
 #endif
 }

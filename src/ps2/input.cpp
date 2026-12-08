@@ -9,12 +9,17 @@
 #include <sifrpc.h>
 #include <loadfile.h>
 #include <libpad.h>
+#include <pnes/logger.hpp>
 
 static char padBuf[256] __attribute__((aligned(64)));
 
 void input_init() {
-    SifLoadModule("rom0:SIO2MAN", 0, nullptr);
-    SifLoadModule("rom0:PADMAN", 0, nullptr);
+    // The X pair is the fallback; save.cpp's EnsureInit mirrors the choice.
+    if (SifLoadModule("rom0:SIO2MAN", 0, nullptr) < 0 || SifLoadModule("rom0:PADMAN", 0, nullptr) < 0) {
+        const int s = SifLoadModule("rom0:XSIO2MAN", 0, nullptr);
+        const int p = SifLoadModule("rom0:XPADMAN", 0, nullptr);
+        log("input_init: rom0 pad drivers refused, X fallback sio2=%d pad=%d", s, p);
+    }
 
     padInit(0);
     padPortOpen(0, 0, padBuf);

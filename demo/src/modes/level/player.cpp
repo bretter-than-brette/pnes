@@ -335,7 +335,8 @@ ACTORS static i16 SignedPY(const Actor* self) {
 constexpr u8 kLostFramesBase  = 3 * 60;
 constexpr u8 kLostFramesPAL   { PalFrames(kLostFramesBase) };
 constexpr u8 kLostFrames30FPS { Fps30Frames(kLostFramesBase) };
-AI static constexpr u8 LostFrames() { return ByRegion(kLostFramesBase, kLostFramesPAL, kLostFrames30FPS); }
+constexpr u8 kLostFrames25FPS { Fps30Frames(kLostFramesPAL) };
+AI static constexpr u8 LostFrames() { return ByRegion(kLostFramesBase, kLostFramesPAL, kLostFrames30FPS, kLostFrames25FPS); }
 static u8 p2LostFrames;
 
 // Whether the actor's collision box is wholly above or below the playfield.
@@ -345,9 +346,10 @@ ACTORS static bool OutOfView(const Actor* self) {
 }
 #endif
 
+// World Y keeps the HUD band above the level; the screen does only where the HUD sits over the playfield.
 ACTORS static oam::oam_t ScreenY(const Actor* self) {
-    const i16 y = SignedPY(self) - static_cast<i16>(cameraY);
-    return y < 0 || y >= static_cast<i16>(video::viewport_py())
+    const i16 y = static_cast<i16>(SignedPY(self) - static_cast<i16>(cameraY) - static_cast<i16>(kHudPx - kPlayfieldTop));
+    return y < 0 || y >= static_cast<i16>(kPlayfieldTop + PlayfieldPx())
          ? ParkedSpriteY() : static_cast<oam::oam_t>(y);
 }
 
