@@ -331,8 +331,11 @@ ACTORS static i16 SignedPY(const Actor* self) {
 }
 
 #ifdef PLAYER2_SUPPORTED
-// Player 2 out of the playfield this long counts as a death: the level restarts.
-constexpr u8 kLostSeconds = 3;
+// Player 2 out of the playfield this long (3s) counts as a death: the level restarts.
+constexpr u8 kLostFramesBase  = 3 * 60;
+constexpr u8 kLostFramesPAL   { PalFrames(kLostFramesBase) };
+constexpr u8 kLostFrames30FPS { Fps30Frames(kLostFramesBase) };
+AI static constexpr u8 LostFrames() { return ByRegion(kLostFramesBase, kLostFramesPAL, kLostFrames30FPS); }
 static u8 p2LostFrames;
 
 // Whether the actor's collision box is wholly above or below the playfield.
@@ -393,9 +396,8 @@ ACTORS void UpdateActors() {
     UpdateCameraY();
 #ifdef PLAYER2_SUPPORTED
     if (multiplayer) {   // after the camera: this frame's view
-        const u8 limit = static_cast<u8>(kLostSeconds * (video::Is50Hz() ? 50 : 60));
         p2LostFrames = OutOfView(&player2.actor) ? static_cast<u8>(p2LostFrames + 1) : 0;
-        if (p2LostFrames >= limit) playerDied = true;
+        if (p2LostFrames >= LostFrames()) playerDied = true;
     }
 #endif
 }

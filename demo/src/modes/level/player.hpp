@@ -11,21 +11,65 @@ namespace demo::level {
 
 
 
-AI inline i8  MaxWalk()     { return demo::Framerated<i8, 12>::ScaleUp(); }    // 1.5 px/frame
-AI inline i8  MaxRun()      { return demo::Framerated<i8, 20>::ScaleUp(); }    // 2.5 px/frame
-AI inline i16 WalkAccel()   { return demo::Framerated<i16, 76>::ScaleAccel(); }
-AI inline i16 RunAccel()    { return demo::Framerated<i16, 112>::ScaleAccel(); }
-AI inline i16 Friction()    { return demo::Framerated<i16, 84>::ScaleAccel(); }   // coast-down when grounded with no input
-AI inline i16 Skid()        { return demo::Framerated<i16, 250>::ScaleAccel(); }  // turnaround deceleration when grounded
-AI inline i16 AirTurn()     { return demo::Framerated<i16, 171>::ScaleAccel(); }  // turnaround deceleration when airborne
-AI inline i16 AirAccel()    { return demo::Framerated<i16, 76>::ScaleAccel(); }   // limited control while airborne, no friction
-AI inline u8  RunRetain()   { return demo::Framerated<u8, 10>::ScaleDown(); }  // frame-count duration, not a rate
+// NTSC values; PAL and 30fps derive from them by unit.
+constexpr i8  kMaxWalkBase      = 12;    // 1.5 px/frame
+constexpr i8  kMaxWalkPAL       { PalSpeed(kMaxWalkBase) };
+constexpr i8  kMaxWalk30FPS     { Fps30Speed(kMaxWalkBase) };
+constexpr i8  kMaxRunBase       = 20;    // 2.5 px/frame
+constexpr i8  kMaxRunPAL        { PalSpeed(kMaxRunBase) };
+constexpr i8  kMaxRun30FPS      { Fps30Speed(kMaxRunBase) };
+constexpr i16 kWalkAccelBase    = 76;
+constexpr i16 kWalkAccelPAL     { PalAccel(kWalkAccelBase) };
+constexpr i16 kWalkAccel30FPS   { Fps30Accel(kWalkAccelBase) };
+constexpr i16 kRunAccelBase     = 112;
+constexpr i16 kRunAccelPAL      { PalAccel(kRunAccelBase) };
+constexpr i16 kRunAccel30FPS    { Fps30Accel(kRunAccelBase) };
+constexpr i16 kFrictionBase     = 84;    // coast-down when grounded with no input
+constexpr i16 kFrictionPAL      { PalAccel(kFrictionBase) };
+constexpr i16 kFriction30FPS    { Fps30Accel(kFrictionBase) };
+constexpr i16 kSkidBase         = 250;   // turnaround deceleration when grounded
+constexpr i16 kSkidPAL          { PalAccel(kSkidBase) };
+constexpr i16 kSkid30FPS        { Fps30Accel(kSkidBase) };
+constexpr i16 kAirTurnBase      = 171;   // turnaround deceleration when airborne
+constexpr i16 kAirTurnPAL       { PalAccel(kAirTurnBase) };
+constexpr i16 kAirTurn30FPS     { Fps30Accel(kAirTurnBase) };
+constexpr i16 kAirAccelBase     = 76;    // limited control while airborne, no friction
+constexpr i16 kAirAccelPAL      { PalAccel(kAirAccelBase) };
+constexpr i16 kAirAccel30FPS    { Fps30Accel(kAirAccelBase) };
+constexpr u8  kRunRetainBase    = 10;    // frame-count duration, not a rate
+constexpr u8  kRunRetainPAL     { PalFrames(kRunRetainBase) };
+constexpr u8  kRunRetain30FPS   { Fps30Frames(kRunRetainBase) };
 
-AI inline i8  JumpInit()    { return demo::Framerated<i8, 33>::ScaleUp(); }    // launch speed off the ground
-AI inline i8  RunJumpInit() { return demo::Framerated<i8, 37>::ScaleUp(); }    // taller launch at running speed
-AI inline i16 RiseGravity() { return demo::Framerated<i16, 256>::ScaleAccel(); }  // ascending with A held -> floaty
-AI inline i16 FallGravity() { return demo::Framerated<i16, 581>::ScaleAccel(); }  // descending or A released -> heavier
-AI inline i8  MaxFall()     { return demo::Framerated<i8, 36>::ScaleUp(); }    // 4.5 px/frame terminal
+constexpr i8  kJumpInitBase     = 33;    // launch speed off the ground
+constexpr i8  kJumpInitPAL      { PalSpeed(kJumpInitBase) };
+constexpr i8  kJumpInit30FPS    { Fps30Speed(kJumpInitBase) };
+constexpr i8  kRunJumpInitBase  = 37;    // taller launch at running speed
+constexpr i8  kRunJumpInitPAL   { PalSpeed(kRunJumpInitBase) };
+constexpr i8  kRunJumpInit30FPS { Fps30Speed(kRunJumpInitBase) };
+constexpr i16 kRiseGravityBase  = 256;   // ascending with A held -> floaty
+constexpr i16 kRiseGravityPAL   { PalAccel(kRiseGravityBase) };
+constexpr i16 kRiseGravity30FPS { Fps30Accel(kRiseGravityBase) };
+constexpr i16 kFallGravityBase  = 581;   // descending or A released -> heavier
+constexpr i16 kFallGravityPAL   { PalAccel(kFallGravityBase) };
+constexpr i16 kFallGravity30FPS { Fps30Accel(kFallGravityBase) };
+constexpr i8  kMaxFallBase      = 36;    // 4.5 px/frame terminal
+constexpr i8  kMaxFallPAL       { PalSpeed(kMaxFallBase) };
+constexpr i8  kMaxFall30FPS     { Fps30Speed(kMaxFallBase) };
+
+AI constexpr i8  MaxWalk()     { return ByRegion(kMaxWalkBase, kMaxWalkPAL, kMaxWalk30FPS); }
+AI constexpr i8  MaxRun()      { return ByRegion(kMaxRunBase, kMaxRunPAL, kMaxRun30FPS); }
+AI constexpr i16 WalkAccel()   { return ByRegion(kWalkAccelBase, kWalkAccelPAL, kWalkAccel30FPS); }
+AI constexpr i16 RunAccel()    { return ByRegion(kRunAccelBase, kRunAccelPAL, kRunAccel30FPS); }
+AI constexpr i16 Friction()    { return ByRegion(kFrictionBase, kFrictionPAL, kFriction30FPS); }
+AI constexpr i16 Skid()        { return ByRegion(kSkidBase, kSkidPAL, kSkid30FPS); }
+AI constexpr i16 AirTurn()     { return ByRegion(kAirTurnBase, kAirTurnPAL, kAirTurn30FPS); }
+AI constexpr i16 AirAccel()    { return ByRegion(kAirAccelBase, kAirAccelPAL, kAirAccel30FPS); }
+AI constexpr u8  RunRetain()   { return ByRegion(kRunRetainBase, kRunRetainPAL, kRunRetain30FPS); }
+AI constexpr i8  JumpInit()    { return ByRegion(kJumpInitBase, kJumpInitPAL, kJumpInit30FPS); }
+AI constexpr i8  RunJumpInit() { return ByRegion(kRunJumpInitBase, kRunJumpInitPAL, kRunJumpInit30FPS); }
+AI constexpr i16 RiseGravity() { return ByRegion(kRiseGravityBase, kRiseGravityPAL, kRiseGravity30FPS); }
+AI constexpr i16 FallGravity() { return ByRegion(kFallGravityBase, kFallGravityPAL, kFallGravity30FPS); }
+AI constexpr i8  MaxFall()     { return ByRegion(kMaxFallBase, kMaxFallPAL, kMaxFall30FPS); }
 
 
 struct Player {

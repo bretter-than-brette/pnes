@@ -1,7 +1,7 @@
 #include "animator.hpp"
 
 #include "../banks.hpp"   // ACTORS
-#include "../types.hpp"   // demo::Framerated
+#include "../types.hpp"   // ByRegion
 
 #include "../../animations/gen/mary_standing.hpp"
 #include "../../animations/gen/mary_walking.hpp"
@@ -10,7 +10,10 @@ namespace demo::actor {
 
 // Walks an actor through its generated animation frames, swapping the metasprite
 // and advancing on the frame counts the .anim file carries.
-AI static inline u8 WalkCycleBudget() { return demo::Framerated<u8, 80>::ScaleDown(); }
+constexpr u8 kWalkCycleBudgetBase  = 80;
+constexpr u8 kWalkCycleBudgetPAL   { PalFrames(kWalkCycleBudgetBase) };
+constexpr u8 kWalkCycleBudget30FPS { Fps30Frames(kWalkCycleBudgetBase) };
+AI static constexpr u8 WalkCycleBudget() { return ByRegion(kWalkCycleBudgetBase, kWalkCycleBudgetPAL, kWalkCycleBudget30FPS); }
 
 ACTORS void NextFrame(Actor* self, const bool grounded) {
     using walk = gen::mary_walking;

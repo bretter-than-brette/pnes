@@ -1,8 +1,6 @@
 #pragma once
 
 #include <intsh>
-#include <limits>
-#include <type_traits>
 
 // Shared demo types.
 #include <pnes/video.hpp>
@@ -22,45 +20,43 @@ namespace demo {
 #endif
     }
 
-template <typename int_type, auto number>
-class Framerated {
-    static_assert(std::is_arithmetic_v<int_type>,
-        "Framerated: int_type must be an arithmetic type");
-    static_assert(std::is_convertible_v<decltype(number), int_type>,
-        "Framerated: number must be (weakly) convertible to int_type");
+// 60 -> 50Hz: per-frame rates grow, frame counts shrink. Brace-init the
+// result so a value that no longer fits is a compile error.
+constexpr int PalSpeed(const int x)  { return x * 6 / 5; }
+constexpr int PalAccel(const int x)  { return x * 36 / 25; }
+constexpr int PalFrames(const int x) { return x * 5 / 6; }
 
-    static constexpr long double raw        = static_cast<long double>(number);
-    static constexpr long double scaledUp   = raw * 1.2L;
-    static constexpr long double scaledDown = raw * (5.0L / 6.0L);
-    static constexpr long double scaledAccel = raw * 1.44L;   // speed change per frame: 1.2 twice
+// 60 -> 30fps, the same rule at half rate.
+constexpr int Fps30Speed(const int x)  { return x * 2; }
+constexpr int Fps30Accel(const int x)  { return x * 4; }
+constexpr int Fps30Frames(const int x) { return x / 2; }
 
-    static_assert(raw >= static_cast<long double>(std::numeric_limits<int_type>::lowest()) &&
-                  raw <= static_cast<long double>(std::numeric_limits<int_type>::max()),
-        "Framerated: number does not fit in int_type");
-    static_assert(scaledUp >= static_cast<long double>(std::numeric_limits<int_type>::lowest()) &&
-                  scaledUp <= static_cast<long double>(std::numeric_limits<int_type>::max()),
-        "Framerated: number * 1.2 (50Hz scale-up) overflows/underflows int_type");
-    static_assert(scaledDown >= static_cast<long double>(std::numeric_limits<int_type>::lowest()) &&
-                  scaledDown <= static_cast<long double>(std::numeric_limits<int_type>::max()),
-        "Framerated: number * 5/6 (50Hz scale-down) overflows/underflows int_type");
-    static_assert(scaledAccel >= static_cast<long double>(std::numeric_limits<int_type>::lowest()) &&
-                  scaledAccel <= static_cast<long double>(std::numeric_limits<int_type>::max()),
-        "Framerated: number * 1.44 (50Hz accel scale) overflows/underflows int_type");
+// GBA and PSP run at 30fps whatever the region: they take the 30fps value,
+// and base where there isn't one.
+#if defined(TARGET_GBA) || defined(TARGET_PSP)
+#  define DEMO_30FPS
+#endif
 
-    static constexpr int_type up[2] = {
-        static_cast<int_type>(raw), static_cast<int_type>(scaledUp)
-    };
-    static constexpr int_type down[2] = {
-        static_cast<int_type>(raw), static_cast<int_type>(scaledDown)
-    };
-    static constexpr int_type accel[2] = {
-        static_cast<int_type>(raw), static_cast<int_type>(scaledAccel)
-    };
+// A plain select: split timings are tuned against this codegen, so keep it.
+template <typename T>
+AI constexpr T ByRegion(const T base, const T pal) {
+#ifdef DEMO_30FPS
+    (void)pal;
+    return base;
+#else
+    return ::video::Is50Hz() ? pal : base;
+#endif
+}
 
-public:
-    static int_type ScaleUp()   { return up[::video::Is50Hz()]; }
-    static int_type ScaleDown() { return down[::video::Is50Hz()]; }
-    static int_type ScaleAccel() { return accel[::video::Is50Hz()]; }
-};
+template <typename T>
+AI constexpr T ByRegion(const T base, const T pal, const T fps30) {
+#ifdef DEMO_30FPS
+    (void)base; (void)pal;
+    return fps30;
+#else
+    (void)fps30;
+    return ByRegion(base, pal);
+#endif
+}
 
 }

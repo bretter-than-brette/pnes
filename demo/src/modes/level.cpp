@@ -42,8 +42,16 @@ namespace demo::level {
 
 
     constexpr u8 kHudSplitRow   = kHudPx;
-    FIXED static u8 HudSplitMMC3()  { return kHudSplitRow - (video::Is50Hz() ? 6 : 4); }
-    FIXED static u8 HUDSplitDelay() { return video::Is50Hz() ? 199 : 15; }
+    constexpr u8 kHudSplitLeadBase  = 4;
+    constexpr u8 kHudSplitLeadPAL   = 6;
+    constexpr u8 kHudSplitDelayBase = 15;
+    constexpr u8 kHudSplitDelayPAL  = 199;
+    // PAL's split lands a row later, so latches count one less.
+    constexpr u8 kSplitSlipBase     = 0;
+    constexpr u8 kSplitSlipPAL      = 1;
+    FIXED static constexpr u8 HudSplitMMC3()  { return kHudSplitRow - ByRegion(kHudSplitLeadBase, kHudSplitLeadPAL); }
+    FIXED static constexpr u8 HUDSplitDelay() { return ByRegion(kHudSplitDelayBase, kHudSplitDelayPAL); }
+    AI static constexpr u8 SplitSlip()        { return ByRegion(kSplitSlipBase, kSplitSlipPAL); }
 
     // The ring's wrap, when it falls inside the playfield: the screen row it
     // lands on (0: none) and the scroll that row resumes at.
@@ -69,7 +77,7 @@ namespace demo::level {
     // Wrap IRQ latch, counted from the HUD split: fires as far ahead of wrapRow
     // as the HUD's IRQ fires ahead of kHudSplitRow, so the same delay lands it.
     FIXED static u8 WrapLatch(const u16 row) {
-        return static_cast<u8>(row - kHudSplitRow - (kHudSplitRow - HudSplitMMC3()) - 1 - video::Is50Hz());
+        return static_cast<u8>(row - kHudSplitRow - (kHudSplitRow - HudSplitMMC3()) - 1 - SplitSlip());
     }
 
 #ifdef LEVEL_BLANK_LOWER_PANEL
@@ -98,7 +106,9 @@ namespace demo::level {
     // 235 would put a lag frame's DMA inside line 239.
     // PAL's vblank is long enough at 238; not 239, as a one-row slip past 239
     // would miss vblank.
-    FIXED static u8 VBlankIrqRow() { return video::Is50Hz() ? 238 : 236; }
+    constexpr u8 kVBlankIrqRowBase = 236;
+    constexpr u8 kVBlankIrqRowPAL  = 238;
+    FIXED static constexpr u8 VBlankIrqRow() { return ByRegion(kVBlankIrqRowBase, kVBlankIrqRowPAL); }
     static FIXED void VBlankIrqHandler();
 
 #ifdef TARGET_NES
@@ -122,10 +132,9 @@ namespace demo::level {
 #endif
 
     // NES counts the latch from the split row; elsewhere y = viewport_py() means VBlank.
-    // PAL's split lands a row later, so it counts one less or it misses vblank.
     AI static void ScheduleVBlankIrq(const u16 fromRow) {
         pIRQ = VBlankIrqHandler;
-        mmc3::ScheduleScanlineIRQ(static_cast<u8>(VBlankIrqRow() - fromRow - video::Is50Hz()), {.x = 0, .y = video::viewport_py()});
+        mmc3::ScheduleScanlineIRQ(static_cast<u8>(VBlankIrqRow() - fromRow - SplitSlip()), {.x = 0, .y = video::viewport_py()});
     }
 
     constexpr u8 kCoinVRAMRec = 4;                   // address hi, lo, then a tile pair
@@ -523,7 +532,7 @@ namespace demo::level {
         }
         nextWrapRow   = row;
         nextWrapLatch       = WrapLatch(row);
-        nextWrapVBlankLatch = static_cast<u8>(VBlankIrqRow() - row - video::Is50Hz());
+        nextWrapVBlankLatch = static_cast<u8>(VBlankIrqRow() - row - SplitSlip());
         nextHudScroll = ppu::CartesianToScroll({.x = cameraX, .y = ringY});
         splitsReady   = true;   // last: the IRQ may land anywhere above
     }

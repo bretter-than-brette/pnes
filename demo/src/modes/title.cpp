@@ -223,10 +223,14 @@ namespace title {
                 static_cast<u16>(kMenuBandOriginPy - (static_cast<u16>(SplitRow()) << 3))};
     }
 
-    AI static u8 SplitDelay()   { return video::Is50Hz() ? 10 : 33; }
+    constexpr u8 kSplitDelayBase = 33;
+    constexpr u8 kSplitDelayPAL  = 10;
+    AI static constexpr u8 SplitDelay()   { return demo::ByRegion(kSplitDelayBase, kSplitDelayPAL); }
     static void ApplySplit();
 
-    AI static u8 SplitLatency() { return video::Is50Hz() ? 5 : 4; }
+    constexpr u8 kSplitLatencyBase = 4;
+    constexpr u8 kSplitLatencyPAL  = 5;
+    AI static constexpr u8 SplitLatency() { return demo::ByRegion(kSplitLatencyBase, kSplitLatencyPAL); }
 
     static void ArmSplitIRQForPixels(const u16 splitPixelRow) {
         if constexpr (kUiOnOwnPanel && !kUiBankSplit) {
