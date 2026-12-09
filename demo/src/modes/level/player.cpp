@@ -229,7 +229,8 @@ ACTORS void Player::Update() {
     profile_end(PlayerCamera);
     profile_begin(PlayerPhysics);
     const bool blockedBelow = EntersSolidRow(tx, ActorPY(self), 1);
-    bool grounded = blockedBelow;
+    // Rising, a foot over a ledge's corner (head slack) must not land us on it.
+    bool grounded = blockedBelow && self->moveForce.y >= 0;
 
     const u8   port     = PlayerPort(this);
     const u8   lastPort = PlayerLastPort(this);
