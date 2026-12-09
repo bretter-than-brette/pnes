@@ -40,4 +40,5 @@ inline constexpr auto charmap_generic = ::tech::nes_str::charmap({
     // Stand-ins: one char per rule, so generate_about.py writes these for the glyphs below.
     { '~',      windows::ui + (blob::ui::font + 0x38) },   // copyright sign
     { '^',      windows::ui + (blob::ui::font + 0x39) },   // O with diaeresis
+    { '$',      windows::ui + (blob::ui::font + 0x3b) },   // section sign
 });

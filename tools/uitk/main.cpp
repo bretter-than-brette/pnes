@@ -176,7 +176,7 @@ constexpr char kCanvasPrefix[] = "[C] ";
 constexpr char kRectPrefix[] = "[R] ";
 
 const QStringList kTargetNames = {"NES", "GBA", "GCN", "DS",     "Wii",
-                                   "Wii U", "3DS", "Switch", "PSP",  "PC"};
+                                   "Wii U", "3DS", "Switch", "PSP",  "PS2", "PC"};
 
 
 std::optional<std::pair<int, int>> viewportTilesForTarget(const QString& target) {
@@ -190,6 +190,7 @@ std::optional<std::pair<int, int>> viewportTilesForTarget(const QString& target)
         {"3DS", {50, 60}},    // 400x240 top over 320x240 bottom: 400x480
         {"Switch", {52, 30}}, // widescreen, scaled to fill the panel
         {"PSP", {60, 30}},    // 480x272 panel, letterboxed to 480x240
+        {"PS2", {40, 30}},    // runtime: 40 on a 4:3 TV, 52 on 16:9 (as Wii)
     };
     const auto it = kSizes.constFind(target);
     if (it == kSizes.constEnd()) return std::nullopt;
@@ -839,7 +840,7 @@ constexpr int kNametableQuadH = 30;
 // Targets whose viewport size is not fixed at compile time -- "gamecube
 // onwards", except PSP, which keeps a fixed letterboxed panel. Everything NOT in
 // this set bakes a SingleChoice's member positions to constants.
-const QSet<QString> kVariadicTargets{"GCN", "DS", "Wii", "Wii U", "3DS", "Switch", "PC"};
+const QSet<QString> kVariadicTargets{"GCN", "DS", "Wii", "Wii U", "3DS", "Switch", "PS2", "PC"};
 
 // The subset whose viewport is genuinely unknown until the game runs:
 // video::viewport_tx() resolves to an extern or a live SDL mode pointer there,
@@ -847,7 +848,7 @@ const QSet<QString> kVariadicTargets{"GCN", "DS", "Wii", "Wii U", "3DS", "Switch
 // `constexpr Rect` would not compile. Deliberately NOT the same split as
 // kVariadicTargets -- that one decides whether placement is EMITTED as a runtime
 // expression, this one whether the resulting Rect can be constexpr STORAGE.
-const QSet<QString> kRuntimePosTargets{"GCN", "Wii", "Wii U", "PC"};
+const QSet<QString> kRuntimePosTargets{"GCN", "Wii", "Wii U", "PS2", "PC"};
 
 QString bareName(const QTreeWidgetItem* item) {
     return item->text(0).mid(requiredPrefixFor(item).length());

@@ -117,7 +117,8 @@
                         "Wii U",
                         "3DS",
                         "Switch",
-                        "PSP"
+                        "PSP",
+                        "PS2"
                     ],
                     "kind": "ctTextBox",
                     "name": "[CT] Quit",

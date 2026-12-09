@@ -1731,8 +1731,8 @@ copied into the .wuhb content tree (mounted at /vol/content).")
         _make_consh_available()
         _fixup_fetched_cxx_std_targets()
 
-        # The Wii's set: runtime-placed UI, since the PS2 viewport is 40 or 52 tiles.
-        set(DEMO_TITLE_DIR wii)
+        # uitk's PS2 set: runtime-placed, since the viewport is 40 or 52 tiles.
+        set(DEMO_TITLE_DIR ps2)
 
         if(NOT DEFINED ENV{PS2SDK} OR NOT DEFINED ENV{GSKIT})
             message(FATAL_ERROR

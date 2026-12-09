@@ -45,6 +45,13 @@ SECTIONS = {
                ("PTHREAD-EMBEDDED", "pthread-embedded-vita.txt", False),
                (None, "lgpl-sources-psp.txt", False),
                (None, "lgpl-2.1-pthread-embedded.txt", False)],
+    "PS2":    [("PS2SDK", "ps2sdk.txt", True),
+               ("GSKIT", "gskit.txt", True),
+               (None, "afl-2.0.txt", False),
+               ("NEWLIB", "newlib.txt", False),
+               ("PTHREAD-EMBEDDED", "pthread-embedded-vita.txt", False),
+               (None, "lgpl-sources-ps2.txt", False),
+               (None, "lgpl-2.1-pthread-embedded.txt", False)],
     "PC":     [("LIBUSB", "libusb-copyright.txt", True),
                ("ALSA-LIB", "alsa-lib-copyright.txt", True),
                (None, "lgpl-sources-pc.txt", False),
@@ -53,21 +60,23 @@ SECTIONS = {
 
 # charmap_generic maps single chars and uitk writes UTF-8 literals, so a glyph
 # outside ASCII is stood in for by an ASCII char no licence text uses.
-STAND_INS = {"\u00a9": "~", "\u00d6": "^"}   # copyright sign, O with diaeresis
+STAND_INS = {"\u00a9": "~", "\u00d6": "^", "\u00a7": "$"}   # copyright sign, O with diaeresis, section sign
 
 TAIL = [("ABOUT THIS SOFTWARE", "ai-disclosure.txt", False)]
 
-ALL_TARGETS = ["NES", "GBA", "GCN", "DS", "Wii", "Wii U", "3DS", "Switch", "PSP", "PC"]
+ALL_TARGETS = ["NES", "GBA", "GCN", "DS", "Wii", "Wii U", "3DS", "Switch", "PSP", "PS2", "PC"]
 DUAL = {"DS", "3DS"}   # drawn in the UI band of about_ds.uis
 
 # Visible text area in tiles, from uitk's viewport/panel tables.
+# PS2 is one row short: its bottom row falls in TV overscan.
 AREA = {"NES": (32, 30), "GBA": (30, 20), "GCN": (40, 30), "Wii": (40, 30),
-        "Wii U": (52, 30), "Switch": (52, 30), "PSP": (60, 30), "PC": (32, 30),
+        "Wii U": (52, 30), "Switch": (52, 30), "PSP": (60, 30), "PS2": (40, 29), "PC": (32, 30),
         "DS": (32, 48 - 30), "3DS": (40, 60 - 30)}
 
 MACRO = {"NES": "defined(TARGET_NES)", "GBA": "defined(TARGET_GBA)", "GCN": "defined(TARGET_GC)",
          "Wii": "defined(TARGET_WII)", "Wii U": "defined(TARGET_WIIU)", "DS": "defined(TARGET_NDS)",
          "3DS": "defined(TARGET_CTR)", "Switch": "defined(TARGET_NX)", "PSP": "defined(TARGET_PSP)",
+         "PS2": "defined(TARGET_PS2)",
          "PC": "defined(TARGET_LINUX) || defined(TARGET_WINDOWS) || defined(TARGET_MACOS)"}
 
 
@@ -280,7 +289,7 @@ def header(pages):
             out.append("            default: break;")
             out.append("        }")
             out.append("    }")
-    out += ["#else   // PS2/PS3 borrow the Wii scene and have no page of their own yet",
+    out += ["#else   // PS3 borrows the Wii scene and have no page of their own yet",
             "    inline constexpr u8 kPages = 1;",
             "    inline AI void Draw(const u8 page)  { (void)page; }",
             "    inline AI void Erase(const u8 page) { (void)page; }",

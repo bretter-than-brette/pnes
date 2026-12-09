@@ -1,0 +1,4 @@
+Copyright 2004 - Chris "Neovanglist" Gilbert
+Licensed under the Academic Free License version 2.0
+Source code is available from https://github.com/ps2dev/gsKit
+

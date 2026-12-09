@@ -157,6 +157,7 @@
                                 "3DS",
                                 "Switch",
                                 "PSP",
+                                "PS2",
                                 "PC"
                             ],
                             "kind": "ctTextBox",
@@ -185,6 +186,7 @@
                                 "3DS",
                                 "Switch",
                                 "PSP",
+                                "PS2",
                                 "PC"
                             ],
                             "kind": "ctTextBox",
@@ -211,6 +213,7 @@
                         "3DS",
                         "Switch",
                         "PSP",
+                        "PS2",
                         "PC"
                     ],
                     "kind": "button",
@@ -300,6 +303,7 @@
                         "3DS",
                         "Switch",
                         "PSP",
+                        "PS2",
                         "PC"
                     ],
                     "kind": "button",
@@ -400,6 +404,7 @@
                         "3DS",
                         "Switch",
                         "PSP",
+                        "PS2",
                         "PC"
                     ],
                     "kind": "button",

@@ -36,6 +36,7 @@
                         "3DS",
                         "Switch",
                         "PSP",
+                        "PS2",
                         "PC"
                     ],
                     "kind": "ctTextBox",
