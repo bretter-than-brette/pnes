@@ -143,9 +143,74 @@ namespace title {
     static constexpr void (*kOptionsNmi[])() = { nmi_handler_fadeToOptions, nmi_handler_lockOptions,
         nmi_handler_lockAnim, nmi_handler_locked, nmi_handler_lockAnimReverse, nmi_handler_fadeFromOptions };
 
+#ifdef TARGET_NES
+    // Vblank by IRQ once rendering is on, timed by the IRQ itself (no PPUSTATUS).
+    // Fired on row 238: the irq wrapper's register saves alone are ~300 cycles
+    // (2.6 rows), so the first PPU access lands on 240 at the earliest, the idle
+    // post-render row; a row either way still lands in 240-241.
+    constexpr u8 kVBlankIrqRow = 238;
+    constexpr u16 kChainWatchdog = 6000;   // spins of ~15 cycles: ~3 frames
+
+    static bool irqVBlank;      // NMI off: the IRQ chain does vblank
+    static bool splitArmed;     // this frame's vblank work armed the menu split
+    static u8   vblankLatch;    // the vblank IRQ's latch, counted from the split
+#endif
+
     static void NmiStub() {
         if (const u8 s = nmiState; s < kFirstOptionsNmi) mmc3::CallInBlock<title_tag>([s] { kTitleNmi[s](); });
         else                      mmc3::CallInBlock<options_tag>([s] { kOptionsNmi[s - kFirstOptionsNmi](); });
+    }
+
+#ifdef TARGET_NES
+    // Armed in vblank: reloads on the pre-render row, fires on row latch - 1.
+    AI static inline void ArmVBlankIrqFromVBlank() {
+        mmc3::ScheduleScanlineIRQ(kVBlankIrqRow + 1, {0, video::viewport_py()});
+    }
+
+    // The frame's vblank work. A frame with no split arms the next vblank IRQ itself.
+    static NI void VBlankWork() {
+        frameCounter = static_cast<u16>(frameCounter + 1);
+        splitArmed = false;
+        NmiStub();
+        if (!splitArmed) ArmVBlankIrqFromVBlank();
+        irq::nmi_done = true;
+    }
+
+    // Startup runs on NMI; the first one to light the screen hands over to the IRQ.
+    static void TitleNmi() {
+        splitArmed = false;   // rendering off never fired the last one
+        NmiStub();
+        if (ppu::PPUMASK & (ppu::mask::BG | ppu::mask::SPRITE)) {   // A12 now clocks the counter
+            if (!splitArmed) ArmVBlankIrqFromVBlank();
+            irqVBlank = true;
+            ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;
+        }
+    }
+
+    // Back to NMI, for whatever runs next.
+    static NI void EndIrqVBlank() {
+        irq::DisableInterrupts();
+        mmc3::AcknowledgeScanlineIRQ();
+        irqVBlank = false;
+        ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
+        irq::EnableInterrupts();
+    }
+#endif
+
+    // The frame wait. If the IRQ chain ever stops, NMI takes the next vblank,
+    // and TitleNmi hands back to the IRQ from there.
+    static NI void WaitForFrame() {
+#ifdef TARGET_NES
+        if (irqVBlank) {
+#pragma clang loop unroll(disable)
+            for (u16 n = kChainWatchdog; !irq::nmi_done; ) {
+                if (!--n) EndIrqVBlank();
+            }
+            irq::nmi_done = false;
+            return;
+        }
+#endif
+        video::WaitForPresent();
     }
 #if TARGET_GC
     static void ApplyWidescreenChange(bool on);
@@ -264,6 +329,10 @@ namespace title {
         const u8 splitReload = row > SplitLatency()
             ? static_cast<u8>(row - SplitLatency()) : 0;
         mmc3::ScheduleScanlineIRQ(splitReload, {0, row});
+#ifdef TARGET_NES
+        splitArmed  = true;
+        vblankLatch = static_cast<u8>(kVBlankIrqRow - row);   // reloads on the split's row, as the level's does
+#endif
     }
 
     static void ArmSplitIRQFor(const u8 splitRow) {
@@ -474,6 +543,19 @@ namespace title {
     TITLE NI void main() {
         log("title::main: entered");
 
+        // Reached at boot or from play (LEAVE LEVEL): start from boot's state
+        // either way. Setup draws assuming nothing interrupts it and that every
+        // palette entry it doesn't set is black; the end of setup turns NMI on.
+        irq::DisableInterrupts();
+        mmc3::AcknowledgeScanlineIRQ();
+        ppu::PPUMASK = 0;
+        ppu::PPUCTRL = 0;   // NMI off, +1 increment, 8x8 sprites, nametable 0
+        ppu::EnableLayers(1);
+        palette::Init();
+#ifdef TARGET_NES
+        irq::nmi_done = false;   // the last mode's frame, not ours
+#endif
+
 #if TARGET_GC
         video::ogc::SetWidescreen(gen::options::videoCanvas::enableWidescreenButton::Enabled());
 #endif
@@ -488,7 +570,13 @@ namespace title {
         }
         pIRQ = irq_handler;
         nmiState = kIdle;
+#ifdef TARGET_NES
+        irqVBlank  = false;
+        splitArmed = false;
+        pNMI     = TitleNmi;
+#else
         pNMI     = NmiStub;
+#endif
         log("title::main: pIRQ/pNMI set");
 
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::dynamicLevelTiles::__lma>()>(mmc3::chr2Control);   // R2, PPU $0000
@@ -597,6 +685,9 @@ namespace title {
                     fadeFrameCounter = 0;
                     if (levelFade > palette::kFadeSteps) {   // black has been shown
                         ppu::PPUMASK = 0;
+#ifdef TARGET_NES
+                        EndIrqVBlank();   // level setup waits on NMI
+#endif
                         gameMode = eGameModes::Level;
                         return;
                     }
@@ -729,7 +820,7 @@ namespace title {
                 }
             }
 
-            video::WaitForPresent();
+            WaitForFrame();
             {
                 static bool firstPresentLogged = false;
                 if (!firstPresentLogged) {
@@ -743,7 +834,7 @@ namespace title {
         }
     }
 
-    static void ArmSplitIRQ() {
+    static NI void ArmSplitIRQ() {
         ArmSplitIRQFor(SplitRow());
     }
 
@@ -1053,6 +1144,16 @@ namespace title {
 
     void irq_handler() {
         mmc3::AcknowledgeScanlineIRQ();
+#ifdef TARGET_NES
+        if (!splitArmed) {
+            if (irqVBlank) VBlankWork();
+            return;
+        }
+        splitArmed = false;
+        ApplySplit();
+        if (irqVBlank) mmc3::ScheduleScanlineIRQ(vblankLatch, {0, video::viewport_py()});
+        return;
+#endif
         ApplySplit();
     }
 

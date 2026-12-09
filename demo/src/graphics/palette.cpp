@@ -6,12 +6,13 @@ namespace palette {
     static u8 staged[kSize];
     atomic bool pending;
 
-    // Rendering off shows the colour PPUADDR points at: keep it on black.
+    // Off the palette: rendering off shows the colour PPUADDR points at there.
+    // $2000 keeps A12 low and leaves t a sane scroll; callers still set their own.
     static void Park() {
 #ifdef TARGET_NES
         (void)tech::peek(ppu::raw::PPUSTATUS);
-        tech::poke(ppu::raw::PPUADDR, 0x3F);
-        tech::poke(ppu::raw::PPUADDR, kBlack);
+        tech::poke(ppu::raw::PPUADDR, 0x20);
+        tech::poke(ppu::raw::PPUADDR, 0x00);
 #endif
     }
 
@@ -32,7 +33,6 @@ namespace palette {
             // Columns D-F are black already; $0D is "blacker than black".
             staged[i] = !drop ? c : (c & 0x0F) < 0x0D && c >= drop ? static_cast<u8>(c - drop) : 0x0F;
         }
-        staged[kBlack] = 0x0F;
         // $3F10/14/18/1C mirror the BG entries: keep ours.
         for (u8 i = 0; i < kSize / 2; i += 4) staged[kSize / 2 + i] = staged[i];
         pending = true;
@@ -40,6 +40,7 @@ namespace palette {
 
     NI FIXED void Flush() {
         if (!pending) return;
+        ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::POLARITY;   // at +32 all 32 bytes land on $3F00
         ppu::pal::WriteFromBuffer(0, staged, kSize);
         Park();
         pending = false;

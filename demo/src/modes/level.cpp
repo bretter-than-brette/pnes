@@ -29,11 +29,14 @@
 
 #include "../../animations/gen/mary_standing.hpp"
 #include "../../animations/gen/mary_walking.hpp"
+#include "../../ui/impl/buttons.hpp"   // DrawTextBox: the pause frame
+#include "../../ui/impl/sounds.hpp"    // the pause's effects
+#include "../../ui/impl/singleChoice.hpp"   // the pause menu's arrow
+#include "../gamecontrol.hpp"          // LEAVE LEVEL: back to the title
+#include STRCAT(../../gen/pause/GEN_TARGET_DIR/pause.hpp)
 using namespace demo;
 
 namespace demo::level {
-    bool paused;
-
     u8 port1;
     u8 port2;
 
@@ -68,6 +71,22 @@ namespace demo::level {
     static u8 nextWrapLatch, nextWrapVBlankLatch;
     static atomic bool splitsReady;
     static FIXED void PrepareSplits();
+
+    static bool stopTrack;   // LEAVE LEVEL: the title starts silent, as at boot
+
+    // A frame of the engine, then any effect posted since; runs inside the audio banks.
+    AI static inline void AudioFrame() {
+        if (stopTrack) {
+            stopTrack = false;
+            audio::TrackStop();
+        }
+        audio::Update();
+        if (const u8 queued = ui::impl::pendingSfx) {
+            ui::impl::pendingSfx = 0;
+            if (ui::impl::SfxEnabled())
+                audio::SfxPlay(static_cast<u8>(queued - 1), ui::impl::kSfxChannel, ui::impl::SfxLevel());
+        }
+    }
 
     // The frame's stream unit, built in the stream bank.
     static void StreamBuild() {
@@ -113,19 +132,20 @@ namespace demo::level {
 
 #ifdef TARGET_NES
     // The frame wait in play. If the IRQ chain ever stops (an IRQ armed and
-    // never clocked), vblank never comes; after ~3 frames, do its work here:
-    // it waits for the vblank flag itself and re-arms the HUD, restarting the chain.
+    // never clocked), vblank never comes; after ~3 frames NMI takes the next
+    // one, whose work re-arms the HUD and restarts the chain.
     constexpr u16 kChainWatchdog = 6000;   // spins of ~15 cycles
     static FIXED void WaitForVBlankWork() {
+        bool resync = false;
 #pragma clang loop unroll(disable)
         for (u16 n = kChainWatchdog; !irq::nmi_done; ) {
             if (!--n) {
-                irq::DisableInterrupts();
-                VBlankIrqHandler();
-                irq::EnableInterrupts();
+                resync = true;
+                ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
             }
         }
         irq::nmi_done = false;
+        if (resync) ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;   // back on the chain
     }
 #else
     static void WaitForVBlankWork() { video::WaitForPresent(); }
@@ -200,21 +220,39 @@ namespace demo::level {
 
     static u8 fadeIn;      // darkness still to lift
     static u8 fadeTick;
+    static u8 pauseFade;   // nonzero: fading out to pause, at this darkness next
+    static bool resuming;  // fading back in from pause: play holds still
 
     // Setup's frame wait: audio keeps ticking so nothing hangs mid-note.
-    static COLD void SetupWait() {
-        video::WaitForPresent();
-        mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); });
+    static COLD void SetupTick() {
+        mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { AudioFrame(); });
     }
 
-    static COLD NI void EnterLevelSetup() {
-        irq::DisableInterrupts();   // VRAM writes clock A12, so an armed split would fire mid-setup
-        suppressNmiScroll = true;   // see ::suppressNmiScroll's own comment
-        pNMI = nmi_handler;
-        pIRQ = irq_handler;
+    static COLD void SetupWait() {
+        video::WaitForPresent();
+        SetupTick();
+    }
 
-        SetupWait();
+    // Long VRAM work: NMI stays on but touches nothing, so a frame's audio is ticked between writes.
+    static FIXED void QuietNmi() {}
 
+    static COLD void TickIfFramePassed() {
+#ifdef TARGET_NES
+        if (irq::nmi_done) {
+            irq::nmi_done = false;
+            SetupTick();
+        }
+#endif
+    }
+
+    // NMI off for the swap: the pointer is two bytes.
+    static COLD void SetNmi(void (*const handler)()) {
+        ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;
+        pNMI = handler;
+        ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
+    }
+
+    static COLD void BankLevelChr() {
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::dynamicLevelTiles::__lma>()>(mmc3::chr2Control); // R2, PPU $0000
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::staticLevelTiles::__lma>()>(mmc3::chr3Control);  // R3, PPU $0400
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);                // R3, PPU $0400
@@ -229,6 +267,49 @@ namespace demo::level {
         mmc3::SwitchCHRBank<mmc3::BankOf<padLma>()>(mmc3::chr5Control);
         mmc3::SwitchCHRBank<mmc3::BankOf<padLma>()>(mmc3::chr1Control);
         mmc3::SetMirroring(false);
+    }
+
+    // Every page blank: the HUD's and the coin layer's ground.
+    static COLD void ClearLevelPlanes() {
+        ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);
+        // Layered: the coin layer starts as air. Guarded, as one layer would fold it over the HUD.
+        if constexpr (video::layer_count() > 1)
+            ppu::Flush(windows::staticLevelTiles + blob::staticLevelTiles::air, 0, kCoinLayer);
+    }
+
+    static COLD void DrawHud() {
+        CallLevelGraphics([] {
+            ppu::WriteFromBufferToNameTable(
+        {.x = static_cast<u16>(HudRightTx() - tech::nes_str::length(msg_mary)), .y = HudTileRow()}, SIZED_STR(msg_mary), 0
+            );
+        });
+        constexpr u8 coinUI[] = {windows::ui + blob::ui::hud_coin, windows::ui + (blob::ui::font + 0), windows::ui + (blob::ui::font + 0)};
+        ppu::WriteFromBufferToNameTable({.x = static_cast<u16>(HudRightTx() - sizeof(coinUI)), .y = static_cast<u16>(HudTileRow() + 1)}, SIZED_OBJ(coinUI), 0);
+    }
+
+    // The draw window around the camera, a unit at a time. NMI off: its upload would split ours.
+    // Setup seeds the collision window too; a resume keeps the one play left.
+    static COLD void DrawPlayWindow(const bool seedColMap) {
+        mmc3::CallInBlock<level_code_tag>([seedColMap] {
+            if (seedColMap) ColMapSeedAt(cameraX >> 4);
+            StreamSeed();
+        });
+        for (;;) {
+            StreamBuild();
+            if (!StreamUnitReady()) break;   // the window is drawn
+            UploadStreamUnit();
+            TickIfFramePassed();   // setup runs NMI off: never fires there
+        }
+    }
+
+    static COLD NI void EnterLevelSetup() {
+        irq::DisableInterrupts();   // VRAM writes clock A12, so an armed split would fire mid-setup
+        suppressNmiScroll = true;   // see ::suppressNmiScroll's own comment
+        pNMI = nmi_handler;
+        pIRQ = irq_handler;
+
+        SetupWait();
+        BankLevelChr();
 
         const bool levelLoaded = mmc3::CallInBlock<level_code_tag>([] {
             return LoadLevel(0);
@@ -239,10 +320,7 @@ namespace demo::level {
         }
         mmc3::CallInBlock<actor_tag>([] { PlacePlayers(); });   // sets cameraX for the draw below
 
-        ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);   // every page: HUD and blank plane
-        // Layered: the coin layer starts as air. Guarded, as one layer would fold it over the HUD.
-        if constexpr (video::layer_count() > 1)
-            ppu::Flush(windows::staticLevelTiles + blob::staticLevelTiles::air, 0, kCoinLayer);
+        ClearLevelPlanes();
 
         oam::PopulateFromProvider(OAMBuffer, 0, oam::y, Clear, 64);
 
@@ -254,26 +332,17 @@ namespace demo::level {
             palette::Set(ppu::BG_0,         SIZED_OBJ(BGColours));
             palette::Set(13,                SIZED_OBJ(hudColours));   // BG palette 3 (HUD), same colours as the title screen's
             palette::Set(ppu::SPRITE_0 + 1, SIZED_OBJ(maryColors));
-            ppu::WriteFromBufferToNameTable(
-        {.x = static_cast<u16>(HudRightTx() - tech::nes_str::length(msg_mary)), .y = HudTileRow()}, SIZED_STR(msg_mary), 0
-            );
+            palette::Set(ppu::SPRITE_1 + 1, SIZED_OBJ(hudColours));   // the pause arrow
         });
 
         palette::Stage(palette::kFadeSteps);   // black; play fades it in
         SetupWait();                            // the NMI writes it
         fadeIn = palette::kFadeSteps;
 
-        constexpr u8 coinUI[] = {windows::ui + blob::ui::hud_coin, windows::ui + (blob::ui::font + 0), windows::ui + (blob::ui::font + 0)};
-        ppu::WriteFromBufferToNameTable({.x = static_cast<u16>(HudRightTx() - sizeof(coinUI)), .y = static_cast<u16>(HudTileRow() + 1)}, SIZED_OBJ(coinUI), 0);
+        DrawHud();
 
-        // The draw window, wherever the camera starts: a column a unit, uploaded as built.
-        mmc3::CallInBlock<level_code_tag>([] { ColMapSeedAt(cameraX >> 4); StreamSeed(); });
-        ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;   // its upload would split ours mid-address
-        for (;;) {   // setup draws with rendering off
-            StreamBuild();
-            if (!StreamUnitReady()) break;   // the window is drawn
-            UploadStreamUnit();
-        }
+        ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;
+        DrawPlayWindow(true);   // wherever the camera starts
         ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
 
         suppressNmiScroll = false;
@@ -305,26 +374,205 @@ namespace demo::level {
         apu::DisableDMCIRQ();
     }
 
+    // --- Pause ---------------------------------------------------------------
+    // The menu's options, in pause.uis order.
+    enum PauseChoice : u8 { kContinue, kRestart, kLeave };
+    static_assert(gen::pause::pauseOptions::nOptions == 3, "pause.uis's menu no longer matches PauseChoice");
+    static u8 pauseChoice;
+
+    constexpr u8 kPauseArrowSlot = 0;   // every other sprite is parked while paused
+    static u16 pauseArrowX;
+
+    // The title's arrow, in screen space: the pause screen sits at scroll 0.
+    AI static inline void PlacePauseArrow(const Rect& option) {
+        oam::sprite_t& arrow = OAMBuffer[kPauseArrowSlot];
+        pauseArrowX      = static_cast<u16>(option.pos.x * 8 - ui::impl::kSelectorGap);
+        arrow.tile       = ui::impl::kSelectorTile;
+        arrow.attributes = ui::impl::kSelectorAttributes;
+        arrow.y          = static_cast<oam::oam_t>(option.pos.y * 8);
+        arrow.x          = static_cast<oam::oam_t>(pauseArrowX + ui::impl::SwayOffset(frameCounter));
+    }
+
+    // The scene's text and rects are OPTIONS_DATA: read from its bank.
+    OPTIONS NI static void DrawPauseMenu() {
+        namespace menu = gen::pause::pauseOptions;
+        gen::pause::pauseText::Draw();
+        menu::Draw();
+        menu::DrawChange(menu::option, menu::option);   // places the arrow, silently
+    }
+
+    OPTIONS NI static void PauseMenuInput(const u8 pressed) {
+        gen::pause::pauseOptions::Pass(pressed);
+    }
+
+    // Entered on black with the splits stopped and NMI on; the screen is UL, scroll 0.
+    static FIXED void PauseNmi() {
+        if (palette::pending) {
+            palette::Flush();
+            ppu::PPUMASK = ppu::mask::BG_L | ppu::mask::SPRITE_L;   // the first flush shows it
+        }
+        oam::RefreshSprites(OAMBuffer);
+        ppu::SetScroll({0, 0});   // after Flush: it leaves PPUADDR on the palette
+    }
+
+    static FIXED void PauseIrq() {
+        mmc3::AcknowledgeScanlineIRQ();
+    }
+
+    // A fade step every other frame, ending fully lit (in) or black (out).
+    static COLD void PauseFade(const bool out) {
+        for (u8 i = 1; i <= palette::kFadeSteps; ++i) {
+            palette::Stage(out ? i : static_cast<u8>(palette::kFadeSteps - i));
+            SetupWait();
+            SetupWait();
+        }
+    }
+
+    // The pause screen, then the level redrawn where it was: returns black,
+    // rendering on, NMI on, ready for the chain to restart.
+    static COLD NI void PauseScreen() {
+        SetNmi(QuietNmi);   // whole-plane writes: nothing in the NMI may touch the PPU
+        pIRQ = PauseIrq;
+        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400: the font
+        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr1Control);   // R1, PPU $1800: the arrow
+        ppu::PPUCTRL = (ppu::PPUCTRL & ~ppu::ctrl::SPRITE_SIZE) | ppu::ctrl::SPRITE_ADDR;   // 8x8 from $1000, as the title
+        oam::PopulateFromProvider(OAMBuffer, 0, oam::y, Clear, 64);
+        ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);
+        TickIfFramePassed();
+        gen::pause::Make();
+        {
+            cexpr(PNES_FIXED_VIEWPORT) Rect r = gen::pause::frame::rect;
+            ui::impl::DrawTextBox(gen::pause::frame::pos, r.size);
+        }
+        mmc3::CallInBlock<options_tag>([] { DrawPauseMenu(); });
+        ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::POLARITY;   // DrawTextBox leaves +32: Flush and palette writes need +1
+        SetNmi(PauseNmi);
+
+        PauseFade(false);
+
+        u8 p1, p2;
+        input::PollControllers(&p1, &p2);
+        u8 held = static_cast<u8>(p1 | p2);   // the START that paused us is not a press
+        for (;;) {
+            SetupWait();
+            OAMBuffer[kPauseArrowSlot].x = static_cast<oam::oam_t>(pauseArrowX + ui::impl::SwayOffset(frameCounter));
+            input::PollControllers(&p1, &p2);
+            const u8 in = static_cast<u8>(p1 | p2);
+            const u8 pressed = static_cast<u8>(in & ~held);
+            held = in;
+            if (pressed & (input::B | input::START)) {   // a shortcut for CONTINUE
+                pauseChoice = kContinue;
+                break;
+            }
+            if (pressed & input::A) {
+                pauseChoice = gen::pause::pauseOptions::option;
+                break;
+            }
+            if (pressed & (input::UP | input::DOWN))
+                mmc3::CallInBlock<options_tag>([pressed] { PauseMenuInput(pressed); });
+        }
+        // No effect for RESTART/LEAVE: one outlasts the fade, and nothing can cut it
+        // before the next screen draws unticked and holds its note.
+        if (pauseChoice == kContinue) ui::impl::PostSfx(sfx::deselect);   // played by the fade's first tick
+
+        PauseFade(true);
+        CoinVRAMReset();   // nothing queued may land on the redraw or the next setup
+
+        if (pauseChoice != kContinue) {   // left as death leaves it: rendering off, the level's NMI
+            ppu::PPUMASK = 0;
+            SetNmi(nmi_handler);
+            pIRQ = irq_handler;
+            return;   // main silences the audio on the way out
+        }
+
+        // Back to the level, drawn as it was left, rendering off; audio ticks on through it.
+        irq::DisableInterrupts();   // VRAM writes clock A12
+        ppu::PPUMASK = 0;
+        SetNmi(QuietNmi);
+        pIRQ = irq_handler;
+        BankLevelChr();
+        ClearLevelPlanes();
+        TickIfFramePassed();
+        DrawHud();
+        DrawPlayWindow(false);   // already shows any coin the reset dropped
+        SetNmi(nmi_handler);
+
+        // The camera hasn't moved: the splits from the last frame before the pause still hold.
+        ppu::SetScroll({.x = 0, .y = HudScrollY()});
+        mmc3::Call<FeedOAM>();
+        oam::RefreshSprites(OAMBuffer);
+
+#ifdef TARGET_NES
+        irq::nmi_done = false;   // a quiet frame left unticked: wait for the level's own NMI
+#endif
+        SetupWait();
+        ppu::EnableRendering(ppu::ctrl::SPRITE_SIZE | ppu::ctrl::SPRITE_ADDR, ppu::mask::BG_L | ppu::mask::SPRITE_L);
+
+        port1 = lastPort1 = p1;   // play sees no fresh START edge from the one that left
+        port2 = lastPort2 = p2;
+    }
+
+    // Starts the IRQ chain from a setup that left NMI on.
+    AI static inline void StartChain() {
+        mmc3::AcknowledgeScanlineIRQ();   // drop whatever setup's NMIs armed; the next NMI re-arms it
+        irq::EnableInterrupts();
+        video::WaitForPresent();   // last real NMI: arms the HUD IRQ that starts the chain
+        ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;
+    }
+
+    // Stop the IRQ chain and blank the screen, as the title does before setup.
+    AI static inline void StopChain() {
+        irq::DisableInterrupts();
+        mmc3::AcknowledgeScanlineIRQ();
+        ppu::PPUMASK  = 0;
+        ppu::EnableLayers(1);   // other modes draw layer 0 only
+        ppu::PPUCTRL  = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;   // setup and other modes run on NMI
+        irq::EnableInterrupts();   // safe: no scanline IRQs while rendering is off
+    }
+
     LEVEL_CODE void main() {
         for (;;) {
             InColdBank(EnterLevelSetup);
-            mmc3::AcknowledgeScanlineIRQ();   // drop whatever setup's NMIs armed; the next NMI re-arms it
-            irq::EnableInterrupts();
-            video::WaitForPresent();   // last real NMI: arms the HUD IRQ that starts the chain
-            ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;
+            StartChain();
             while (!quit && !playerDied) {
                 profile_begin(Frame);   // pnes.lua's per-frame sample boundary
                 input::PollControllers(&port1, &port2);
-                if (port1 & input::START && (port1 ^ lastPort1) & input::START) {
-                    paused = !paused;
+                if (port1 & input::START && (port1 ^ lastPort1) & input::START && !pauseFade && !resuming) {
+                    pauseFade = 1;
+                    fadeIn = 0;
+                    ui::impl::PostSfx(sfx::select);
                 }
 
-                if (fadeIn && !(++fadeTick & 1)) palette::Stage(--fadeIn);
+                if (pauseFade) {
+                    if (!(++fadeTick & 1)) {
+                        if (pauseFade > palette::kFadeSteps) {   // black has been shown
+                            profile_end(Frame);
+                            StopChain();
+                            InColdBank(PauseScreen);
+                            pauseFade = 0;
+                            if (pauseChoice != kContinue) {   // RESTART: the death path. LEAVE: the title
+                                if (pauseChoice == kRestart) playerDied = true;
+                                else                         gameMode = eGameModes::Title;
+                                break;
+                            }
+                            StartChain();
+                            resuming  = true;
+                            fadeIn    = palette::kFadeSteps;
+                            continue;
+                        }
+                        palette::Stage(pauseFade++);
+                    }
+                } else if (fadeIn && !(++fadeTick & 1)) {
+                    palette::Stage(--fadeIn);
+                }
+                if (!fadeIn) resuming = false;
 
-                mmc3::Call<UpdateActors>();
-                { profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
+                if (!pauseFade && !resuming) {   // play holds still while the pause fades
+                    mmc3::Call<UpdateActors>();
+                    { profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
+                }
                 { profile(Audio);
-                  mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { audio::Update(); }); }
+                  mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { AudioFrame(); }); }
                 { profile(FeedOAM);
                   mmc3::Call<FeedOAM>(); }
                 profile_end(Frame);   // the frame's own work is done: streaming fills what's left
@@ -337,18 +585,15 @@ namespace demo::level {
                 WaitForVBlankWork();
             }
 
-            // Stop the IRQ chain and blank the screen, as the title does before setup.
-            irq::DisableInterrupts();
-            mmc3::AcknowledgeScanlineIRQ();
-            ppu::PPUMASK  = 0;
-            ppu::EnableLayers(1);   // other modes draw layer 0 only
-            ppu::PPUCTRL  = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;   // setup and other modes run on NMI
-            irq::EnableInterrupts();   // safe: no scanline IRQs while rendering is off
-            if (!playerDied) return;
+            StopChain();
+            // Out of play, or rerunning it: silence first. The next screen draws for
+            // frames unticked, and anything still sounding would hold its note.
+            stopTrack = true;
+            InColdBank(SetupTick);
 
-            // Died: no progression, rerun setup from the spawn.
+            // No progression: the next setup, here or after the title, starts from the spawn.
+            const bool rerun = playerDied;
             playerDied = false;
-            paused     = false;
             cameraX    = 0;
             cameraY    = 0;
             CoinVRAMReset();
@@ -356,6 +601,7 @@ namespace demo::level {
 #ifdef PLAYER2_SUPPORTED
             player2    = Player{};
 #endif
+            if (!rerun) return;   // LEAVE LEVEL, or quit
         }
     }
 
@@ -429,13 +675,10 @@ namespace demo::level {
             wrapVBlankLatch = nextWrapVBlankLatch;
             splitsReady = false;
         }
+        // No vblank wait: VBlankIrqRow times it. That needs one A12 clock a row, so
+        // every 8x16 sprite in range must draw from $1000 (odd tile): a $0000 one
+        // between them clocks the IRQ early.
         oam::RefreshSprites(OAMBuffer);
-#ifdef TARGET_NES
-        // Sprite fetches can clock the IRQ early: no writes or HUD arm before vblank.
-        // On time this passes at once; a read that eats the flag costs a frame, no more.
-#pragma clang loop unroll(disable)
-        while (!(tech::peek(ppu::raw::PPUSTATUS) & 0x80)) {}
-#endif
 
         const bool fading = palette::pending;   // before the flush clears it
         if (fading) SHADOW(ppu::PPUMASK) {   // IRQ vblank starts a row early
@@ -596,4 +839,13 @@ namespace demo::level {
         }
     }
 #endif
+}
+
+// The pause menu's arrow; in the options bank with the rects it reads.
+namespace gen::pause::pauseOptions {
+    OPTIONS void DrawChange(const u8 from, const u8 to) {
+        if (from != to) ui::impl::PostSfx(sfx::selectnext);
+        const Rect r = options[to];   // a copy: volatile on a runtime viewport
+        demo::level::PlacePauseArrow(r);
+    }
 }

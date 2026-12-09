@@ -25,7 +25,12 @@
       "name": "nes-debug",
       "inherits": "nes-release",
       "displayName": "NES (Debug)",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "description": "nes-release codegen (-O3) without NDEBUG. -O0 does not fit the ROM.",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-O3",
+        "CMAKE_CXX_FLAGS_DEBUG": "-O3"
+      }
     },
     {
       "name": "linux-release",

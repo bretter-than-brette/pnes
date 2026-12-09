@@ -219,7 +219,6 @@ NI ACTORS static bool EdgePush(Player* p) {
 }
 
 ACTORS void Player::Update() {
-    if (paused) return;
     Actor* self = &actor;
 
     profile_begin(PlayerCamera);

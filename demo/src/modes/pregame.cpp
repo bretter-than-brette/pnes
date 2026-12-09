@@ -352,6 +352,7 @@ void nmi_handler() {
     if (palette::pending) {
         palette::Flush();
         ppu::PPUMASK = ppu::mask::BG_L | ppu::mask::SPRITE_L;
+        ppu::SetScroll(SceneOriginPixels());   // the flush's PPUADDR writes moved it
     }
     ui::impl::AnimateSelector();
     oam::RefreshSprites(OAMBuffer);

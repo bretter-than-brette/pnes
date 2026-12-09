@@ -1,0 +1,106 @@
+{
+    "bss_prefix": "SYSMEM",
+    "charmap": "generic",
+    "data_prefix": "OPTIONS_DATA",
+    "linker_prefix": "OPTIONS",
+    "nodes": [
+        {
+            "children": [
+            ],
+            "hideTargets": [
+            ],
+            "kind": "rect",
+            "name": "[R] frame",
+            "posXExpr": "1",
+            "posYExpr": "1",
+            "sizeHExpr": "VIEWPORT_TY - 2",
+            "sizeWExpr": "VIEWPORT_TX - 2"
+        },
+        {
+            "children": [
+                {
+                    "align": 0,
+                    "charmapOverride": "",
+                    "children": [
+                    ],
+                    "hideTargets": [
+                    ],
+                    "kind": "ctTextBox",
+                    "name": "[CT] continueText",
+                    "posXExpr": "(VIEWPORT_TX - this.size.x) >> 1",
+                    "posYExpr": "VIEWPORT_TX >> 2",
+                    "provideErasing": false,
+                    "sizeHExpr": "1",
+                    "sizeWExpr": "8",
+                    "splitter": " ",
+                    "text": "CONTINUE"
+                },
+                {
+                    "align": 1,
+                    "charmapOverride": "",
+                    "children": [
+                    ],
+                    "hideTargets": [
+                    ],
+                    "kind": "ctTextBox",
+                    "name": "[CT] restartLevelText",
+                    "posXExpr": "(VIEWPORT_TX - this.size.x) >> 1",
+                    "posYExpr": "VIEWPORT_TX >> 1",
+                    "provideErasing": false,
+                    "sizeHExpr": "2",
+                    "sizeWExpr": "7",
+                    "splitter": " ",
+                    "text": "RESTART LEVEL"
+                },
+                {
+                    "align": 0,
+                    "charmapOverride": "",
+                    "children": [
+                    ],
+                    "hideTargets": [
+                    ],
+                    "kind": "ctTextBox",
+                    "name": "[CT] quitText",
+                    "posXExpr": "(VIEWPORT_TX - this.size.x) >> 1",
+                    "posYExpr": "(VIEWPORT_TX * 3) >> 2",
+                    "provideErasing": false,
+                    "sizeHExpr": "2",
+                    "sizeWExpr": "5",
+                    "splitter": " ",
+                    "text": "LEAVE LEVEL"
+                }
+            ],
+            "defaultOption": 0,
+            "hideTargets": [
+            ],
+            "kind": "singlechoice",
+            "name": "[SC] pauseOptions",
+            "provideBounds": false,
+            "vertical": true
+        },
+        {
+            "align": 0,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideTargets": [
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] pauseText",
+            "posXExpr": "(VIEWPORT_TX - this.size.x) >> 1",
+            "posYExpr": "frame.pos.y + 1",
+            "provideErasing": false,
+            "sizeHExpr": "1",
+            "sizeWExpr": "5",
+            "splitter": " ",
+            "text": "PAUSE"
+        }
+    ],
+    "quadrant": 0,
+    "showTileGrid": true,
+    "special_include": "#include \"../../../src/save.hpp\"",
+    "target": "NES",
+    "tileGridH": 2,
+    "tileGridW": 2,
+    "version": 1
+}
