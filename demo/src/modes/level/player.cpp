@@ -96,8 +96,9 @@ ACTORS static void PushCoinVRAM(const CoinPick& pick) {
         const u16 top    = ppu::CartesianToAddress({tx, ty});
         const u16 bottom = ppu::CartesianToAddress({tx, static_cast<u16>(ty + 1)});
 #endif
-        CoinVRAMPush(top,    Metatiles_UL[m], Metatiles_UR[m]);
-        CoinVRAMPush(bottom, Metatiles_BL[m], Metatiles_BR[m]);
+        // Quadrant arrays as streaming reads them: BL is top-right, UR bottom-left.
+        CoinVRAMPush(top,    Metatiles_UL[m], Metatiles_BL[m]);
+        CoinVRAMPush(bottom, Metatiles_UR[m], Metatiles_BR[m]);
         CoinAttrPush(InColdBank([&] { return AttrAt(pick.col, slot, copy); }));
     }
 }
