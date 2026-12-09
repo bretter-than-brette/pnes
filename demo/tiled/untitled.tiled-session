@@ -20,12 +20,15 @@
             "scaleInEditor": 1
         },
         "tilemaps/1-1.tmx": {
-            "scale": 1.5,
-            "selectedLayer": 1,
+            "scale": 0.75,
+            "selectedLayer": 0,
             "viewCenter": {
-                "x": 268,
-                "y": 163
+                "x": 521.3333333333333,
+                "y": 1010
             }
+        },
+        "tilesheets/actors.tsx": {
+            "scaleInDock": 1
         },
         "tilesheets/metatiles.tsx": {
             "scaleInDock": 1,
@@ -45,8 +48,8 @@
     ],
     "project": "untitled.tiled-project",
     "recentFiles": [
-        "tilesheets/metatiles.tsx",
         "tilemaps/1-1.tmx",
+        "tilesheets/metatiles.tsx",
         "metatiles.tsx",
         "1-1.tmx"
     ],

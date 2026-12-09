@@ -148,7 +148,14 @@ namespace title {
 
     static u16 lockAnimScanline;
 
-    constexpr u16 kScanlinesPerFrame = 4;
+    // Lock animation step: a viewport height a second at the running rate, so the
+    // transition takes the same time at any size or fps (NES NTSC: 240 / 60 = 4).
+    AI static constexpr u16 PxPerFrameAt(const u16 fps) {
+        return static_cast<u16>((video::viewport_py() + fps / 2) / fps);
+    }
+    AI static constexpr u16 TransitionStep() {
+        return demo::ByRegion<u16>(PxPerFrameAt(60), PxPerFrameAt(50), PxPerFrameAt(30), PxPerFrameAt(25));
+    }
 
     namespace {
         struct FadeRun { u8 offset; u8 count; };
@@ -913,8 +920,9 @@ namespace title {
         ui::impl::AnimateSelector();
         oam::RefreshSprites(OAMBuffer);
 
-        lockAnimScanline = lockAnimScanline > kScanlinesPerFrame
-            ? static_cast<u16>(lockAnimScanline - kScanlinesPerFrame) : 0;
+        cexpr(DEMO_30FPS) u16 step = TransitionStep();
+        lockAnimScanline = lockAnimScanline > step
+            ? static_cast<u16>(lockAnimScanline - step) : 0;
 
         ppu::SetScroll({0, PreviewScrollYForPixels(lockAnimScanline)});
         BankMenuTiles();
@@ -950,7 +958,8 @@ namespace title {
         oam::RefreshSprites(OAMBuffer);
 
         const u16 target = static_cast<u16>(SplitRow()) << 3;
-        const u16 next = static_cast<u16>(lockAnimScanline + kScanlinesPerFrame);
+        cexpr(DEMO_30FPS) u16 step = TransitionStep();
+        const u16 next = static_cast<u16>(lockAnimScanline + step);
         lockAnimScanline = next < target ? next : target;
         if constexpr (kUiOnOwnPanel) lockAnimScanline = target;
 

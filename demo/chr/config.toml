@@ -32,6 +32,7 @@ includes        = [
     "./assets/tiles/static/cloud.chr",
     "./assets/tiles/static/liquid.chr",
     "./assets/tiles/static/pipe.chr",
+    "./assets/tiles/static/stone_wall.chr",
     "./assets/tiles/static/terrain.chr"
 ]
 

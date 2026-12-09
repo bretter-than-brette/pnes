@@ -1758,17 +1758,21 @@ GeneratedFiles generateCode(QTreeWidgetItem* rootItem, const QString& target, in
                              const QString& bssSymbolPrefix, const QString& sceneName) {
     const TargetGeometry geom = resolveGeometryForTarget(rootItem, target);
 
-    const int ntOffX = (quadrant & 1) * kNametableQuadW;
-    const int ntOffY = ((quadrant >> 1) & 1) * kNametableQuadH;
+    // A page is max(32x30, viewport), as the runtime's plane is: PSP's is 60 wide.
+    const auto vpTiles = viewportTilesForTarget(target);
+    const int pageW = std::max(kNametableQuadW, vpTiles ? vpTiles->first : 0);
+    const int pageH = std::max(kNametableQuadH, vpTiles ? vpTiles->second : 0);
+    const int ntOffX = (quadrant & 1) * pageW;
+    const int ntOffY = ((quadrant >> 1) & 1) * pageH;
     const bool isNes = (target == QLatin1String("NES"));
     const bool variadic = kVariadicTargets.contains(target);
     const bool runtimePos = kRuntimePosTargets.contains(target);
     const QString ntOffXExpr = !(quadrant & 1)             ? QStringLiteral("0")
                                 : variadic                    ? QStringLiteral("(video::viewport_tx() < 32 ? 32 : video::viewport_tx())")
-                                                               : QString::number(kNametableQuadW);
+                                                               : QString::number(pageW);
     const QString ntOffYExpr = !((quadrant >> 1) & 1)      ? QStringLiteral("0")
                                 : variadic                    ? QStringLiteral("(video::viewport_ty() < 30 ? 30 : video::viewport_ty())")
-                                                               : QString::number(kNametableQuadH);
+                                                               : QString::number(pageH);
     const QString bssPrefixTok = (isNes && !bssPrefix.trimmed().isEmpty()) ? (bssPrefix.trimmed() + " ") : QString();
     const QString dataPrefixTok =
         (isNes && !dataPrefix.trimmed().isEmpty()) ? (dataPrefix.trimmed() + " ") : QString();

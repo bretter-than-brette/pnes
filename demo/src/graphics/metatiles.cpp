@@ -15,13 +15,14 @@ using namespace br0::intsh;
 namespace {
 constexpr u8 air     = windows::staticLevelTiles  + blob::staticLevelTiles::air;
 constexpr u8 terrain = windows::staticLevelTiles  + blob::staticLevelTiles::terrain;
+constexpr u8 stoneWall = windows::staticLevelTiles + blob::staticLevelTiles::stone_wall;
 constexpr u8 coin    = windows::dynamicLevelTiles + blob::dynamicLevelTiles::coin;
 
 constexpr u8 MetatilesSrc[256 * 5] = {
     air, air, air, air,        (MetatileCollision::None    | 0b00),   // $00 (air)
     MT_SPLIT(terrain),         (MetatileCollision::Solid   | 0b00),   // $01 (terrain)
     MT_SPLIT(coin),            (MetatileCollision::Collect | 0b01),   // $02 (coin)
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $03
+    MT_SPLIT(stoneWall),       (MetatileCollision::None    | 0b00),   // $03 (stone wall, decal)
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $04
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $05
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $06

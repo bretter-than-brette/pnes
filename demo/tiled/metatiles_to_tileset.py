@@ -242,7 +242,10 @@ def build_image(elf: Elf, nes_rgb: list[int], bg_base: int, transparent: bool):
     planes = [elf.symbol_bytes(p, 256) for p in METATILE_PLANES]
     attr = elf.symbol_bytes(ATTR_PLANE, 256)
     bgcolours = elf.symbol_bytes(BGCOLOURS_SYM, 16)
-    chr_bytes = elf.symbol_bytes(CHR_SYM, 0x2000)
+    # CHR can exceed 8KB; the first two pattern tables are all the BG reads.
+    chr_bytes = elf.symbol_bytes(CHR_SYM)[:0x2000]
+    if len(chr_bytes) != 0x2000:
+        raise ValueError(f"'{CHR_SYM}' is {len(chr_bytes)} bytes, need at least 8192")
 
     if bg_base is None:
         bg_base, stats = choose_bg_base(chr_bytes, planes)
@@ -303,7 +306,7 @@ def main() -> int:
     ap.add_argument("--elf", type=Path, default=None,
                     help="debug pass-1 ELF (default: auto-discover demo_pass1.elf)")
     ap.add_argument("--video-cpp", type=Path,
-                    default=REPO_ROOT / "src" / "SDL3" / "video.cpp",
+                    default=REPO_ROOT / "src" / "emu" / "ppu.cpp",
                     help="renderer source to read nes_rgb[] from")
     ap.add_argument("--out-png", type=Path, default=SCRIPT_DIR / "tilesheets" / "metatiles.png")
     ap.add_argument("--out-tsx", type=Path, default=SCRIPT_DIR / "tilesheets" / "metatiles.tsx")

@@ -20,16 +20,22 @@ music_data_untitled:
 .global FAMISTUDIO_DPCM_PTR
 
 @instruments:
-	.word @env1,@env2,@env3,@env0 ; 00 : Acoustic Bass
+	.word @env2,@env3,@env4,@env0 ; 00 : Acoustic Grand Piano
+	.word @env2,@env3,@env5,@env0 ; 01 : Acoustic Guitar (steel)
+	.word @env2,@env3,@env1,@env0 ; 02 : Acoustic Bass
 
 @env0:
 	.byte $00,$c0,$7f,$00,$02
 @env1:
-	.byte $00,$cf,$7f,$00,$02
+	.byte $c3,$7f,$00,$00
 @env2:
-	.byte $c0,$7f,$00,$01
+	.byte $00,$cf,$7f,$00,$02
 @env3:
+	.byte $c0,$7f,$00,$01
+@env4:
 	.byte $7f,$00,$00
+@env5:
+	.byte $c1,$7f,$00,$00
 
 @samples:
 
@@ -40,7 +46,7 @@ music_data_untitled:
 @song0ch0loop:
 	.byte $47, .lobyte(@tempo_env_1_mid), .hibyte(@tempo_env_1_mid)
 @song0ref5:
-	.byte $ff, $ff, $ff, $df, $48, $ff, $ff, $ff, $df, $48, $ff, $ff, $8d, $80, $36, $8b, $00, $ab, $36, $8b, $00, $ab, $2f, $8b
+	.byte $ff, $ff, $ff, $df, $48, $ff, $ff, $ff, $df, $48, $ff, $ff, $8d, $84, $36, $8b, $00, $ab, $36, $8b, $00, $ab, $2f, $8b
 	.byte $00, $ab, $2f
 @song0ref32:
 	.byte $8b, $00, $8d, $48, $9d, $34, $8b, $00, $ab, $36, $8b, $00, $ab, $31, $8b, $00, $ab, $31
@@ -86,7 +92,7 @@ music_data_untitled:
 	.word @song0ch0loop
 @song0ch1:
 @song0ch1loop:
-	.byte $ff, $b3, $7c, $80, $15, $b7
+	.byte $ff, $b3, $7c, $82, $15, $b7
 @song0ref257:
 	.byte $00
 @song0ref258:

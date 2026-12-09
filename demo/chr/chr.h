@@ -34,14 +34,15 @@ namespace blob {
     namespace staticLevelTiles {
         // tile indices into character rom; see ppu::ChrWindow for
         // turning one into the index the ppu reads
-        constexpr unsigned short air     = 0x0140;
-        constexpr unsigned short bush    = 0x0141;
-        constexpr unsigned short cloud   = 0x0145;
-        constexpr unsigned short liquid  = 0x0149;
-        constexpr unsigned short pipe    = 0x014d;
-        constexpr unsigned short terrain = 0x0151;
-        constexpr unsigned long  __lma   = 0x1400; // byte offset, used for BankOf()
-        constexpr unsigned long  __size  = 0x0400; // bytes the entry occupies
+        constexpr unsigned short air        = 0x0140;
+        constexpr unsigned short bush       = 0x0141;
+        constexpr unsigned short cloud      = 0x0145;
+        constexpr unsigned short liquid     = 0x0149;
+        constexpr unsigned short pipe       = 0x014d;
+        constexpr unsigned short stone_wall = 0x0151;
+        constexpr unsigned short terrain    = 0x0155;
+        constexpr unsigned long  __lma      = 0x1400; // byte offset, used for BankOf()
+        constexpr unsigned long  __size     = 0x0400; // bytes the entry occupies
     }
 
     // ui entry

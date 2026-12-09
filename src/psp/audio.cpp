@@ -1,6 +1,6 @@
 /**
  * @file audio.cpp
- * @brief Music playback for the PSP backend (pspaudio).
+ * @brief Music and SFX for the PSP backend (pspaudio).
  *
  * 32-64MB of RAM cannot hold the source decoded, so the wav is transcoded to a
  * small Vorbis OGG at build time, embedded in the EBOOT, and decoded here with
@@ -9,9 +9,8 @@
  * sceAudioOutputBlocking() -- which blocks until the hardware has consumed the
  * PREVIOUS chunk, so the loop paces itself. Update() is a no-op.
  *
- * No SFX path yet, and not for want of effects: a project does register a table
- * off NES and the menus play from it, so what is missing is this backend's own
- * decode and mix.
+ * Effects are embedded as raw mono s16le (CMake writes sfx_embed.inc), matched
+ * to ::sfxs by name, and mixed into each chunk by the same thread.
  */
 #include "internal.hpp"
 #include <pnes/audio.hpp>
@@ -40,6 +39,25 @@ u32 audio::pcm_buffer_size = 0;
 
 namespace {
 
+struct sfx_embed_t { const char *name; const unsigned char *data; u32 len; };
+
+#include <sfx_embed.inc>
+
+struct sfx_runtime_t { const i16 *data; u32 frames; };
+sfx_runtime_t sfx_info[256] = {};
+
+// The audio thread outranks the main one (0x12 vs 0x20), so it never sees a
+// half-written voice: SfxPlay clears `active` first and sets it last.
+struct voice_t {
+    const i16 *data;
+    u32  frames;
+    u32  pos;
+    u8   vol;
+    bool paused;
+    bool active;
+};
+volatile voice_t voices[audio::sfxChannels];
+
 i16 chunk[2][CHUNK_FRAMES * CHANNELS];
 
 stb_vorbis *vorbis     = nullptr;
@@ -56,6 +74,24 @@ bool        running = false;
 volatile int pending_track = -1;
 
 volatile u8 volume = 100;
+
+bool names_match(const char *const fp, const char *const name) {
+    const char *slash = strrchr(fp, '/');
+    const char *const base = slash ? slash + 1 : fp;
+    const char *const dot = strrchr(base, '.');
+    const size_t len = dot ? static_cast<size_t>(dot - base) : strlen(base);
+    return strlen(name) == len && strncmp(base, name, len) == 0;
+}
+
+void load_sfx() {
+    for (u8 i = 0; i < nSfx; i++) {
+        for (const sfx_embed_t &e : sfx_embeds) {
+            if (!e.data || !names_match(sfxs[i].fp, e.name)) continue;
+            sfx_info[i] = { reinterpret_cast<const i16 *>(e.data), e.len / 2 };
+            break;
+        }
+    }
+}
 
 void fill(const int which) {
     i16 *dst = chunk[which];
@@ -74,6 +110,31 @@ void fill(const int which) {
     if (got < CHUNK_FRAMES) {
         memset(dst + got * CHANNELS, 0,
                static_cast<size_t>(CHUNK_FRAMES - got) * CHANNELS * sizeof(i16));
+    }
+
+    // Music volume in software: the channel's own level would scale the effects too.
+    if (const i32 v = volume; v < 100) {
+        for (i16 &s : chunk[which]) s = static_cast<i16>(s * v / 100);
+    }
+}
+
+void mix_sfx(i16 *const dst) {
+    for (volatile voice_t &v : voices) {
+        if (!v.active || v.paused) continue;
+        const i16 *const data = v.data;
+        const u32 frames = v.frames;
+        const i32 gain = v.vol;
+        u32 pos = v.pos;
+        for (int f = 0; f < CHUNK_FRAMES && pos < frames; f++, pos++) {
+            const i32 s = data[pos] * gain / 255;
+            for (int c = 0; c < CHANNELS; c++) {
+                i32 m = dst[f * CHANNELS + c] + s;
+                m = m > 32767 ? 32767 : m < -32768 ? -32768 : m;
+                dst[f * CHANNELS + c] = static_cast<i16>(m);
+            }
+        }
+        v.pos = pos;
+        if (pos >= frames) v.active = false;
     }
 }
 
@@ -98,9 +159,8 @@ int audio_thread(SceSize, void *) {
         } else {
             fill(next);
         }
-        sceAudioOutputBlocking(CHANNEL,
-                               static_cast<int>(volume) * PSP_AUDIO_VOLUME_MAX / 100,
-                               chunk[next]);
+        mix_sfx(chunk[next]);
+        sceAudioOutputBlocking(CHANNEL, PSP_AUDIO_VOLUME_MAX, chunk[next]);
         next ^= 1;
     }
     return 0;
@@ -109,11 +169,13 @@ int audio_thread(SceSize, void *) {
 } // namespace
 
 void audio::Init(u8) {
+    if (nSfx > 0 && sfxs) load_sfx();
+
+    // No music is no reason to lose the effects: the thread runs either way.
     int err = 0;
     vorbis = stb_vorbis_open_memory(ogg_data, ogg_len, &err, nullptr);
-    if (!vorbis) return;
 
-    if (nTracks > 0) {
+    if (vorbis && nTracks > 0) {
         loop_frame = tracks[0].loop_start > 0.0f
             ? static_cast<u32>(tracks[0].loop_start * static_cast<float>(SAMPLE_RATE))
             : 0;
@@ -147,7 +209,28 @@ void audio::TrackPause(const u8 pause) {
     paused = !paused;
 }
 
-void audio::SfxPlay(u8 /*index*/, u8 /*channel*/, u8 /*volume*/atVolume) {}
-void audio::SfxSamplePlay(u8 /*index*/) {}
-void audio::SfxStop(u8 /*channel*/) {}
-void audio::SfxPause(u8 /*channel*/, u8 /*pause*/) {}
+void audio::SfxPlay(const u8 index, const u8 channel, const u8 atVolume) {
+    if (index >= nSfx || channel >= sfxChannels) return;
+    const sfx_runtime_t &s = sfx_info[index];
+    if (!s.data || s.frames == 0) return;   // no embedded effect by that name
+    volatile voice_t &v = voices[channel];
+    v.active = false;
+    v.data   = s.data;
+    v.frames = s.frames;
+    v.pos    = 0;
+    v.vol    = atVolume;
+    v.paused = false;
+    v.active = true;
+}
+
+void audio::SfxSamplePlay(const u8 index) { audio::SfxPlay(index, 1, 0xFF); }
+
+void audio::SfxStop(const u8 channel) {
+    if (channel >= sfxChannels) return;
+    voices[channel].active = false;
+}
+
+void audio::SfxPause(const u8 channel, const u8 pause) {
+    if (channel >= sfxChannels) return;
+    voices[channel].paused = pause != 0;
+}
