@@ -31,9 +31,9 @@ constexpr int Fps30Speed(const int x)  { return x * 2; }
 constexpr int Fps30Accel(const int x)  { return x * 4; }
 constexpr int Fps30Frames(const int x) { return x / 2; }
 
-// GBA and PSP run at 30fps whatever the region: they take the 30fps value,
-// and base where there isn't one.
-#if defined(TARGET_GBA) || defined(TARGET_PSP)
+// PSP runs at 30fps whatever the region: it takes the 30fps value, and base
+// where there isn't one.
+#if defined(TARGET_PSP)
 #  define DEMO_30FPS
 #endif
 

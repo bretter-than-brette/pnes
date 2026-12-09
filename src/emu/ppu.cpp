@@ -44,12 +44,22 @@ __attribute__((weak)) u32 ppu::ResolveTile(const u16 tileVMA) {
 
 __attribute__((weak)) extern const u8 ppu::nametableCount = 2;
 
-__attribute__((weak)) u8 ppu::ReadNametable(const u16 logical) {
-    return VideoRAM[logical];
+// Layers sit end to end, one vram_bytes() apart; set by emu::InitMemory.
+static unsigned layerStride;
+static u8 layerMask = 1;
+
+void ppu::EnableLayers(const u8 mask) { layerMask = mask; }
+
+AI static inline unsigned LayerBase(const u8 layer) {
+    return video::FoldLayer(layer) * layerStride;
 }
 
-__attribute__((weak)) void ppu::WriteNametable(const u16 logical, const u8 value) {
-    VideoRAM[logical] = value;
+__attribute__((weak)) u8 ppu::ReadNametable(const u16 logical, const u8 layer) {
+    return VideoRAM[LayerBase(layer) + logical];
+}
+
+__attribute__((weak)) void ppu::WriteNametable(const u16 logical, const u8 value, const u8 layer) {
+    VideoRAM[LayerBase(layer) + logical] = value;
 }
 
 static constexpr u32 nes_rgb[64] = {
@@ -176,27 +186,36 @@ void GenerateFrame(u32 *fb, const int stride) {
             int        local_col = tcol0 % geo.tileW;
             int        nt_col    = tcol0 / geo.tileW;
 
-            u8 plane0 = 0, plane1 = 0, tile_pal = 0;
+            // Layers share the scroll, so one walk feeds them all. The mask is
+            // read per segment: a split handler may change it.
+            constexpr int L = video::layer_count();
+            const u8 layers = bg_on ? static_cast<u8>(layerMask & ((1u << L) - 1)) : u8{0};
+            u8 plane0[L] = {}, plane1[L] = {}, tile_pal[L] = {};
             auto load_tile = [&]() {
                 const int nt_off = (nt_col + ntrow_b) * geo.pageBytes;
-                const u8 tile_id = ppu::ReadNametable(static_cast<u16>(nt_off + row32 + local_col));
-                const u8 attr    = ppu::ReadNametable(static_cast<u16>(nt_off + geo.ntBytes + at_roff + (local_col >> 2)));
-                tile_pal = (attr >> (((local_col >> 1) & 1) * 2 + at_rbits)) & 3;
-                const int chr_base = chr_tbl + tile_id * 16 + fine_y;
-                const u32 chr_lma  = ppu::ResolveTile(static_cast<u16>(chr_base));
-                plane0 = patternTable[chr_lma];
-                plane1 = patternTable[chr_lma + 8];
+                for (int l = 0; l < L; l++) {
+                    if (!(layers >> l & 1)) continue;
+                    const u8 tile_id = ppu::ReadNametable(static_cast<u16>(nt_off + row32 + local_col), static_cast<u8>(l));
+                    const u8 attr    = ppu::ReadNametable(static_cast<u16>(nt_off + geo.ntBytes + at_roff + (local_col >> 2)), static_cast<u8>(l));
+                    tile_pal[l] = (attr >> (((local_col >> 1) & 1) * 2 + at_rbits)) & 3;
+                    const int chr_base = chr_tbl + tile_id * 16 + fine_y;
+                    const u32 chr_lma  = ppu::ResolveTile(static_cast<u16>(chr_base));
+                    plane0[l] = patternTable[chr_lma];
+                    plane1[l] = patternTable[chr_lma + 8];
+                }
             };
-            if (bg_on) load_tile();
+            if (layers) load_tile();
 
             for (int px = seg_start; px < seg_end; px++) {
 
                 int bg_cidx = 0;
                 u8  bg_pal  = 0;
-                if (bg_on && (bg_left || px >= 8)) {
+                if (layers && (bg_left || px >= 8)) {
                     const int bit = 7 - fine_x;
-                    bg_cidx = ((plane0 >> bit) & 1) | (((plane1 >> bit) & 1) << 1);
-                    bg_pal  = tile_pal;
+                    for (int l = L - 1; l >= 0; l--) {   // front first: its first opaque pixel wins
+                        const int c = ((plane0[l] >> bit) & 1) | (((plane1[l] >> bit) & 1) << 1);
+                        if (c) { bg_cidx = c; bg_pal = tile_pal[l]; break; }
+                    }
                 }
                 const int bg_opaque = bg_cidx != 0;
 
@@ -253,7 +272,7 @@ void GenerateFrame(u32 *fb, const int stride) {
                         local_col = 0;
                         if (++nt_col == geo.gridW) nt_col = 0;
                     }
-                    if (bg_on) load_tile();
+                    if (layers) load_tile();
                 }
             }
 
@@ -272,8 +291,9 @@ void GenerateFrame(u32 *fb, const int stride) {
 }
 
 void InitMemory(const unsigned VRAM_bytes) {
-    paletteRAM = static_cast<u8 *>(malloc(32));
-    VideoRAM   = static_cast<u8 *>(malloc(VRAM_bytes));
+    paletteRAM  = static_cast<u8 *>(malloc(32));
+    layerStride = VRAM_bytes;
+    VideoRAM    = static_cast<u8 *>(calloc(VRAM_bytes, video::layer_count()));
 }
 
 void GenerateBands(const band_emit_fn emit) {
@@ -307,6 +327,10 @@ void GenerateBands(const band_emit_fn emit) {
 }
 
 const oam::sprite_t* OamShadow() { return oamShadow; }
+
+u8 LayerMask() { return layerMask; }
+
+u8* LayerRAM(const u8 layer) { return VideoRAM + LayerBase(layer); }
 
 }   // namespace emu
 
@@ -363,24 +387,28 @@ void EnableRendering(const u8 ppuCtrl_, const u8 ppuMask_) {
     PPUCTRL = ctrl::GEN_NMI | ppuCtrl_;   // NMI enable, as on NES
 }
 
+void Flush(const u8 nt, const u8 at) {
+    for (u8 l = 0; l < video::layer_count(); l++) Flush(nt, at, l);
+}
+
 // Weak, so a board that routes nametable reads elsewhere can override it.
 __attribute__((weak))
-void Flush(const u8 nt, const u8 at) {
+void Flush(const u8 nt, const u8 at, const u8 layer) {
     const emu::NtGeometry geo = emu::ComputeNtGeometry();
     const int pageCount = geo.gridW * geo.gridH;
     for (int page = 0; page < pageCount; page++) {
         const int base = page * geo.pageBytes;
         for (int i = 0; i < geo.ntBytes; i++) {
-            WriteNametable(static_cast<u16>(base + i), nt);
+            WriteNametable(static_cast<u16>(base + i), nt, layer);
         }
         for (int i = 0; i < geo.atBytes; i++) {
-            WriteNametable(static_cast<u16>(base + geo.ntBytes + i), at);
+            WriteNametable(static_cast<u16>(base + geo.ntBytes + i), at, layer);
         }
     }
 }
 
 void WriteFromBufferToNameTable(
-    const vec2<u16> &pos, const u8* source, const u8 sBuffer, const u8 polarity
+    const vec2<u16> &pos, const u8* source, const u8 sBuffer, const u8 polarity, const u8 layer
 ) {
     const u16 x = pos.x, y = pos.y;
     PPUCTRL &= ~ctrl::POLARITY;
@@ -389,20 +417,20 @@ void WriteFromBufferToNameTable(
     for (u8 i = 0; i < sBuffer; i++) {
         const u16 addr = vertical ? xy_to_nt_addr(x, static_cast<u16>(y + i))
                                    : xy_to_nt_addr(static_cast<u16>(x + i), y);
-        WriteNametable(addr, source[i]);
+        WriteNametable(addr, source[i], layer);
     }
 }
 
 void WriteFromBufferToNameTable(
-    const u16 address, const u8* source, const u8 sBuffer, const u8 polarity
+    const u16 address, const u8* source, const u8 sBuffer, const u8 polarity, const u8 layer
 ) {
     u16 x, y;
     nt_addr_to_xy(address, x, y);
-    WriteFromBufferToNameTable({x, y}, source, sBuffer, polarity);
+    WriteFromBufferToNameTable({x, y}, source, sBuffer, polarity, layer);
 }
 
 void WriteRepeatedToNameTable(
-    const vec2<u16> &pos, const u8 value, const u8 amt, const u8 polarity
+    const vec2<u16> &pos, const u8 value, const u8 amt, const u8 polarity, const u8 layer
 ) {
     const u16 x = pos.x, y = pos.y;
     PPUCTRL &= ~ctrl::POLARITY;
@@ -412,25 +440,25 @@ void WriteRepeatedToNameTable(
     for (u8 i = 0; i < amt; i++) {
         const u16 addr = vertical ? xy_to_nt_addr(x, static_cast<u16>(y + i))
                                    : xy_to_nt_addr(static_cast<u16>(x + i), y);
-        WriteNametable(addr, value);
+        WriteNametable(addr, value, layer);
     }
 }
 
 void WriteRepeatedToNameTable(
-    const u16 address, const u8 value, const u8 amt, const u8 polarity
+    const u16 address, const u8 value, const u8 amt, const u8 polarity, const u8 layer
 ) {
     u16 x, y;
     nt_addr_to_xy(address, x, y);
-    WriteRepeatedToNameTable({x, y}, value, amt, polarity);
+    WriteRepeatedToNameTable({x, y}, value, amt, polarity, layer);
 }
 
-void WriteSingleToNameTable(const vec2<u16> &pos, const u8 value) {
+void WriteSingleToNameTable(const vec2<u16> &pos, const u8 value, const u8 layer) {
     const u16 offset = xy_to_nt_addr(pos.x, pos.y);
-    WriteNametable(offset, value);
+    WriteNametable(offset, value, layer);
 }
 
-void WriteSingleToNameTable(const u16 address, const u8 value) {
-    WriteNametable(address, value);
+void WriteSingleToNameTable(const u16 address, const u8 value, const u8 layer) {
+    WriteNametable(address, value, layer);
 }
 
 void SetScroll(const vec2<u16> &pos) {
@@ -447,7 +475,7 @@ void LatchScroll(const scroll_t &s) {
 template <typename Idx>
 void WriteFromProviderToNameTable(
     const vec2<u16> pos, u8 (*fn)(Idx), const u8 amt,
-    const u8 polarity
+    const u8 polarity, const u8 layer
 ) {
     const u16 x = pos.x, y = pos.y;
     PPUCTRL &= ~ctrl::POLARITY;
@@ -457,119 +485,119 @@ void WriteFromProviderToNameTable(
     for (Idx i = 0; i < amt; ++i) {
         const u16 addr = vertical ? xy_to_nt_addr(x, static_cast<u16>(y + i))
                                    : xy_to_nt_addr(static_cast<u16>(x + i), y);
-        ppu::WriteNametable(addr, fn(i));
+        ppu::WriteNametable(addr, fn(i), layer);
     }
 }
 
-template void WriteFromProviderToNameTable<u8>(vec2<u16>, u8 (*)(u8), u8, u8);
-template void WriteFromProviderToNameTable<u16>(vec2<u16>, u8 (*)(u16), u8, u8);
+template void WriteFromProviderToNameTable<u8>(vec2<u16>, u8 (*)(u8), u8, u8, u8);
+template void WriteFromProviderToNameTable<u16>(vec2<u16>, u8 (*)(u16), u8, u8, u8);
 
 template <typename Idx>
 void WriteFromProviderToNameTable(
-    const u16 address, u8 (*fn)(Idx), const u8 amt, const u8 polarity
+    const u16 address, u8 (*fn)(Idx), const u8 amt, const u8 polarity, const u8 layer
 ) {
     u16 x, y;
     nt_addr_to_xy(address, x, y);
-    WriteFromProviderToNameTable({x, y}, fn, amt, polarity);
+    WriteFromProviderToNameTable({x, y}, fn, amt, polarity, layer);
 }
 
-template void WriteFromProviderToNameTable<u8>(u16, u8 (*)(u8), u8, u8);
-template void WriteFromProviderToNameTable<u16>(u16, u8 (*)(u16), u8, u8);
+template void WriteFromProviderToNameTable<u8>(u16, u8 (*)(u8), u8, u8, u8);
+template void WriteFromProviderToNameTable<u16>(u16, u8 (*)(u16), u8, u8, u8);
 
 void WriteFromBufferToAttributeTable(
     const vec2<u16> &pos, const u8* source,
-    const u8 sBuffer, const u8 polarity
+    const u8 sBuffer, const u8 polarity, const u8 layer
 ) {
     const u16 x = pos.x, y = pos.y;
     if (polarity) {
         const u16 offset = xy_to_at_addr(x, y);
         const u16 atStride = emu::ComputeNtGeometry().atW;
         for (u8 i = 0; i < sBuffer; i++) {
-            WriteNametable(static_cast<u16>(offset + i * atStride), source[i]);
+            WriteNametable(static_cast<u16>(offset + i * atStride), source[i], layer);
         }
     } else {
         for (u8 i = 0; i < sBuffer; i++) {
-            WriteNametable(xy_to_at_addr(static_cast<u16>(x + i * 4), y), source[i]);
+            WriteNametable(xy_to_at_addr(static_cast<u16>(x + i * 4), y), source[i], layer);
         }
     }
 }
 
 void WriteFromBufferToAttributeTable(
-    const u16 address, const u8* source, const u8 sBuffer, const u8 polarity
+    const u16 address, const u8* source, const u8 sBuffer, const u8 polarity, const u8 layer
 ) {
     u16 x, y;
     at_addr_to_xy(address, x, y);
-    WriteFromBufferToAttributeTable({x, y}, source, sBuffer, polarity);
+    WriteFromBufferToAttributeTable({x, y}, source, sBuffer, polarity, layer);
 }
 
 void WriteRepeatedToAttributeTable(
-    const vec2<u16> &pos, const u8 value, const u8 amt, const u8 polarity
+    const vec2<u16> &pos, const u8 value, const u8 amt, const u8 polarity, const u8 layer
 ) {
     const u16 x = pos.x, y = pos.y;
     if (polarity) {
         const u16 offset = xy_to_at_addr(x, y);
         const u16 atStride = emu::ComputeNtGeometry().atW;
         for (u8 i = 0; i < amt; i++) {
-            WriteNametable(static_cast<u16>(offset + i * atStride), value);
+            WriteNametable(static_cast<u16>(offset + i * atStride), value, layer);
         }
         return;
     }
     for (u8 i = 0; i < amt; i++) {
-        WriteNametable(xy_to_at_addr(static_cast<u16>(x + i * 4), y), value);
+        WriteNametable(xy_to_at_addr(static_cast<u16>(x + i * 4), y), value, layer);
     }
 }
 
 void WriteRepeatedToAttributeTable(
-    const u16 address, const u8 value, const u8 amt, const u8 polarity
+    const u16 address, const u8 value, const u8 amt, const u8 polarity, const u8 layer
 ) {
     u16 x, y;
     at_addr_to_xy(address, x, y);
-    WriteRepeatedToAttributeTable({x, y}, value, amt, polarity);
+    WriteRepeatedToAttributeTable({x, y}, value, amt, polarity, layer);
 }
 
-void WriteSingleToAttributeTable(const vec2<u16> &pos, const u8 value) {
+void WriteSingleToAttributeTable(const vec2<u16> &pos, const u8 value, const u8 layer) {
     const u16 offset = xy_to_at_addr(pos.x, pos.y);
-    WriteNametable(offset, value);
+    WriteNametable(offset, value, layer);
 }
 
-void WriteSingleToAttributeTable(const u16 address, const u8 value) {
-    WriteNametable(address, value);
+void WriteSingleToAttributeTable(const u16 address, const u8 value, const u8 layer) {
+    WriteNametable(address, value, layer);
 }
 
 template <typename Idx>
 void WriteFromProviderToAttributeTable(
     const vec2<u16> pos, u8 (*fn)(Idx), const u8 amt,
-    const u8 polarity
+    const u8 polarity, const u8 layer
 ) {
     const u16 x = pos.x, y = pos.y;
     if (polarity) {
         const u16 offset = xy_to_at_addr(x, y);
         const u16 atStride = emu::ComputeNtGeometry().atW;
         for (Idx i = 0; i < amt; ++i) {
-            ppu::WriteNametable(static_cast<u16>(offset + i * atStride), fn(i));
+            ppu::WriteNametable(static_cast<u16>(offset + i * atStride), fn(i), layer);
         }
         return;
     }
     for (Idx i = 0; i < amt; ++i) {
         const u16 addr = xy_to_at_addr(static_cast<u16>(x + i * 4), y);
-        ppu::WriteNametable(addr, fn(i));
+        ppu::WriteNametable(addr, fn(i), layer);
     }
 }
 
-template void WriteFromProviderToAttributeTable<u8>(vec2<u16>, u8 (*)(u8), u8, u8);
-template void WriteFromProviderToAttributeTable<u16>(vec2<u16>, u8 (*)(u16), u8, u8);
+template void WriteFromProviderToAttributeTable<u8>(vec2<u16>, u8 (*)(u8), u8, u8, u8);
+template void WriteFromProviderToAttributeTable<u16>(vec2<u16>, u8 (*)(u16), u8, u8, u8);
 
 template <typename Idx>
 void WriteFromProviderToAttributeTable(
-    const u16 address, u8 (*fn)(Idx), const u8 amt, const u8 polarity
+    const u16 address, u8 (*fn)(Idx), const u8 amt, const u8 polarity, const u8 layer
 ) {
     u16 x, y;
     at_addr_to_xy(address, x, y);
-    WriteFromProviderToAttributeTable({x, y}, fn, amt, polarity);
+    WriteFromProviderToAttributeTable({x, y}, fn, amt, polarity, layer);
 }
 
-template void WriteFromProviderToAttributeTable<u8>(u16, u8 (*)(u8), u8, u8);
-template void WriteFromProviderToAttributeTable<u16>(u16, u8 (*)(u16), u8, u8);
+template void WriteFromProviderToAttributeTable<u8>(u16, u8 (*)(u8), u8, u8, u8);
+template void WriteFromProviderToAttributeTable<u16>(u16, u8 (*)(u16), u8, u8, u8);
 
 u16 CartesianToAddress(const vec2<u16>& pos) {
     return xy_to_nt_addr(pos.x, pos.y);

@@ -89,6 +89,10 @@ VIDEO_BANK void Flush(const u8 nt, const u8 at) {
     }
 }
 
+VIDEO_BANK void Flush(const u8 nt, const u8 at, const u8 _) {
+    Flush(nt, at);
+}
+
 __attribute__((hot))
 AI void SetScroll(const vec2<u16> &pos) {
     const u16 x = pos.x;
@@ -135,21 +139,21 @@ constexpr u8 kChunk = 8;
 
 __attribute__((hot))
 AI void WriteFromBufferToNameTable(
-    const u16 address, const u8* source, const u8 sBuffer, const u8 polarity
+    const u16 address, const u8* source, const u8 sBuffer, const u8 polarity, const u8 _
 ) {
     WriteFromBufferToNameTable<kChunk>(address, source, sBuffer, polarity);
 }
 
 __attribute__((hot))
 AI void WriteFromBufferToNameTable(
-    const vec2<u16> &pos, const u8* source, const u8 sBuffer, const u8 polarity
+    const vec2<u16> &pos, const u8* source, const u8 sBuffer, const u8 polarity, const u8 _
 ) {
     WriteFromBufferToNameTable(xy_to_nt_addr(pos.x, pos.y), source, sBuffer, polarity);
 }
 
 __attribute__((hot))
 AI void WriteRepeatedToNameTable(
-    const u16 address, const u8 value, const u8 amt, const u8 polarity
+    const u16 address, const u8 value, const u8 amt, const u8 polarity, const u8 _
 ) {
     u8 ctrl = PPUCTRL & ~ctrl::POLARITY;
     if (polarity) ctrl = ctrl | ctrl::POLARITY;
@@ -166,13 +170,13 @@ AI void WriteRepeatedToNameTable(
 
 __attribute__((hot))
 AI void WriteRepeatedToNameTable(
-    const vec2<u16> &pos, const u8 value, const u8 amt, const u8 polarity
+    const vec2<u16> &pos, const u8 value, const u8 amt, const u8 polarity, const u8 _
 ) {
     WriteRepeatedToNameTable(xy_to_nt_addr(pos.x, pos.y), value, amt, polarity);
 }
 
 __attribute__((hot))
-AI void WriteSingleToNameTable(const u16 address, const u8 value) {
+AI void WriteSingleToNameTable(const u16 address, const u8 value, const u8 _) {
     tech::peek(raw::PPUSTATUS);
     tech::poke(raw::PPUADDR, static_cast<u8>(address >> 8));
     tech::poke(raw::PPUADDR, static_cast<u8>(address & 0xFF));
@@ -180,14 +184,14 @@ AI void WriteSingleToNameTable(const u16 address, const u8 value) {
 }
 
 __attribute__((hot))
-VIDEO_BANK void WriteSingleToNameTable(const vec2<u16> &pos, const u8 value) {
+VIDEO_BANK void WriteSingleToNameTable(const vec2<u16> &pos, const u8 value, const u8 _) {
     WriteSingleToNameTable(xy_to_nt_addr(pos.x, pos.y), value);
 }
 
 template <typename Idx>
 __attribute__((hot))
 VIDEO_BANK void WriteFromProviderToNameTable(
-    const u16 address, u8 (*fn)(Idx), const u8 amt, const u8 polarity
+    const u16 address, u8 (*fn)(Idx), const u8 amt, const u8 polarity, const u8 _
 ) {
     u8 ctrl = PPUCTRL & ~ctrl::POLARITY;
     if (polarity) ctrl = ctrl | ctrl::POLARITY;
@@ -202,23 +206,23 @@ VIDEO_BANK void WriteFromProviderToNameTable(
     }
 }
 
-template void WriteFromProviderToNameTable<u8>(u16, u8 (*)(u8), u8, u8);
-template void WriteFromProviderToNameTable<u16>(u16, u8 (*)(u16), u8, u8);
+template void WriteFromProviderToNameTable<u8>(u16, u8 (*)(u8), u8, u8, u8);
+template void WriteFromProviderToNameTable<u16>(u16, u8 (*)(u16), u8, u8, u8);
 
 template <typename Idx>
 __attribute__((hot))
 VIDEO_BANK void WriteFromProviderToNameTable(
-    const vec2<u16> pos, u8 (*fn)(Idx), const u8 amt, const u8 polarity
+    const vec2<u16> pos, u8 (*fn)(Idx), const u8 amt, const u8 polarity, const u8 _
 ) {
     WriteFromProviderToNameTable(xy_to_nt_addr(pos.x, pos.y), fn, amt, polarity);
 }
 
-template void WriteFromProviderToNameTable<u8>(vec2<u16>, u8 (*)(u8), u8, u8);
-template void WriteFromProviderToNameTable<u16>(vec2<u16>, u8 (*)(u16), u8, u8);
+template void WriteFromProviderToNameTable<u8>(vec2<u16>, u8 (*)(u8), u8, u8, u8);
+template void WriteFromProviderToNameTable<u16>(vec2<u16>, u8 (*)(u16), u8, u8, u8);
 
 __attribute__((hot))
 AI void WriteFromBufferToAttributeTable(
-    const u16 address, const u8* source, const u8 sBuffer, const u8 polarity
+    const u16 address, const u8* source, const u8 sBuffer, const u8 polarity, const u8 _
 ) {
     if (polarity) {   // the template's runs don't apply: a fresh address per byte
         PPUCTRL = PPUCTRL & ~ctrl::POLARITY;
@@ -238,26 +242,26 @@ AI void WriteFromBufferToAttributeTable(
 
 __attribute__((hot))
 AI void WriteFromBufferToAttributeTable(
-    const vec2<u16> &pos, const u8* source, const u8 sBuffer, const u8 polarity
+    const vec2<u16> &pos, const u8* source, const u8 sBuffer, const u8 polarity, const u8 _
 ) {
     WriteFromBufferToAttributeTable(xy_to_at_addr(pos.x, pos.y), source, sBuffer, polarity);
 }
 
-AI void WriteSingleToAttributeTable(const u16 address, const u8 value) {
+AI void WriteSingleToAttributeTable(const u16 address, const u8 value, const u8 _) {
     tech::peek(raw::PPUSTATUS);
     tech::poke(raw::PPUADDR, static_cast<u8>(address >> 8));
     tech::poke(raw::PPUADDR, static_cast<u8>(address & 0xFF));
     tech::poke(raw::PPUDATA, value);
 }
 
-AI void WriteSingleToAttributeTable(const vec2<u16> &pos, const u8 value) {
+AI void WriteSingleToAttributeTable(const vec2<u16> &pos, const u8 value, const u8 _) {
     WriteSingleToAttributeTable(xy_to_at_addr(pos.x, pos.y), value);
 }
 
 template <typename Idx>
 __attribute__((hot))
 AI void WriteFromProviderToAttributeTable(
-    const u16 address, u8 (*fn)(Idx), const u8 amt, const u8 polarity
+    const u16 address, u8 (*fn)(Idx), const u8 amt, const u8 polarity, const u8 _
 ) {
     PPUCTRL = PPUCTRL & ~ctrl::POLARITY;
 
@@ -280,19 +284,19 @@ AI void WriteFromProviderToAttributeTable(
     }
 }
 
-template void WriteFromProviderToAttributeTable<u8>(u16, u8 (*)(u8), u8, u8);
-template void WriteFromProviderToAttributeTable<u16>(u16, u8 (*)(u16), u8, u8);
+template void WriteFromProviderToAttributeTable<u8>(u16, u8 (*)(u8), u8, u8, u8);
+template void WriteFromProviderToAttributeTable<u16>(u16, u8 (*)(u16), u8, u8, u8);
 
 template <typename Idx>
 __attribute__((hot))
 AI void WriteFromProviderToAttributeTable(
-    const vec2<u16> pos, u8 (*fn)(Idx), const u8 amt, const u8 polarity
+    const vec2<u16> pos, u8 (*fn)(Idx), const u8 amt, const u8 polarity, const u8 _
 ) {
     WriteFromProviderToAttributeTable(xy_to_at_addr(pos.x, pos.y), fn, amt, polarity);
 }
 
-template void WriteFromProviderToAttributeTable<u8>(vec2<u16>, u8 (*)(u8), u8, u8);
-template void WriteFromProviderToAttributeTable<u16>(vec2<u16>, u8 (*)(u16), u8, u8);
+template void WriteFromProviderToAttributeTable<u8>(vec2<u16>, u8 (*)(u8), u8, u8, u8);
+template void WriteFromProviderToAttributeTable<u16>(vec2<u16>, u8 (*)(u16), u8, u8, u8);
 
 VIDEO_BANK u16 CartesianToAddress(const vec2<u16>& pos) {
     return xy_to_nt_addr(pos.x, pos.y);

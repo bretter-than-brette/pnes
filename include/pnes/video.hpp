@@ -237,9 +237,9 @@ namespace ppu {
 /// tile atlas once and compare this to decide whether to re-bake.
     extern u32 chrGeneration;
 
-    u8 ReadNametable(u16 logical);
+    u8 ReadNametable(u16 logical, u8 layer = 0);
 
-    void WriteNametable(u16 logical, u8 value);
+    void WriteNametable(u16 logical, u8 value, u8 layer = 0);
 
 /// How many physical nametables the linked mapper provides, fixed at link time:
 /// 2 for switchable mirroring, 4 for four-screen, 1 for single-screen. Every
@@ -410,6 +410,21 @@ namespace ogc {
     constexpr u16 panel_tx(const u8 i) { return static_cast<u16>(panel_rect(i).w >> 3); }
     constexpr u16 panel_ty(const u8 i) { return static_cast<u16>(panel_rect(i).h >> 3); }
 
+/// Background layers composited back (0) to front. A layer past the last folds
+/// onto the last, so the NES draws every layer into its one nametable.
+/// PNES_LAYERS is the same count for the preprocessor, to size buffers by.
+/// One on the NES, and on the DS, where a second rebuilt map cost too much;
+/// every other target composites two.
+#if defined(TARGET_NES) || defined(TARGET_NDS)
+#define PNES_LAYERS 1
+#else
+#define PNES_LAYERS 2
+#endif
+    constexpr u8 layer_count() { return PNES_LAYERS; }
+    constexpr u8 FoldLayer(const u8 layer) {
+        return layer < layer_count() ? layer : static_cast<u8>(layer_count() - 1);
+    }
+
 #ifndef TARGET_NES
 /// The grid the addressable world forms: ::ppu::nametableCount and the runtime
 /// ::mirroring, which is the alias real mirroring wiring gives for free. No
@@ -484,46 +499,65 @@ namespace ppu {
 /// paired with a StageScroll of the same value.
     void LatchScroll(const scroll_t &s);
 
-    void WriteFromBufferToNameTable(const vec2<u16> &pos, const u8* source, u8 sBuffer, u8 polarity);
+// Nametable calls take a trailing layer, default 0. The NES has one layer and
+// its definitions leave the argument unnamed.
+#define PNES_LAYER_PARAM , u8 layer = 0
 
-    void WriteFromBufferToNameTable(u16 address, const u8* source, u8 sBuffer, u8 polarity);
+    void WriteFromBufferToNameTable(const vec2<u16> &pos, const u8* source, u8 sBuffer, u8 polarity PNES_LAYER_PARAM);
 
-    void WriteRepeatedToNameTable(const vec2<u16> &pos, u8 value, u8 amt, u8 polarity);
+    void WriteFromBufferToNameTable(u16 address, const u8* source, u8 sBuffer, u8 polarity PNES_LAYER_PARAM);
 
-    void WriteRepeatedToNameTable(u16 address, u8 value, u8 amt, u8 polarity);
+    void WriteRepeatedToNameTable(const vec2<u16> &pos, u8 value, u8 amt, u8 polarity PNES_LAYER_PARAM);
 
-    void WriteSingleToNameTable(const vec2<u16> &pos, u8 value);
+    void WriteRepeatedToNameTable(u16 address, u8 value, u8 amt, u8 polarity PNES_LAYER_PARAM);
+
+    void WriteSingleToNameTable(const vec2<u16> &pos, u8 value PNES_LAYER_PARAM);
 
 /// The (x,y)->address projection is the costly part of a write, so this lets a
 /// caller pay it once off the hot path via ::ppu::CartesianToAddress and replay
 /// the write inside the vblank window as three pokes.
-    void WriteSingleToNameTable(u16 address, u8 value);
+    void WriteSingleToNameTable(u16 address, u8 value PNES_LAYER_PARAM);
 
     template <typename Idx>
-    void WriteFromProviderToNameTable(vec2<u16> pos, u8 (*fn)(Idx), u8 amt, u8 polarity);
+    void WriteFromProviderToNameTable(vec2<u16> pos, u8 (*fn)(Idx), u8 amt, u8 polarity PNES_LAYER_PARAM);
 
     template <typename Idx>
-    void WriteFromProviderToNameTable(u16 address, u8 (*fn)(Idx), u8 amt, u8 polarity);
+    void WriteFromProviderToNameTable(u16 address, u8 (*fn)(Idx), u8 amt, u8 polarity PNES_LAYER_PARAM);
 
-    void WriteFromBufferToAttributeTable(const vec2<u16> &pos, const u8* source, u8 sBuffer, u8 polarity);
+    void WriteFromBufferToAttributeTable(const vec2<u16> &pos, const u8* source, u8 sBuffer, u8 polarity PNES_LAYER_PARAM);
 
-    void WriteFromBufferToAttributeTable(u16 address, const u8* source, u8 sBuffer, u8 polarity);
+    void WriteFromBufferToAttributeTable(u16 address, const u8* source, u8 sBuffer, u8 polarity PNES_LAYER_PARAM);
 
-    void WriteRepeatedToAttributeTable(const vec2<u16> &pos, u8 value, u8 amt, u8 polarity);
+    void WriteRepeatedToAttributeTable(const vec2<u16> &pos, u8 value, u8 amt, u8 polarity PNES_LAYER_PARAM);
 
-    void WriteRepeatedToAttributeTable(u16 address, u8 value, u8 amt, u8 polarity);
+    void WriteRepeatedToAttributeTable(u16 address, u8 value, u8 amt, u8 polarity PNES_LAYER_PARAM);
 
-    void WriteSingleToAttributeTable(const vec2<u16> &pos, u8 value);
+    void WriteSingleToAttributeTable(const vec2<u16> &pos, u8 value PNES_LAYER_PARAM);
 
-    void WriteSingleToAttributeTable(u16 address, u8 value);
-
-    template <typename Idx>
-    void WriteFromProviderToAttributeTable(vec2<u16> pos, u8 (*fn)(Idx), u8 amt, u8 polarity);
+    void WriteSingleToAttributeTable(u16 address, u8 value PNES_LAYER_PARAM);
 
     template <typename Idx>
-    void WriteFromProviderToAttributeTable(u16 address, u8 (*fn)(Idx), u8 amt, u8 polarity);
+    void WriteFromProviderToAttributeTable(vec2<u16> pos, u8 (*fn)(Idx), u8 amt, u8 polarity PNES_LAYER_PARAM);
 
+    template <typename Idx>
+    void WriteFromProviderToAttributeTable(u16 address, u8 (*fn)(Idx), u8 amt, u8 polarity PNES_LAYER_PARAM);
+
+/// Fills every layer. The NES has the one.
     void Flush(u8 nt, u8 at);
+
+/// Fills one layer; past the last it folds, as every layer call does.
+    void Flush(u8 nt, u8 at, u8 layer);
+
+#undef PNES_LAYER_PARAM
+
+
+/// Which layers draw, bit n for layer n; layer 0 alone until set. Lands from
+/// the next pixel, so a split handler can show or hide a layer mid-frame.
+#ifdef TARGET_NES
+    AI inline void EnableLayers(u8) {}
+#else
+    void EnableLayers(u8 mask);
+#endif
 
     void SetColorPriority(u8 priority);
 
@@ -629,7 +663,8 @@ namespace detail {
 /// systems short on speed or size (NES): Chunk >= sBuffer unrolls the whole
 /// write, smaller trades speed for size. Elsewhere Chunk is ignored.
 template <u8 Chunk>
-AI inline void WriteFromBufferToNameTable(const u16 address, const u8* source, const u8 sBuffer, const u8 polarity) {
+AI inline void WriteFromBufferToNameTable(const u16 address, const u8* source, const u8 sBuffer, const u8 polarity,
+                                          [[maybe_unused]] const u8 layer = 0) {
 #ifdef TARGET_NES
     u8 c = PPUCTRL & ~ctrl::POLARITY;
     if (polarity) c = c | ctrl::POLARITY;
@@ -639,13 +674,14 @@ AI inline void WriteFromBufferToNameTable(const u16 address, const u8* source, c
     tech::poke(raw::PPUADDR, static_cast<u8>(address & 0xFF));
     detail::PutRuns<Chunk>(source, sBuffer);
 #else
-    WriteFromBufferToNameTable(address, source, sBuffer, polarity);
+    WriteFromBufferToNameTable(address, source, sBuffer, polarity, layer);
 #endif
 }
 
 /// As WriteFromBufferToNameTable<Chunk>. Polarity's per-byte addresses never run.
 template <u8 Chunk>
-AI inline void WriteFromBufferToAttributeTable(const u16 address, const u8* source, const u8 sBuffer, const u8 polarity) {
+AI inline void WriteFromBufferToAttributeTable(const u16 address, const u8* source, const u8 sBuffer, const u8 polarity,
+                                               [[maybe_unused]] const u8 layer = 0) {
 #ifdef TARGET_NES
     if (polarity) { WriteFromBufferToAttributeTable(address, source, sBuffer, polarity); return; }
     PPUCTRL = PPUCTRL & ~ctrl::POLARITY;
@@ -654,7 +690,7 @@ AI inline void WriteFromBufferToAttributeTable(const u16 address, const u8* sour
     tech::poke(raw::PPUADDR, static_cast<u8>(address & 0xFF));
     detail::PutRuns<Chunk>(source, sBuffer);
 #else
-    WriteFromBufferToAttributeTable(address, source, sBuffer, polarity);
+    WriteFromBufferToAttributeTable(address, source, sBuffer, polarity, layer);
 #endif
 }
 }   // namespace ppu

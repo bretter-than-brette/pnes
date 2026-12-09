@@ -93,6 +93,7 @@ static u32       atlas_gen[ATLAS_SLOTS]  = { ~0u, ~0u, ~0u, ~0u };
 static int       atlas_cur  = 0;   // slot currently bound / matching the banks
 static int       atlas_ring = 0;   // next slot the ring hands out
 static int       atlas_baked_this_frame = 0;   // bakes since the last GX_DrawDone
+static bool      tile_empty[ATLAS_SLOTS][512];   // all colour 0: nothing to draw
 
 // 32-byte aligned: GX_LoadTlut DMAs by physical address and reads from the
 // aligned-down one otherwise.
@@ -142,9 +143,11 @@ static void build_chr_atlas(const int slot) {
         const u8 *tile = CHR_ROM + ppu::ResolveTile(static_cast<u16>(ti * 16));
         u8       *blk  = dst + (static_cast<size_t>((ti >> 4)) * blocks_per_row
                                        + (ti & 15)) * 32;
+        u8 any = 0;
         for (int row = 0; row < 8; row++) {
             const u8 p0 = tile[row];
             const u8 p1 = tile[row + 8];
+            any |= p0 | p1;
             for (int col = 0; col < 8; col += 2) {
                 const int b0 = 7 - col, b1 = 6 - col;
                 const u8 c0 = ((p0 >> b0) & 1) | (((p1 >> b0) & 1) << 1);
@@ -152,6 +155,7 @@ static void build_chr_atlas(const int slot) {
                 blk[row * 4 + col / 2] = static_cast<u8>((c0 << 4) | c1);  // hi nibble = left
             }
         }
+        tile_empty[slot][ti] = !any;
     }
     DCFlushRange(dst, ATLAS_W * ATLAS_H / 2);
     atlas_gen[slot] = ppu::chrGeneration;
@@ -232,55 +236,63 @@ static void draw_bg_band(const int y0, const int y1, const vec2<u16> scroll) {
     const int world_h  = geo.worldH;
     const int atlas0   = (ppu::PPUCTRL & ppu::ctrl::BG_ADDR) ? 256 : 0;
 
-    bg_count[0] = bg_count[1] = bg_count[2] = bg_count[3] = 0;
-
     const int sx0 = -(static_cast<int>(scroll.x) & 7);
     const int sy0 = y0 - (static_cast<int>(scroll.y) & 7);
-
-    for (int syt = sy0; syt < y1; syt += 8) {
-        const int world_y = static_cast<int>(scroll.y) + (syt - y0);
-        const int wym       = ((world_y % world_h) + world_h) % world_h;
-        const int trow      = wym / 8;
-        const int local_row = trow % geo.tileH;
-        const int nt_row    = trow / geo.tileH;
-        const int at_roff   = (local_row >> 2) * geo.atW;
-        const int at_rbits  = ((local_row >> 1) & 1) * 4;
-        const int row32     = local_row * geo.tileW;
-
-        for (int sxt = sx0; sxt < vpw; sxt += 8) {
-            const int world_x = static_cast<int>(scroll.x) + sxt;
-            const int wxm       = ((world_x % world_w) + world_w) % world_w;
-            const int tcol      = wxm / 8;
-            const int local_col = tcol % geo.tileW;
-            const int nt_col    = tcol / geo.tileW;
-            const int nt_off    = (nt_col + nt_row * geo.gridW) * geo.pageBytes;
-
-            const u8 tile_id = ppu::ReadNametable(static_cast<u16>(nt_off + row32 + local_col));
-            const u8 attr    = ppu::ReadNametable(static_cast<u16>(nt_off + geo.ntBytes + at_roff + (local_col >> 2)));
-            const int pal    = (attr >> (((local_col >> 1) & 1) * 2 + at_rbits)) & 3;
-
-            const int ti = atlas0 + tile_id;
-            Cell &cell = bg_bucket[pal][bg_count[pal]++];
-            cell.atlas = static_cast<u16>(ti);
-            cell.sx    = static_cast<i16>(sxt);
-            cell.sy    = static_cast<i16>(syt);
-        }
-    }
 
     const int e0 = y0 * efbH / 240;
     const int e1 = y1 * efbH / 240;
     GX_SetScissor(0, e0, fbW, e1 - e0);
 
-    for (int p = 0; p < 4; p++) {
-        if (!bg_count[p]) continue;
-        GX_LoadTlut(&tlutBgObj[p], GX_TLUT0);
-        load_chr_tex();
-        GX_Begin(GX_QUADS, GX_VTXFMT0, bg_count[p] * 4);
-        for (int i = 0; i < bg_count[p]; i++) {
-            const Cell &c = bg_bucket[p][i];
-            quad((c.atlas & 15) * 8, (c.atlas >> 4) * 8, c.sx, c.sy, false, false);
+    // Back to front, each layer gathered and drawn whole; colour 0 is discarded,
+    // so lower layers show through. Empty tiles are skipped: the coin layer is mostly air.
+    const u8 layers = emu::LayerMask();
+    const bool *empty = tile_empty[atlas_cur];
+    for (u8 l = 0; l < video::layer_count(); l++) {
+        if (!(layers >> l & 1)) continue;
+        bg_count[0] = bg_count[1] = bg_count[2] = bg_count[3] = 0;
+
+        for (int syt = sy0; syt < y1; syt += 8) {
+            const int world_y = static_cast<int>(scroll.y) + (syt - y0);
+            const int wym       = ((world_y % world_h) + world_h) % world_h;
+            const int trow      = wym / 8;
+            const int local_row = trow % geo.tileH;
+            const int nt_row    = trow / geo.tileH;
+            const int at_roff   = (local_row >> 2) * geo.atW;
+            const int at_rbits  = ((local_row >> 1) & 1) * 4;
+            const int row32     = local_row * geo.tileW;
+
+            for (int sxt = sx0; sxt < vpw; sxt += 8) {
+                const int world_x = static_cast<int>(scroll.x) + sxt;
+                const int wxm       = ((world_x % world_w) + world_w) % world_w;
+                const int tcol      = wxm / 8;
+                const int local_col = tcol % geo.tileW;
+                const int nt_col    = tcol / geo.tileW;
+                const int nt_off    = (nt_col + nt_row * geo.gridW) * geo.pageBytes;
+
+                const u8 tile_id = ppu::ReadNametable(static_cast<u16>(nt_off + row32 + local_col), l);
+                const int ti = atlas0 + tile_id;
+                if (empty[ti]) continue;
+                const u8 attr    = ppu::ReadNametable(static_cast<u16>(nt_off + geo.ntBytes + at_roff + (local_col >> 2)), l);
+                const int pal    = (attr >> (((local_col >> 1) & 1) * 2 + at_rbits)) & 3;
+
+                Cell &cell = bg_bucket[pal][bg_count[pal]++];
+                cell.atlas = static_cast<u16>(ti);
+                cell.sx    = static_cast<i16>(sxt);
+                cell.sy    = static_cast<i16>(syt);
+            }
         }
-        GX_End();
+
+        for (int p = 0; p < 4; p++) {
+            if (!bg_count[p]) continue;
+            GX_LoadTlut(&tlutBgObj[p], GX_TLUT0);
+            load_chr_tex();
+            GX_Begin(GX_QUADS, GX_VTXFMT0, bg_count[p] * 4);
+            for (int i = 0; i < bg_count[p]; i++) {
+                const Cell &c = bg_bucket[p][i];
+                quad((c.atlas & 15) * 8, (c.atlas >> 4) * 8, c.sx, c.sy, false, false);
+            }
+            GX_End();
+        }
     }
 }
 

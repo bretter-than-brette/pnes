@@ -43,6 +43,11 @@ extern u8* SlotCol[];   // a window slot's column
 
 const u8* ColMapColumn(u16 col);
 
+#if PNES_LAYERS > 1
+// A window slot's static column, coins left out: what the layer under them shows.
+const u8* ColMapStaticColumn(u8 slot);
+#endif
+
 // Stamps the column at (stat, dyn) into slot, leaving them at the next column.
 void ColMapStamp(u8 slot, Cursor& stat, DynamicCursor& dyn);
 

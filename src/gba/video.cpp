@@ -8,6 +8,11 @@
  * a 512x256 text BG, and the OAM shadow goes straight into OAM. Pixel 0 is
  * transparent on both, which reproduces NES transparency for free.
  *
+ * Layers are BG0 (layer 0) and BG1 (layer 1, in front), one map each. The maps
+ * are kept by write-through: ppu::WriteNametable updates the entries a byte
+ * shows, so a frame DMAs only what changed. A full rebuild runs only when the
+ * BG pattern table or the mirroring moves. Window 0 hides a layer per line.
+ *
  * Driven by emu::GenerateBands, with each band's scroll and CHR atlas recorded
  * into per-scanline tables an HBlank interrupt programs line by line -- so the
  * mid-frame raster scroll, the sprite-0 split and mid-frame CHR bank switches
@@ -60,14 +65,20 @@ static constexpr int GBA_TILE_SZ = 32;           // bytes per 4bpp 8x8 GBA tile
 static constexpr int CHR_WINDOWS = 8;            // 8 KiB of CHR space / 1 KiB
 static constexpr int CHR_SLOTS   = 3;            // atlases resident at once
 
-static constexpr int PRIO_BG         = 2;
-static constexpr int PRIO_SPR_FRONT  = 1;
+static constexpr int LAYERS          = video::layer_count();
+static constexpr int PRIO_BG         = 2;   // layer 0
+static constexpr int PRIO_BG1        = 1;   // layer 1, in front of it
+static constexpr int PRIO_SPR_FRONT  = 0;
 static constexpr int PRIO_SPR_BEHIND = 3;
+static_assert(LAYERS <= 2, "the GBA map region holds two 512x512 maps");
 
 namespace {
 
 constexpr u32 DCNT_MODE0    = 0x0000;   // tiled mode 0
 constexpr u32 DCNT_BG0      = 0x0100;   // BG0 enable (bit 8)
+constexpr u32 DCNT_BG1      = 0x0200;   // BG1 enable (bit 9)
+constexpr u32 DCNT_WIN0     = 0x2000;   // window 0 enable (bit 13)
+constexpr u16 WIN_OBJ       = 0x0010;   // WININ: sprites inside window 0
 constexpr u32 DCNT_OBJ      = 0x1000;   // OBJ enable (bit 12)
 constexpr u32 DCNT_OBJ_1D   = 0x0040;   // 1D OBJ tile mapping (bit 6)
 constexpr u16 DSTAT_HBL_IRQ = 0x0010;   // DISPSTAT HBlank-IRQ enable (bit 4)
@@ -85,7 +96,7 @@ constexpr u16 ATTR1_VFLIP   = 0x2000;
 constexpr int kSlotBlock[CHR_SLOTS] = {0, 2, 3};
 
 inline u8*  bg_tiles(const int slot) { return reinterpret_cast<u8*>(0x06000000 + kSlotBlock[slot] * 0x4000); }
-inline u16* bg_map()    { return reinterpret_cast<u16*>(0x06004000); }
+inline u16* bg_map(const int layer) { return reinterpret_cast<u16*>(0x06004000 + layer * 0x2000); }
 inline u8*  obj_tiles() { return reinterpret_cast<u8*>(0x06010000); }
 inline u16* bg_pal()    { return reinterpret_cast<u16*>(0x05000000); }
 inline u16* obj_pal()   { return reinterpret_cast<u16*>(0x05000200); }
@@ -93,7 +104,12 @@ inline void* oam_mem()  { return reinterpret_cast<void*>(0x07000000); }
 
 struct ObjAttr { u16 a0, a1, a2, fill; };
 
-alignas(4) u16 g_map_shadow[MAP_COLS * MAP_ROWS];
+alignas(4) u16 g_map_shadow[MAP_COLS * MAP_ROWS];               // layer 0, IWRAM
+EWRAM_BSS alignas(4) u16 g_map_shadow1[MAP_COLS * MAP_ROWS];    // layer 1: no IWRAM left
+inline u16* map_shadow(const int layer) { return layer ? g_map_shadow1 : g_map_shadow; }
+bool g_map_dirty[2];                // written since its last DMA
+bool g_map_valid;                   // the shadows match the key below
+int  g_map_atlas0, g_map_gw, g_map_gh;
 alignas(4) ObjAttr g_oam_shadow[128];
 
 // One atlas per distinct CHR bank state, keyed by where each 1 KiB window
@@ -111,8 +127,16 @@ bool   g_obj_valid;
 int    g_last_slot;
 u16    g_bgcnt;                     // BG0CNT minus the char base
 
-u16          sh_h[SCREEN_H], sh_v[SCREEN_H], sh_cnt[SCREEN_H];
-volatile u16 g_h[SCREEN_H],  g_v[SCREEN_H],  g_cnt[SCREEN_H];
+u16          sh_h[SCREEN_H], sh_v[SCREEN_H], sh_cnt[SCREEN_H], sh_win[SCREEN_H];
+volatile u16 g_h[SCREEN_H],  g_v[SCREEN_H],  g_cnt[SCREEN_H],  g_win[SCREEN_H];
+
+// WININ for a layer mask: the layers it shows, and sprites always.
+inline u16 win_for(const u8 mask) { return static_cast<u16>(WIN_OBJ | (mask & ((1u << LAYERS) - 1))); }
+
+// BG1CNT from BG0CNT: same atlas and size, its own map and priority.
+inline u16 bg1cnt(const u16 cnt) {
+    return static_cast<u16>((cnt & ~0x1F03u) | BGCNT_MAPBASE(8 + 4) | PRIO_BG1);
+}
 
 inline u16 to_bgr555(const u32 argb) {
     const u32 r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
@@ -182,9 +206,11 @@ IWRAM_CODE void build_palettes() {
     bg_pal()[0] = to_bgr555(nes_rgb[paletteRAM[0] & 0x3F]);
 }
 
-IWRAM_CODE void build_map() {
-    const int atlas0 = (ppu::PPUCTRL & ppu::ctrl::BG_ADDR) ? 256 : 0;
+// The full rebuild; write-through keeps it current after.
+IWRAM_CODE void build_map(const int layer) {
+    const int atlas0 = g_map_atlas0;
     const emu::NtGeometry geo = emu::ComputeNtGeometry();
+    u16* const shadow = map_shadow(layer);
     const int activeRows = 32 * geo.gridH;
 
     for (int row = 0; row < activeRows; row++) {
@@ -200,14 +226,39 @@ IWRAM_CODE void build_map() {
             const int local_col = col & 31;
             const int nt_off    = (nt_col + nt_row * geo.gridW) * geo.pageBytes;
 
-            const u8  tile_id = ppu::ReadNametable(static_cast<u16>(nt_off + row32 + local_col));
-            const u8  attr    = ppu::ReadNametable(static_cast<u16>(nt_off + geo.ntBytes + at_roff + (local_col >> 2)));
+            const u8  tile_id = ppu::ReadNametable(static_cast<u16>(nt_off + row32 + local_col), static_cast<u8>(layer));
+            const u8  attr    = ppu::ReadNametable(static_cast<u16>(nt_off + geo.ntBytes + at_roff + (local_col >> 2)), static_cast<u8>(layer));
             const int pal     = (attr >> (((local_col >> 1) & 1) * 2 + at_rbits)) & 3;
 
             const u16 entry = static_cast<u16>((atlas0 + tile_id) | (pal << 12));
             const int sb  = (col >> 5) + nt_row * 2;
             const int idx = sb * 1024 + row_in_sb * 32 + local_col;
-            g_map_shadow[idx] = entry;
+            shadow[idx] = entry;
+        }
+    }
+}
+
+// Rebuilds both maps if the BG pattern table or the mirroring moved.
+void sync_maps() {
+    const int atlas0 = (ppu::PPUCTRL & ppu::ctrl::BG_ADDR) ? 256 : 0;
+    const emu::NtGeometry geo = emu::ComputeNtGeometry();
+    if (g_map_valid && atlas0 == g_map_atlas0 && geo.gridW == g_map_gw && geo.gridH == g_map_gh) return;
+    g_map_atlas0 = atlas0; g_map_gw = geo.gridW; g_map_gh = geo.gridH;
+    for (int l = 0; l < LAYERS; l++) { build_map(l); g_map_dirty[l] = true; }
+    g_map_valid = true;
+}
+
+// Sets the entry for page cell (r, c) everywhere build_map shows it: keep is
+// the bits the write leaves alone (palette for a tile, tile for an attribute).
+void put_cell(u16* shadow, const emu::NtGeometry& geo, const int page,
+              const int r, const int c, const u16 bits, const u16 keep) {
+    for (int by = 0; by < geo.gridH; by++) {
+        for (int bx = 0; bx < 2; bx++) {
+            if (bx + by * geo.gridW != page) continue;
+            u16* sb = shadow + (bx + by * 2) * 1024 + c;
+            sb[r * 32] = static_cast<u16>((sb[r * 32] & keep) | bits);
+            if (r + geo.tileH < 32)   // the screenblock's spare rows repeat the top ones
+                sb[(r + geo.tileH) * 32] = static_cast<u16>((sb[(r + geo.tileH) * 32] & keep) | bits);
         }
     }
 }
@@ -249,6 +300,7 @@ IWRAM_CODE void build_sprites() {
 // and mapped onto the plane, skipping each screenblock's last two rows.
 IWRAM_CODE void band_emit(int y0, int y1, vec2<u16> scroll) {
     const u16 cnt = bgcnt_for(acquire_slot());
+    const u16 win = win_for(emu::LayerMask());
     const int a = y0 < 0 ? 0 : y0;
     const int b = y1 > SCREEN_H ? SCREEN_H : y1;
     if (a >= b) return;
@@ -264,6 +316,7 @@ IWRAM_CODE void band_emit(int y0, int y1, vec2<u16> scroll) {
         sh_h[sy] = scroll.x;
         sh_v[sy] = static_cast<u16>((nt * 256 + r - sy) & planeMask);
         sh_cnt[sy] = cnt;
+        sh_win[sy] = win;
         if (++r == ntH) { r = 0; if (++nt == geo.gridH) nt = 0; }
     }
 }
@@ -276,13 +329,45 @@ IWRAM_CODE void hblank_scroll() {
     unsigned next = REG_VCOUNT + 1u;
     if (next >= LINES_TOTAL) next = 0u;     // wrap: last vblank line seeds line 0
     if (next < static_cast<unsigned>(SCREEN_H)) {
-        REG_BG0HOFS = g_h[next];
-        REG_BG0VOFS = g_v[next];
-        REG_BG0CNT  = g_cnt[next];
+        const u16 h = g_h[next], v = g_v[next], cnt = g_cnt[next];
+        REG_BG0HOFS = h;
+        REG_BG0VOFS = v;
+        REG_BG0CNT  = cnt;
+        if constexpr (LAYERS > 1) {
+            REG_BG1HOFS = h;
+            REG_BG1VOFS = v;
+            REG_BG1CNT  = bg1cnt(cnt);
+        }
+        REG_WININ = g_win[next];   // a layer's show/hide, from this line
     }
 }
 
 } // namespace
+
+// Write-through: the byte lands in layer RAM, then in every map entry it shows.
+void ppu::WriteNametable(const u16 logical, const u8 value, const u8 layer) {
+    const u8 l = video::FoldLayer(layer);
+    emu::LayerRAM(l)[logical] = value;
+    if (!g_map_valid) return;   // the next frame's rebuild reads it
+
+    const emu::NtGeometry geo = emu::ComputeNtGeometry();
+    const int page  = logical / geo.pageBytes;
+    const int local = logical % geo.pageBytes;
+    u16* const shadow = map_shadow(l);
+    if (local < geo.ntBytes) {
+        put_cell(shadow, geo, page, local / geo.tileW, local % geo.tileW,
+                 static_cast<u16>(g_map_atlas0 + value), 0xF000);
+    } else {   // an attribute byte: the palette of its 4x4 tiles
+        const int a = local - geo.ntBytes;
+        const int r0 = (a / geo.atW) * 4, c0 = (a % geo.atW) * 4;
+        for (int r = r0; r < r0 + 4 && r < geo.tileH; r++)
+            for (int c = c0; c < c0 + 4 && c < geo.tileW; c++) {
+                const int pal = (value >> (((c >> 1) & 1) * 2 + ((r >> 1) & 1) * 4)) & 3;
+                put_cell(shadow, geo, page, r, c, static_cast<u16>(pal << 12), 0x0FFF);
+            }
+    }
+    g_map_dirty[l] = true;
+}
 
 namespace video {
 
@@ -297,16 +382,17 @@ IWRAM_CODE NI void WaitForPresent() {
     const int top = acquire_slot();
     const u16 top_cnt = bgcnt_for(top);
 
-    for (int i = 0; i < SCREEN_H; i++) { sh_h[i] = 0; sh_v[i] = 0; sh_cnt[i] = top_cnt; }
+    const u16 top_win = win_for(emu::LayerMask());
+    for (int i = 0; i < SCREEN_H; i++) { sh_h[i] = 0; sh_v[i] = 0; sh_cnt[i] = top_cnt; sh_win[i] = top_win; }
 
-    if (bg) build_map();
+    sync_maps();
 
     emu::GenerateBands(bg ? band_emit : band_noop);
 
     if (spr) build_sprites();
     else for (int s = 0; s < OAM_SPRITES; s++) g_oam_shadow[s].a0 = ATTR0_DISABLE;
 
-    VBlankIntrWait();
+    VBlankIntrWait();   // 60fps. No vblank handler of ours: maxmod owns IRQ_VBLANK
 
     for (int s = 0; s < CHR_SLOTS; s++) {
         if (!g_slot_upload[s]) continue;
@@ -321,19 +407,31 @@ IWRAM_CODE NI void WaitForPresent() {
 
     build_palettes();
 
+    constexpr u32 kAllBg = LAYERS > 1 ? (DCNT_BG0 | DCNT_BG1) : DCNT_BG0;
     if (bg) {
-        dmaCopy(g_map_shadow, bg_map(), sizeof g_map_shadow);
-        REG_DISPCNT |= DCNT_BG0;
+        for (int l = 0; l < LAYERS; l++) {
+            if (!g_map_dirty[l]) continue;
+            dmaCopy(map_shadow(l), bg_map(l), sizeof g_map_shadow);
+            g_map_dirty[l] = false;
+        }
+        REG_DISPCNT |= kAllBg;
     } else {
-        REG_DISPCNT &= ~DCNT_BG0;
+        REG_DISPCNT &= ~kAllBg;
     }
 
     memcpy(const_cast<u16*>(g_h), sh_h, sizeof sh_h);
     memcpy(const_cast<u16*>(g_v), sh_v, sizeof sh_v);
     memcpy(const_cast<u16*>(g_cnt), sh_cnt, sizeof sh_cnt);
+    memcpy(const_cast<u16*>(g_win), sh_win, sizeof sh_win);
     REG_BG0HOFS = g_h[0];
     REG_BG0VOFS = g_v[0];
     REG_BG0CNT  = g_cnt[0];
+    if constexpr (LAYERS > 1) {
+        REG_BG1HOFS = g_h[0];
+        REG_BG1VOFS = g_v[0];
+        REG_BG1CNT  = bg1cnt(g_cnt[0]);
+    }
+    REG_WININ = g_win[0];
 
     dmaCopy(g_oam_shadow, oam_mem(), sizeof g_oam_shadow);
 
@@ -360,13 +458,17 @@ void irq::init() {
     g_obj_key   = g_slot_key[s];
     g_obj_valid = true;
     REG_BG0CNT  = bgcnt_for(s);
+    REG_BG1CNT  = bg1cnt(bgcnt_for(s));
+    REG_WIN0H   = 240;                 // window 0 is the whole screen: WININ picks the layers
+    REG_WIN0V   = SCREEN_H;
+    REG_WININ   = win_for(1);
 
     for (int s = 0; s < 128; s++) g_oam_shadow[s].a0 = ATTR0_DISABLE;
     dmaCopy(g_oam_shadow, oam_mem(), sizeof g_oam_shadow);
 
     emu::InitMemory(video::vram_bytes());
 
-    REG_DISPCNT = DCNT_MODE0 | DCNT_BG0 | DCNT_OBJ | DCNT_OBJ_1D;
+    REG_DISPCNT = DCNT_MODE0 | DCNT_BG0 | (LAYERS > 1 ? DCNT_BG1 : 0) | DCNT_WIN0 | DCNT_OBJ | DCNT_OBJ_1D;
 }
 
 void irq::post() {

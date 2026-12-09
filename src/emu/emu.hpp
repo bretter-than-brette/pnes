@@ -80,6 +80,12 @@ extern bool scrollWritten;
 
 const oam::sprite_t* OamShadow();
 
+/// ppu::EnableLayers' mask, for the backends that draw layers themselves.
+u8 LayerMask();
+
+/// A layer's nametable bytes, for a backend that overrides ppu::WriteNametable.
+u8* LayerRAM(u8 layer);
+
 }   // namespace emu
 
 #endif // EMU_H

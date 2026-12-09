@@ -46,6 +46,7 @@ namespace {
         bool    inited[8];       // texture memory allocated
         bool    baked[8];        // contents match `bases` + the live palette
         u32     bases[512];      // ::ppu::ResolveTile(ti * 16) for every tile slot
+        bool    empty[512];      // all colour 0: nothing to draw
         bool    valid;           // `bases` holds a real state
         u32     used;            // frame stamp of last use, for the LRU eviction
     };
@@ -144,6 +145,12 @@ static int chr_set_now() {
 
     AtlasSet &set = chr_set[victim];
     std::memcpy(set.bases, cur_bases, sizeof cur_bases);
+    for (int ti = 0; ti < 512; ti++) {
+        const u8 *tile = CHR_ROM + set.bases[ti];
+        u8 any = 0;
+        for (int i = 0; i < 16; i++) any |= tile[i];
+        set.empty[ti] = !any;
+    }
     set.valid = true;
     set.used  = frame_stamp;
     for (int k = 0; k < 8; k++) set.baked[k] = false;   // textures kept, contents stale
@@ -228,7 +235,7 @@ static inline void draw_spr_tile(C3D_Tex *tex, const int tile, const int sx,
 }
 
 namespace {
-    struct BandRec { i16 y0, y1; u16 xs, ys; u8 set; };
+    struct BandRec { i16 y0, y1; u16 xs, ys; u8 set; u8 layers; };
 }
 static constexpr int MAX_BANDS = 64;
 static BandRec band_rec[MAX_BANDS];
@@ -242,8 +249,9 @@ static void plan_band(const int y0, const int y1, const vec2<u16> scroll) {
         band_rec[band_n - 1].y1 = static_cast<i16>(y1);
         return;
     }
+    // The mask as it stands now: the draw pass runs after every split has fired.
     band_rec[band_n++] = BandRec{ static_cast<i16>(y0), static_cast<i16>(y1), scroll.x, scroll.y,
-                                  static_cast<u8>(si) };
+                                  static_cast<u8>(si), emu::LayerMask() };
 }
 
 static void draw_bg_band(const BandRec &b, const video::PanelRect &pr) {
@@ -259,60 +267,68 @@ static void draw_bg_band(const BandRec &b, const video::PanelRect &pr) {
     const int world_h  = geo.worldH;
     const int atlas0   = (ppu::PPUCTRL & ppu::ctrl::BG_ADDR) ? 256 : 0;
 
-    bg_count[0] = bg_count[1] = bg_count[2] = bg_count[3] = 0;
-
     const int sx0 = -(static_cast<int>(xs) & 7);
     const int sy0 = anchor - (static_cast<int>(ys) & 7);
 
-    for (int syt = sy0; syt < y1; syt += 8) {
-        const int vy0 = syt < y0 ? y0 : syt;
-        const int vy1 = (syt + 8) > y1 ? y1 : (syt + 8);
-        if (vy1 <= vy0) continue;
-        const int r0  = vy0 - syt;          // first visible tile row (0..7)
-        const int h   = vy1 - vy0;          // visible height (1..8)
+    // Back to front, each layer gathered and drawn whole; alpha 0 blends lower
+    // layers through. Empty tiles are skipped: the coin layer is mostly air.
+    const bool *empty = chr_set[b.set].empty;
+    for (u8 l = 0; l < video::layer_count(); l++) {
+        if (!(b.layers >> l & 1)) continue;
+        bg_count[0] = bg_count[1] = bg_count[2] = bg_count[3] = 0;
 
-        const int world_y   = static_cast<int>(ys) + (syt - anchor);
-        const int wym       = ((world_y % world_h) + world_h) % world_h;
-        const int trow      = wym / 8;
-        const int local_row = trow % geo.tileH;
-        const int nt_row    = trow / geo.tileH;
-        const int at_roff   = (local_row >> 2) * geo.atW;
-        const int at_rbits  = ((local_row >> 1) & 1) * 4;
-        const int row32     = local_row * geo.tileW;
+        for (int syt = sy0; syt < y1; syt += 8) {
+            const int vy0 = syt < y0 ? y0 : syt;
+            const int vy1 = (syt + 8) > y1 ? y1 : (syt + 8);
+            if (vy1 <= vy0) continue;
+            const int r0  = vy0 - syt;          // first visible tile row (0..7)
+            const int h   = vy1 - vy0;          // visible height (1..8)
 
-        for (int sxt = sx0; sxt < vpw; sxt += 8) {
-            const int vx0 = sxt < pr.x ? pr.x : sxt;
-            const int vx1 = (sxt + 8) > (pr.x + pr.w) ? (pr.x + pr.w) : (sxt + 8);
-            if (vx1 <= vx0) continue;
-            const int c0  = vx0 - sxt;          // first visible tile column (0..7)
-            const int w   = vx1 - vx0;          // visible width (1..8)
+            const int world_y   = static_cast<int>(ys) + (syt - anchor);
+            const int wym       = ((world_y % world_h) + world_h) % world_h;
+            const int trow      = wym / 8;
+            const int local_row = trow % geo.tileH;
+            const int nt_row    = trow / geo.tileH;
+            const int at_roff   = (local_row >> 2) * geo.atW;
+            const int at_rbits  = ((local_row >> 1) & 1) * 4;
+            const int row32     = local_row * geo.tileW;
 
-            const int world_x   = static_cast<int>(xs) + sxt;
-            const int wxm       = ((world_x % world_w) + world_w) % world_w;
-            const int tcol      = wxm / 8;
-            const int local_col = tcol % geo.tileW;
-            const int nt_col    = tcol / geo.tileW;
-            const int nt_off    = (nt_col + nt_row * geo.gridW) * geo.pageBytes;
+            for (int sxt = sx0; sxt < vpw; sxt += 8) {
+                const int vx0 = sxt < pr.x ? pr.x : sxt;
+                const int vx1 = (sxt + 8) > (pr.x + pr.w) ? (pr.x + pr.w) : (sxt + 8);
+                if (vx1 <= vx0) continue;
+                const int c0  = vx0 - sxt;          // first visible tile column (0..7)
+                const int w   = vx1 - vx0;          // visible width (1..8)
 
-            const u8 tile_id = ppu::ReadNametable(static_cast<u16>(nt_off + row32 + local_col));
-            const u8 attr    = ppu::ReadNametable(static_cast<u16>(nt_off + geo.ntBytes + at_roff + (local_col >> 2)));
-            const int pal    = (attr >> (((local_col >> 1) & 1) * 2 + at_rbits)) & 3;
+                const int world_x   = static_cast<int>(xs) + sxt;
+                const int wxm       = ((world_x % world_w) + world_w) % world_w;
+                const int tcol      = wxm / 8;
+                const int local_col = tcol % geo.tileW;
+                const int nt_col    = tcol / geo.tileW;
+                const int nt_off    = (nt_col + nt_row * geo.gridW) * geo.pageBytes;
 
-            Cell &cell = bg_bucket[pal][bg_count[pal]++];
-            cell.tile  = static_cast<u16>(atlas0 + tile_id);
-            cell.sx    = static_cast<i16>(vx0);
-            cell.vy0   = static_cast<i16>(vy0);
-            cell.c0    = static_cast<u8>(c0);
-            cell.w     = static_cast<u8>(w);
-            cell.r0    = static_cast<u8>(r0);
-            cell.h     = static_cast<u8>(h);
+                const u8 tile_id = ppu::ReadNametable(static_cast<u16>(nt_off + row32 + local_col), l);
+                const int ti = atlas0 + tile_id;
+                if (empty[ti]) continue;
+                const u8 attr    = ppu::ReadNametable(static_cast<u16>(nt_off + geo.ntBytes + at_roff + (local_col >> 2)), l);
+                const int pal    = (attr >> (((local_col >> 1) & 1) * 2 + at_rbits)) & 3;
+
+                Cell &cell = bg_bucket[pal][bg_count[pal]++];
+                cell.tile  = static_cast<u16>(ti);
+                cell.sx    = static_cast<i16>(vx0);
+                cell.vy0   = static_cast<i16>(vy0);
+                cell.c0    = static_cast<u8>(c0);
+                cell.w     = static_cast<u8>(w);
+                cell.r0    = static_cast<u8>(r0);
+                cell.h     = static_cast<u8>(h);
+            }
         }
-    }
 
-    for (int p = 0; p < 4; p++) {
-        if (!chr_set[b.set].baked[p]) continue;
-        for (int i = 0; i < bg_count[p]; i++)
-            draw_bg_cell(&chr_set[b.set].tex[p], bg_bucket[p][i], pr);
+        for (int p = 0; p < 4; p++) {
+            if (!chr_set[b.set].baked[p]) continue;
+            for (int i = 0; i < bg_count[p]; i++)
+                draw_bg_cell(&chr_set[b.set].tex[p], bg_bucket[p][i], pr);
+        }
     }
 }
 

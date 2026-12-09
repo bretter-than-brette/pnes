@@ -100,6 +100,10 @@ namespace demo::level {
         return static_cast<u16>(0x23C0 + Page(x, y) + ((prow >> 2) << 3) + ((x & 31) >> 2));
     }
 #endif
+    // Coins draw on their own layer over the statics. With one layer it folds
+    // onto layer 0, which then holds the composite (coins over statics).
+    constexpr u8 kCoinLayer = 1;
+
     extern u16 nColumns;
 
     // Highest cameraX the level allows. Derived from nColumns, so constant for

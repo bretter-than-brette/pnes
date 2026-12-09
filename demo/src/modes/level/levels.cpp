@@ -208,8 +208,16 @@ namespace demo::level {
             if (static_cast<u8>(d + 1) < ColMapWidth()) { ++d; if (++slot == ColMapWidth()) slot = 0; }
             return col;
         }
+#if PNES_LAYERS > 1
+        AI const u8* Take(const u8*& stat) { stat = ColMapStaticColumn(slot); return Take(); }
+#endif
     };
     AI static const u8* WindowColumn(const u16 m) { return WindowWalk(m).Take(); }
+#if PNES_LAYERS > 1
+    AI static const u8* WindowStatic(const u16 m) { return ColMapStaticColumn(WindowWalk(m).slot); }
+    // The coin layer's metatile: the composite where a coin sits, else air.
+    AI static u8 CoinOnly(const u8 composite, const u8 stat) { return composite != stat ? composite : u8{0}; }
+#endif
     // An attribute byte: quadrant rows rt (top) and rb (bottom), halves from l and r.
     AI static u8 AttrValueI(const u8* l, const u8* r, const u8 rt, const u8 rb) {
         return static_cast<u8>(PalI(l, rt) | PalI(r, rt) << 2 | PalI(l, rb) << 4 | PalI(r, rb) << 6);
@@ -236,7 +244,12 @@ namespace demo::level {
     constexpr u16 kRingTilesMax = 64;
     AI static u16 RingPos(const u16 m) { return static_cast<u16>(m & 31); }
 #else
+#ifdef PNES_FIXED_VIEWPORT
+    // Exactly RingTiles(): the GBA's IWRAM has no room for the runtime cap.
+    constexpr u16 kRingTilesMax = static_cast<u16>((((video::viewport_tx() < 32 ? 32u : video::viewport_tx()) + 3u) & ~3u) * 2);
+#else
     constexpr u16 kRingTilesMax = 512;   // runtime viewports: ColMapWidth's cap
+#endif
     AI static u16 RingPos(const u16 m) { return static_cast<u16>(m % (RingTiles() >> 1)); }
 #endif
     constexpr u8 kColRows   = static_cast<u8>(PageRows());   // a column covers the page
@@ -251,6 +264,13 @@ namespace demo::level {
     static u8 colTiles[2 * kColRows];
     static u8 colCopy[8];
     static u8 colAttr[kColBlocks + 2];
+#if PNES_LAYERS > 1
+    // Layered: the buffers above are the coin layer; these are the statics under it.
+    static u8 rowTiles0[2 * kRingTilesMax];
+    static u8 rowAttr0[kRingTilesMax / 4];
+    static u8 colTiles0[2 * kColRows];
+    static u8 colAttr0[kColBlocks];
+#endif
 #ifdef TARGET_NES
     static u16 rowAddr[6];                    // top tile row UL, UR; attributes UL, UR; bottom tile row UL, UR (copies: BL, BR)
     static u16 colAddr[6 + kColBlocks + 2];   // tiles L, R; copies; attributes
@@ -375,8 +395,37 @@ namespace demo::level {
         // The attribute byte: this row's palettes, and its block partner's.
         const bool low = s & 1;                          // this row is the block's lower half
         const u8 partner = low ? rt : rb;                // kNoRow: palette 3, as the HUD
-        #pragma clang loop unroll(disable)
         // Pairs rounded up: an odd window (3DS 31, GBA 21) still gets its last column.
+#if PNES_LAYERS > 1
+        // Metatile quadrants: UL, BL across the top, UR, BR across the bottom.
+        const auto put = [](u8* t, const RingX px, const u8 ml, const u8 mr) {
+            t[px]                  = Metatiles_UL[ml];
+            t[px + 1]              = Metatiles_BL[ml];
+            t[px + 2]              = Metatiles_UL[mr];
+            t[px + 3]              = Metatiles_BL[mr];
+            t[px + RowHalf()]      = Metatiles_UR[ml];
+            t[px + RowHalf() + 1]  = Metatiles_BR[ml];
+            t[px + RowHalf() + 2]  = Metatiles_UR[mr];
+            t[px + RowHalf() + 3]  = Metatiles_BR[mr];
+        };
+        const auto attr = [=](const u8* l, const u8* r) {
+            const u8 own = static_cast<u8>(Pal(l[row]) | Pal(r[row]) << 2);
+            const u8 oth = partner == kNoRow ? kNoRowPals : static_cast<u8>(Pal(l[partner]) | Pal(r[partner]) << 2);
+            return low ? static_cast<u8>(oth | own << 4) : static_cast<u8>(own | oth << 4);
+        };
+        #pragma clang loop unroll(disable)
+        for (u8 n = static_cast<u8>((DrawWidth() + 1) >> 1); n; --n) {   // a pair: one attribute byte
+            const u8 *ls, *rs;
+            const u8* l = walk.Take(ls);
+            const u8* r = walk.Take(rs);
+            put(rowTiles, x, CoinOnly(l[row], ls[row]), CoinOnly(r[row], rs[row]));
+            put(rowTiles0, x, ls[row], rs[row]);
+            rowAttr[x >> 2]  = attr(l, r);
+            rowAttr0[x >> 2] = attr(ls, rs);
+            x = WrapX(static_cast<RingX>(x + 4));
+        }
+#else
+        #pragma clang loop unroll(disable)
         for (u8 n = static_cast<u8>((DrawWidth() + 1) >> 1); n; --n) {   // a pair: one attribute byte
             const u8* l = walk.Take();
             const u8* r = walk.Take();
@@ -394,6 +443,7 @@ namespace demo::level {
             rowAttr[x >> 2] = low ? static_cast<u8>(oth | own << 4) : static_cast<u8>(own | oth << 4);
             x = WrapX(static_cast<RingX>(x + 4));
         }
+#endif
         const u16 y = static_cast<u16>(s * 2 + CopyRows(copy));
 #ifdef TARGET_NES
         const u16 y1 = static_cast<u16>(y + 1);
@@ -429,20 +479,47 @@ namespace demo::level {
             colTiles[static_cast<u8>(kColRows + t)]        = Metatiles_BL[mt];   // BL, BR down the right
             colTiles[static_cast<u8>(kColRows + t + 1)]    = Metatiles_BR[mt];
         };
+#if PNES_LAYERS > 1
+        const auto put0 = [](const u8 k, const u8 mt) {   // as put, for the statics
+            const u8 t = static_cast<u8>(k * 2);
+            colTiles0[t]                          = Metatiles_UL[mt];
+            colTiles0[t + 1]                      = Metatiles_UR[mt];
+            colTiles0[kColRows + t]               = Metatiles_BL[mt];
+            colTiles0[kColRows + t + 1]           = Metatiles_BR[mt];
+        };
+        static u8 pal0[kColRows / 2 + 1];
+        const u8* scol = WindowStatic(m);
+        const u8* ls = odd ? WindowStatic(static_cast<u16>(m - 1)) : scol;
+        const u8* rs = odd ? scol : WindowStatic(static_cast<u16>(m + 1));
+#endif
         u8 row = ringTop, k = ringTopSlot;
         #pragma clang loop unroll(disable)
         for (u8 n = S; n; --n) {
+#if PNES_LAYERS > 1
+            put(k, CoinOnly(col[row], scol[row]));
+            put0(k, scol[row]);
+            pal0[k] = static_cast<u8>(Pal(ls[row]) | Pal(rs[row]) << 2);
+#else
             put(k, col[row]);
+#endif
             pal[k] = static_cast<u8>(Pal(l[row]) | Pal(r[row]) << 2);
             ++row;
             if (++k == S) k = 0;
         }
         #pragma clang loop unroll(disable)
         for (k = S; k < kColRows / 2; ++k) { put(k, 0); pal[k] = kNoRowPals; }
+#if PNES_LAYERS > 1
+        for (k = S; k < kColRows / 2; ++k) { put0(k, 0); pal0[k] = kNoRowPals; }
+#endif
         pal[kColRows / 2] = kNoRowPals;                       // the last block's missing half
         #pragma clang loop unroll(disable)
         for (u8 b = 0; b < kColBlocks; ++b)
             colAttr[b] = static_cast<u8>(pal[b * 2] | pal[b * 2 + 1] << 4);
+#if PNES_LAYERS > 1
+        pal0[kColRows / 2] = kNoRowPals;
+        for (u8 b = 0; b < kColBlocks; ++b)
+            colAttr0[b] = static_cast<u8>(pal0[b * 2] | pal0[b * 2 + 1] << 4);
+#endif
         const u8 last = static_cast<u8>(S - 1);
         for (u8 c = 0; c < 2; ++c) {   // the copies: slot 0's, then the last slot's
             const u8 cs = c ? last : 0;
@@ -552,20 +629,33 @@ namespace demo::level {
                 ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::POLARITY;   // back to +1
             }
 #else
-            if (unitKind == kUnitRow) {
+            // The unit's buffers are the coin layer's; one layer folds it onto 0.
+            const auto upRow = [](const u8* tiles, const u8* attr, const u8 layer) {
                 const u16 RT = RingTiles(), page = static_cast<u16>(RT >> 1);
                 for (u8 h = 0; h < 2; ++h) {
                     const u16 x0 = static_cast<u16>(h * page);
-                    ppu::WriteFromBufferToNameTable({x0, rowY}, rowTiles + x0, static_cast<u8>(page), 0);
-                    ppu::WriteFromBufferToNameTable({x0, static_cast<u16>(rowY + 1)}, rowTiles + RT + x0, static_cast<u8>(page), 0);
+                    ppu::WriteFromBufferToNameTable({x0, rowY}, tiles + x0, static_cast<u8>(page), 0, layer);
+                    ppu::WriteFromBufferToNameTable({x0, static_cast<u16>(rowY + 1)}, tiles + RT + x0, static_cast<u8>(page), 0, layer);
                 }
                 for (u16 q = 0; q < (RT >> 2); ++q)
-                    ppu::WriteSingleToAttributeTable({static_cast<u16>(q * 4), rowY}, rowAttr[q]);
-            } else {
-                ppu::WriteFromBufferToNameTable({colX, 0}, colTiles, kColRows, 1);
-                ppu::WriteFromBufferToNameTable({static_cast<u16>(colX + 1), 0}, colTiles + kColRows, kColRows, 1);
+                    ppu::WriteSingleToAttributeTable({static_cast<u16>(q * 4), rowY}, attr[q], layer);
+            };
+            const auto upCol = [](const u8* tiles, const u8* attr, const u8 layer) {
+                ppu::WriteFromBufferToNameTable({colX, 0}, tiles, kColRows, 1, layer);
+                ppu::WriteFromBufferToNameTable({static_cast<u16>(colX + 1), 0}, tiles + kColRows, kColRows, 1, layer);
                 for (u8 b = 0; b < kColBlocks; ++b)
-                    ppu::WriteSingleToAttributeTable({colX, static_cast<u16>(b * 4)}, colAttr[b]);
+                    ppu::WriteSingleToAttributeTable({colX, static_cast<u16>(b * 4)}, attr[b], layer);
+            };
+            if (unitKind == kUnitRow) {
+                upRow(rowTiles, rowAttr, kCoinLayer);
+#if PNES_LAYERS > 1
+                upRow(rowTiles0, rowAttr0, 0);
+#endif
+            } else {
+                upCol(colTiles, colAttr, kCoinLayer);
+#if PNES_LAYERS > 1
+                upCol(colTiles0, colAttr0, 0);
+#endif
                 if (kWrapCopies) {
                     for (u8 c = 0; c < 2; ++c) {
                         const u16 y = static_cast<u16>(PageRows() + colCopyY[c] * 2);

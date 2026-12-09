@@ -199,6 +199,10 @@ const u8* ColMapColumn(const u16 col) {
     return SlotCol[slot];
 }
 
+#if PNES_LAYERS > 1
+const u8* ColMapStaticColumn(const u8 slot) { return ColStatBase[slot]; }
+#endif
+
 // Slot holding the column dpx (px past the window's left edge) falls in.
 AI static u8 SlotOfPx(const u16 dpx) {
     if (dpx >= static_cast<u16>(ColMapWidth() * 16)) return kNoSlot;   // outside window = air

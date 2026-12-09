@@ -240,6 +240,9 @@ namespace demo::level {
         mmc3::CallInBlock<actor_tag>([] { PlacePlayers(); });   // sets cameraX for the draw below
 
         ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);   // every page: HUD and blank plane
+        // Layered: the coin layer starts as air. Guarded, as one layer would fold it over the HUD.
+        if constexpr (video::layer_count() > 1)
+            ppu::Flush(windows::staticLevelTiles + blob::staticLevelTiles::air, 0, kCoinLayer);
 
         oam::PopulateFromProvider(OAMBuffer, 0, oam::y, Clear, 64);
 
@@ -338,6 +341,7 @@ namespace demo::level {
             irq::DisableInterrupts();
             mmc3::AcknowledgeScanlineIRQ();
             ppu::PPUMASK  = 0;
+            ppu::EnableLayers(1);   // other modes draw layer 0 only
             ppu::PPUCTRL  = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;   // setup and other modes run on NMI
             irq::EnableInterrupts();   // safe: no scanline IRQs while rendering is off
             if (!playerDied) return;
@@ -448,12 +452,12 @@ namespace demo::level {
             ppu::PPUMASK = 0;
             for (u8 i = 0; i < coinLen; i += kCoinVRAMRec)   // a record: address, then a tile pair across
                 ppu::WriteFromBufferToNameTable<2>(static_cast<u16>((CoinVRAM[i] << 8) | CoinVRAM[i + 1]),
-                                                   &CoinVRAM[i + 2], 2, 0);
+                                                   &CoinVRAM[i + 2], 2, 0, kCoinLayer);
             for (u8 i = 0; i < attrLen; ++i)
 #ifdef TARGET_NES
-                ppu::WriteSingleToAttributeTable(CoinAttr[i].addr, CoinAttr[i].value);
+                ppu::WriteSingleToAttributeTable(CoinAttr[i].addr, CoinAttr[i].value, kCoinLayer);
 #else
-                ppu::WriteSingleToAttributeTable(CoinAttr[i].pos, CoinAttr[i].value);
+                ppu::WriteSingleToAttributeTable(CoinAttr[i].pos, CoinAttr[i].value, kCoinLayer);
 #endif
         }
         CoinVRAMReset();
@@ -464,6 +468,7 @@ namespace demo::level {
         mmc3::ScheduleScanlineIRQ(HudSplitMMC3(), {.x = 0, .y = kHudSplitRow});
 
         if (!suppressNmiScroll) ppu::SetScroll({.x = 0, .y = HudScrollY()});
+        ppu::EnableLayers(1);   // the HUD band: its UI bank would show the coin layer's air as UI tiles
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
     }
 
@@ -543,6 +548,7 @@ namespace demo::level {
         // Scroll and level tiles land together; HUDSplitDelay times both.
         raster::MidFrameScroll(hudScroll, HUDSplitDelay(), mmc3::chr3Control,
                                mmc3::BankOf<blob::staticLevelTiles::__lma>());   // R3, PPU $0400
+        ppu::EnableLayers(1 | 1 << kCoinLayer);   // the playfield: coins over the statics
 
         if (const u16 row = wrapRow) {
             pIRQ = WrapIrqHandler;
@@ -574,6 +580,7 @@ namespace demo::level {
         if (row == kLowerPanelRow) {
             raster::MidFrameScroll(ppu::CartesianToScroll({.x = 0, .y = HudScrollY()}), 0,
                                    mmc3::chr3Control, mmc3::BankOf<blob::ui::__lma>());   // R3, PPU $0400
+            ppu::EnableLayers(1);   // the HUD band, as in the NMI
             next = static_cast<u16>(row + kHudPx);
         } else {
             ppu::SetScroll({kBlankPlaneX, kBlankPlaneY});
