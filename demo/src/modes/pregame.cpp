@@ -324,6 +324,7 @@ void InitPregameScreen() {
     oam::PopulateFromProvider(OAMBuffer, 0, oam::y, ParkY, 64);
 
     mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400: background
+    mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma + mmc3::kChrBankSize>()>(mmc3::chr4Control);   // R4, PPU $0800: ui's second KiB
     mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr1Control);   // R1, PPU $1800: the same art as sprites
     mmc3::SetMirroring(false);
 

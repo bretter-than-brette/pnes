@@ -51,26 +51,26 @@ namespace blob {
         // turning one into the index the ppu reads
         constexpr unsigned short arrow          = 0x0180;
         constexpr unsigned short empty          = 0x0181;
-        constexpr unsigned short font           = 0x0182;
-        constexpr unsigned short hud_coin       = 0x01a6;
-        constexpr unsigned short hud_whitespace = 0x01a7;
-        constexpr unsigned short selected       = 0x01a8;
-        constexpr unsigned short slider_cursor  = 0x01a9;
-        constexpr unsigned short slider_left    = 0x01aa;
-        constexpr unsigned short slider_middle  = 0x01ab;
-        constexpr unsigned short slider_right   = 0x01ac;
-        constexpr unsigned short unselected     = 0x01ad;
-        constexpr unsigned short box_bl         = 0x01ae;
-        constexpr unsigned short box_br         = 0x01af;
-        constexpr unsigned short box_horizontal = 0x01b0;
-        constexpr unsigned short box_ul         = 0x01b1;
-        constexpr unsigned short box_ur         = 0x01b2;
-        constexpr unsigned short box_vertical   = 0x01b3;
-        constexpr unsigned short select_bl      = 0x01b4;
-        constexpr unsigned short select_br      = 0x01b5;
-        constexpr unsigned short select_ul      = 0x01b6;
-        constexpr unsigned short select_ur      = 0x01b7;
+        constexpr unsigned short hud_coin       = 0x0182;
+        constexpr unsigned short hud_whitespace = 0x0183;
+        constexpr unsigned short font           = 0x0184;
+        constexpr unsigned short selected       = 0x01c3;
+        constexpr unsigned short slider_cursor  = 0x01c4;
+        constexpr unsigned short slider_left    = 0x01c5;
+        constexpr unsigned short slider_middle  = 0x01c6;
+        constexpr unsigned short slider_right   = 0x01c7;
+        constexpr unsigned short unselected     = 0x01c8;
+        constexpr unsigned short box_bl         = 0x01c9;
+        constexpr unsigned short box_br         = 0x01ca;
+        constexpr unsigned short box_horizontal = 0x01cb;
+        constexpr unsigned short box_ul         = 0x01cc;
+        constexpr unsigned short box_ur         = 0x01cd;
+        constexpr unsigned short box_vertical   = 0x01ce;
+        constexpr unsigned short select_bl      = 0x01cf;
+        constexpr unsigned short select_br      = 0x01d0;
+        constexpr unsigned short select_ul      = 0x01d1;
+        constexpr unsigned short select_ur      = 0x01d2;
         constexpr unsigned long  __lma          = 0x1800; // byte offset, used for BankOf()
-        constexpr unsigned long  __size         = 0x0400; // bytes the entry occupies
+        constexpr unsigned long  __size         = 0x0800; // bytes the entry occupies
     }
 }

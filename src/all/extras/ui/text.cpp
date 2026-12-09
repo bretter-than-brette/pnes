@@ -23,37 +23,39 @@ namespace ui::text::detail {
         // for the charmap's terminator tile -- which the charmap has to give a
         // tile of its own, or the first splitter would end the string.
         //
-        // Capped at 960 (32*30, the most tiles a nametable box can show) as a
-        // constant rather than box.x*box.y: the 6502 has no multiply, and the
-        // product form measured 78 bytes larger. The cap has to be tight, not
-        // merely present -- an unterminated buffer scanning on through $2000-$401f
-        // would not just read garbage but CHANGE PPU and APU state.
+        // Capped at one nametable's tiles, so an unterminated buffer can't scan
+        // on through $2000-$401f and change PPU/APU state. Constant on NES.
+        cexpr(PNES_FIXED_VIEWPORT) u16 cap =
+            static_cast<u16>((video::viewport_tx() < 32 ? 32 : video::viewport_tx()) *
+                             (video::viewport_ty() < 30 ? 30 : video::viewport_ty()));
         u16 sBuff = 0;
-        while (sBuff != 960 && *(buff + sBuff) != terminator) sBuff++;
+        while (sBuff != cap && *(buff + sBuff) != terminator) sBuff++;
 
-        u16 cursor = 0;
-        u16 last   = 0;
-        u8  row    = 0;
-
-        while (cursor < sBuff && row < box.y) {
-            u16  lastWhite  = last;
-            bool foundWhite = false;
-
-            for (; cursor < sBuff && cursor - last < box.x; cursor++) {
-                if (*(buff + cursor) == splitter) {
-                    lastWhite  = cursor;
-                    foundWhite = true;
+        // Never yields an empty row, so Draw/Clear can stop at the first size-0 one.
+        u16 last = 0;
+        u8  row  = 0;
+        while (last < sBuff && row < box.y) {
+            u16 end = static_cast<u16>(last + box.x);   // one past the row's last column
+            u16 next;
+            if (end >= sBuff) {
+                end = next = sBuff;                     // the rest fits
+            } else if (*(buff + end) == splitter) {
+                next = static_cast<u16>(end + 1);       // a word ends exactly at the edge
+            } else {
+                u16 brk = end;
+                while (brk > last && *(buff + brk) != splitter) brk--;
+                if (brk > last) {
+                    end  = brk;                         // break at the last splitter
+                    next = static_cast<u16>(brk + 1);
+                } else {
+                    next = end;                         // word wider than the box: hard cut, nothing dropped
                 }
             }
-
-            const u16 end = (cursor == sBuff) ? cursor : (foundWhite ? lastWhite : cursor);
 
             rows[row].addr = const_cast<u8*>(buff + last);
             rows[row].size = static_cast<u8>(end - last);
             row++;
-
-            last   = (end < sBuff) ? end + 1 : end;
-            cursor = last;
+            last = next;
         }
 
         return rows;
@@ -64,7 +66,7 @@ namespace ui::text {
     UI_BANK void Draw(const textBuffer* rows, const u16 address, const vec2<u8> &box, const Alignment align) {
         cexpr(PNES_FIXED_VIEWPORT) u16 rowWidth = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
         u16 rowAddr = address;
-        for (u8 i = 0; i < box.y; i++, rowAddr += rowWidth) {
+        for (u8 i = 0; i < box.y && rows[i].size; i++, rowAddr += rowWidth) {
             u16 useAddr;
             switch (align) {
                 case Left:
@@ -90,7 +92,7 @@ namespace ui::text {
     ) {
         cexpr(PNES_FIXED_VIEWPORT) u16 rowWidth = video::viewport_tx() < 32 ? 32 : video::viewport_tx();
         u16 rowAddr = address;
-        for (u8 i = 0; i < box.y; i++, rowAddr += rowWidth) {
+        for (u8 i = 0; i < box.y && rows[i].size; i++, rowAddr += rowWidth) {
             u16 useAddr;
             switch (align) {
                 case Left:

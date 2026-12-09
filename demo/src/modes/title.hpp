@@ -13,11 +13,12 @@ namespace title {
         NewGame = 0,
         Continue = 1,
         Options  = 2,
+        About    = 3,   // scrolls to an empty page; B returns
 #if defined(TARGET_MACOS) || defined(TARGET_WINDOWS) || defined(TARGET_LINUX)
-        Quit     = 3,
+        Quit     = 4,
         End      = Quit
 #else
-        End      = Options
+        End      = About
 #endif
     };
 }

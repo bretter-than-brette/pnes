@@ -38,13 +38,16 @@ includes        = [
 
 [ui]
 LMA             = 0x1800    # ui begin
-size            = 0x0400    # 1KiB tile hunk
+size            = 0x0800    # 2KiB: R3 ($0400) + R4 ($0800) as one 128-tile BG window, R1 as sprites
 includes        = [
+    # first KiB: everything the level HUD and pregame use, since R3 holds it alone there too
     "./assets/tiles/static/ui/arrow.chr",
     "./assets/tiles/static/ui/empty.chr",
-    "./assets/tiles/static/ui/font.chr",
     "./assets/tiles/static/ui/hud_coin.chr",
     "./assets/tiles/static/ui/hud_whitespace.chr",
+    "./assets/tiles/static/ui/font.chr",
+
+    # input components
     "./assets/tiles/static/ui/selected.chr",
     "./assets/tiles/static/ui/slider_cursor.chr",
     "./assets/tiles/static/ui/slider_left.chr",

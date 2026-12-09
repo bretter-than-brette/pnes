@@ -1,0 +1,1 @@
+pthread-embedded is licensed under the GNU Lesser General Public License version 2 or later, reproduced below. Its source code is available from https://github.com/pspdev/pthread-embedded.

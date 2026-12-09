@@ -5,6 +5,8 @@
 #endif
 #include STRCAT(../../gen/title/GEN_TARGET_DIR/title.hpp)
 #include STRCAT(../../gen/gameOptions/GEN_TARGET_DIR/gameOptions.hpp)
+#include STRCAT(../../gen/about/GEN_TARGET_DIR/about.hpp)
+#include "about_pages.hpp"
 #include "../../ui/impl/buttons.hpp"
 #include "../../ui/impl/sliders.hpp"
 #include "../../ui/impl/singleChoice.hpp"
@@ -37,6 +39,14 @@ namespace title {
     static void (*pOptionsPass)(u8) = gen::options::videoCanvas::Pass;
 
     static atomic bool canvasEntered = false;
+
+    // The ABOUT page: an empty BR nametable, reached by the options transition.
+    static atomic bool aboutPage = false;
+
+    // ABOUT's pages (see about_pages.hpp): the one on screen, and the one asked for (LEFT/RIGHT).
+    constexpr u8 kAboutPages = about_pages::kPages;
+    static atomic u8 aboutShown = 0;
+    static atomic u8 aboutWant  = 0;
 
     static atomic u8 canvasInput = 0;
 
@@ -216,6 +226,11 @@ namespace title {
     // that scanline, so there is nothing to add for the rows behind it. Zero
     // because both scenes sit in nametable quadrant 1.
     constexpr u16 kMenuBandOriginPy = 0;
+
+    // The page column the options transition scrolls into: BL for options, BR for ABOUT.
+    static u16 PageScrollX() {
+        return aboutPage ? static_cast<u16>(kMenuNT << 3) : 0;
+    }
 
     // The scroll the menu band is drawn under, not the frame's top-of-screen
     // one, which is what converts a plane coordinate to a screen position.
@@ -418,6 +433,14 @@ namespace title {
                                           static_cast<u8>(kMenuNT), 0);
     }
 
+    // ABOUT's page; OPTIONS so the code shares a bank with the scene's text.
+    // Boxes per target and page come from about_pages.hpp (generate_about.py).
+    OPTIONS NI static void DrawAboutPage(const u8 page) {
+        if (page != aboutShown) about_pages::Erase(aboutShown);
+        about_pages::Draw(page);
+        aboutShown = page;
+    }
+
     static void BankPreviewTiles() {
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::staticLevelTiles::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
     }
@@ -476,10 +499,12 @@ namespace title {
         static_assert(blob::normalSprites::__lma + blob::normalSprites::__size <= blob::ui::__lma &&
                       blob::dynamicLevelTiles::__lma + blob::dynamicLevelTiles::__size <= blob::ui::__lma &&
                       blob::staticLevelTiles::__lma + blob::staticLevelTiles::__size <= blob::ui::__lma,
-                      "something is packed after ui, so R1's upper 1 KiB "
-                      "($1C00-$1FFF) shows that art instead of padding: give "
-                      "it an entry of its own, or re-point R1");
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr1Control);
+                      "something is packed before ui that R1 should not cover");
+        static_assert(blob::ui::__lma % (2 * mmc3::kChrBankSize) == 0 &&
+                      blob::ui::__size == 2 * mmc3::kChrBankSize,
+                      "ui is one 2 KiB chunk: R1 shows it whole as sprites, R3+R4 as background");
+        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr1Control);   // R1, PPU $1800, 2 KiB
+        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma + mmc3::kChrBankSize>()>(mmc3::chr4Control);   // R4, PPU $0800: ui's second KiB
 
         constexpr u32 padLma = blob::normalSprites::__lma + blob::normalSprites::__size;
         static_assert(padLma + mmc3::kChrBankSize <= blob::dynamicLevelTiles::__lma,
@@ -534,7 +559,11 @@ namespace title {
         audio::TrackVolume(ui::impl::SliderPercent(mr.size.x, ac::musicSlider::amount));
 #endif
 
-        if constexpr (!kUiOnOwnPanel) DrawOptionsPanel();
+        gen::about::Make();
+        if constexpr (!kUiOnOwnPanel) {
+            DrawOptionsPanel();
+            mmc3::CallInBlock<options_tag>([] { DrawAboutPage(0); });
+        }
 
         InitTitleScreen();
 
@@ -594,6 +623,9 @@ namespace title {
                             break;
 
                         case Options:
+                        case About:
+                            aboutPage = gen::title::TitleOptions::option == About;
+                            aboutWant = 0;
                             fadePhase = 0;
                             fadeFrameCounter = 0;
                             optionsLocked = true;
@@ -614,6 +646,19 @@ namespace title {
                     ui::impl::PostSfx(sfx::deselect);
                     playModeActive = false;
                     nmiState = kDrawMenu;
+                }
+            } else if (nmiState == kLocked && aboutPage) {
+                if (kAboutPages > 1 && (pressed & (input::LEFT | input::RIGHT))) {
+                    const u8 cur  = aboutWant;
+                    const u8 next = (pressed & input::RIGHT) ? (cur + 1 < kAboutPages ? cur + 1 : cur)
+                                                             : (cur ? cur - 1 : 0);
+                    if (next != cur) {
+                        aboutWant = next;   // drawn by ::nmi_handler_locked
+                        ui::impl::PostSfx(sfx::selectnext);
+                    }
+                } else if (pressed & input::B) {
+                    ui::impl::PostSfx(sfx::deselect);
+                    nmiState = kLockAnimReverse;
                 }
             } else if (nmiState == kLocked) {
                 bool clickPosted = false;
@@ -829,6 +874,7 @@ namespace title {
 
         gen::options::Make();
         gen::title::Make();
+        gen::about::Make();
         gen::gameOptions::Make();
 
         saveData.config = cfg;
@@ -856,6 +902,7 @@ namespace title {
         ParkStandingSprites();
         InitTitleScreen();
         DrawOptionsPanel();
+        DrawAboutPage(aboutShown);
 
         if (canvasEntered) SelectFocusedComponent();
         else               PlaceOptionsCorners();
@@ -897,7 +944,10 @@ namespace title {
 
         if constexpr (kUiOnOwnPanel) {
             ClearUiBand();
-            DrawOptionsPanel();
+            if (aboutPage) DrawAboutPage(0);   // already in the options bank
+            else           DrawOptionsPanel();
+        } else if (aboutPage && aboutShown != 0) {
+            DrawAboutPage(0);   // left on a later page last time; the screen is still black
         }
 
         lockAnimScanline = static_cast<u16>(SplitRow()) << 3;
@@ -908,7 +958,7 @@ namespace title {
 
         if constexpr (kUiOnOwnPanel) {
             lockAnimScanline = 0;
-            PlaceOptionsCorners();
+            if (!aboutPage) PlaceOptionsCorners();
             nmiState = kLocked;
             return;
         }
@@ -924,11 +974,11 @@ namespace title {
         lockAnimScanline = lockAnimScanline > step
             ? static_cast<u16>(lockAnimScanline - step) : 0;
 
-        ppu::SetScroll({0, PreviewScrollYForPixels(lockAnimScanline)});
+        ppu::SetScroll({PageScrollX(), PreviewScrollYForPixels(lockAnimScanline)});
         BankMenuTiles();
 
         if (lockAnimScanline == 0) {
-            PlaceOptionsCorners();
+            if (!aboutPage) PlaceOptionsCorners();
             nmiState = kLocked;
         }
     }
@@ -938,6 +988,7 @@ namespace title {
         ui::impl::AnimateCorners();
         SpendCanvasInput();
         SpendCanvasClick();
+        if (aboutPage && aboutWant != aboutShown) DrawAboutPage(aboutWant);
         oam::RefreshSprites(OAMBuffer);
 
         if constexpr (kUiOnOwnPanel) {
@@ -947,7 +998,7 @@ namespace title {
             return;
         }
 
-        ppu::SetScroll({0, PreviewScrollYForPixels(0)});
+        ppu::SetScroll({PageScrollX(), PreviewScrollYForPixels(0)});
 
         BankMenuTiles();
     }
@@ -972,7 +1023,7 @@ namespace title {
             return;
         }
 
-        ppu::SetScroll({0, PreviewScrollYForPixels(lockAnimScanline)});
+        ppu::SetScroll({PageScrollX(), PreviewScrollYForPixels(lockAnimScanline)});
         BankMenuTiles();
     }
 
@@ -994,6 +1045,7 @@ namespace title {
         ArmSplitIRQ();
 
         if (!stillFading) {
+            aboutPage = false;
             optionsLocked = false;
             nmiState = kIdle;
         }

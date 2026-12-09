@@ -90,6 +90,25 @@
                     "hideRegions": [
                     ],
                     "hideTargets": [
+                    ],
+                    "kind": "ctTextBox",
+                    "name": "[CT] About",
+                    "posXExpr": "NewGame.pos.x",
+                    "posYExpr": "NewGame.pos.y + 3",
+                    "provideErasing": true,
+                    "sizeHExpr": "1",
+                    "sizeWExpr": "5",
+                    "splitter": " ",
+                    "text": "ABOUT"
+                },
+                {
+                    "align": 0,
+                    "charmapOverride": "",
+                    "children": [
+                    ],
+                    "hideRegions": [
+                    ],
+                    "hideTargets": [
                         "NES",
                         "GBA",
                         "GCN",
@@ -103,7 +122,7 @@
                     "kind": "ctTextBox",
                     "name": "[CT] Quit",
                     "posXExpr": "NewGame.pos.x",
-                    "posYExpr": "NewGame.pos.y + 3",
+                    "posYExpr": "NewGame.pos.y + 4",
                     "provideErasing": true,
                     "sizeHExpr": "1",
                     "sizeWExpr": "4",

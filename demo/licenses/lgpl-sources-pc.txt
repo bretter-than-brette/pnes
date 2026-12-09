@@ -1,0 +1,1 @@
+libusb and alsa-lib are licensed under the GNU Lesser General Public License version 2.1, reproduced below. Their source code is available from https://github.com/libusb/libusb and https://github.com/alsa-project/alsa-lib.

@@ -1,0 +1,547 @@
+{
+    "bss_prefix": "SYSMEM",
+    "charmap": "generic",
+    "data_prefix": "OPTIONS_DATA",
+    "linker_prefix": "OPTIONS",
+    "nodes": [
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "Wii",
+                "Wii U",
+                "3DS",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] aboutDS_0_0",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 30 ) >> 1 )",
+            "posYExpr": "30 + 1",
+            "provideErasing": true,
+            "sizeHExpr": "1",
+            "sizeWExpr": "30",
+            "splitter": " ",
+            "text": "MAXMOD"
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "Wii",
+                "Wii U",
+                "3DS",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] aboutDS_0_1",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 30 ) >> 1 )",
+            "posYExpr": "30 + 2",
+            "provideErasing": true,
+            "sizeHExpr": "2",
+            "sizeWExpr": "30",
+            "splitter": " ",
+            "text": "COPYRIGHT (C) 2008, MUKUNDA JOHNSON (MUKUNDA@MAXMOD.ORG)"
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "Wii",
+                "Wii U",
+                "3DS",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] aboutDS_0_2",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 30 ) >> 1 )",
+            "posYExpr": "30 + 5",
+            "provideErasing": true,
+            "sizeHExpr": "8",
+            "sizeWExpr": "30",
+            "splitter": " ",
+            "text": "PERMISSION TO USE, COPY, MODIFY, AND/OR DISTRIBUTE THIS SOFTWARE FOR ANY PURPOSE WITH OR WITHOUT FEE IS HEREBY GRANTED, PROVIDED THAT THE ABOVE COPYRIGHT NOTICE AND THIS PERMISSION NOTICE APPEAR IN ALL COPIES."
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "Wii",
+                "Wii U",
+                "3DS",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] aboutDS_0_3",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 30 ) >> 1 )",
+            "posYExpr": "30 + 14",
+            "provideErasing": true,
+            "sizeHExpr": "3",
+            "sizeWExpr": "30",
+            "splitter": " ",
+            "text": "THE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO"
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "Wii",
+                "Wii U",
+                "3DS",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] aboutDS_0_n",
+            "posXExpr": "PANEL1_X + ( PANEL1_TX - 4 )",
+            "posYExpr": "30 + 17",
+            "provideErasing": true,
+            "sizeHExpr": "1",
+            "sizeWExpr": "3",
+            "splitter": " ",
+            "text": "1/4"
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "Wii",
+                "Wii U",
+                "3DS",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] aboutDS_1_0",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 30 ) >> 1 )",
+            "posYExpr": "30 + 1",
+            "provideErasing": true,
+            "sizeHExpr": "15",
+            "sizeWExpr": "30",
+            "splitter": " ",
+            "text": "THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE."
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "Wii",
+                "Wii U",
+                "3DS",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] aboutDS_1_n",
+            "posXExpr": "PANEL1_X + ( PANEL1_TX - 4 )",
+            "posYExpr": "30 + 17",
+            "provideErasing": true,
+            "sizeHExpr": "1",
+            "sizeWExpr": "3",
+            "splitter": " ",
+            "text": "2/4"
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "Wii",
+                "Wii U",
+                "3DS",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] aboutDS_2_0",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 30 ) >> 1 )",
+            "posYExpr": "30 + 1",
+            "provideErasing": true,
+            "sizeHExpr": "1",
+            "sizeWExpr": "30",
+            "splitter": " ",
+            "text": "ABOUT THIS SOFTWARE"
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "Wii",
+                "Wii U",
+                "3DS",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] aboutDS_2_1",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 30 ) >> 1 )",
+            "posYExpr": "30 + 2",
+            "provideErasing": true,
+            "sizeHExpr": "8",
+            "sizeWExpr": "30",
+            "splitter": " ",
+            "text": "LARGE LANGUAGE MODELS, INCLUDING CLAUDE, CHATGPT, GEMINI AND QWEN, WERE USED DURING DEVELOPMENT TO WRITE CODE FOR THIS GAME, FOR THE PNES LIBRARY IT IS BUILT ON, AND FOR ITS TOOLS: UITK, BLOBMAN AND ANIMATOR."
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "Wii",
+                "Wii U",
+                "3DS",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] aboutDS_2_2",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 30 ) >> 1 )",
+            "posYExpr": "30 + 11",
+            "provideErasing": true,
+            "sizeHExpr": "4",
+            "sizeWExpr": "30",
+            "splitter": " ",
+            "text": "AI HAS NOT BEEN USED IN DECISION MAKING, CREATIVE WRITING, AUDIO OR VISUAL DESIGN."
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "Wii",
+                "Wii U",
+                "3DS",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] aboutDS_2_n",
+            "posXExpr": "PANEL1_X + ( PANEL1_TX - 4 )",
+            "posYExpr": "30 + 17",
+            "provideErasing": true,
+            "sizeHExpr": "1",
+            "sizeWExpr": "3",
+            "splitter": " ",
+            "text": "3/4"
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "Wii",
+                "Wii U",
+                "3DS",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] aboutDS_3_0",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 30 ) >> 1 )",
+            "posYExpr": "30 + 1",
+            "provideErasing": true,
+            "sizeHExpr": "4",
+            "sizeWExpr": "30",
+            "splitter": " ",
+            "text": "ONLY THE NES AND PC VERSIONS OF PNES HAVE BEEN REVIEWED LINE BY LINE BY A PERSON. THE OTHER PLATFORMS' CODE HAS NOT."
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "Wii",
+                "Wii U",
+                "3DS",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] aboutDS_3_1",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 30 ) >> 1 )",
+            "posYExpr": "30 + 6",
+            "provideErasing": true,
+            "sizeHExpr": "5",
+            "sizeWExpr": "30",
+            "splitter": " ",
+            "text": "THIS SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND. SEE ITS LICENCE, THE MOZILLA PUBLIC LICENSE 2.0, FOR FULL TERMS."
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "Wii",
+                "Wii U",
+                "3DS",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] aboutDS_3_n",
+            "posXExpr": "PANEL1_X + ( PANEL1_TX - 4 )",
+            "posYExpr": "30 + 17",
+            "provideErasing": true,
+            "sizeHExpr": "1",
+            "sizeWExpr": "3",
+            "splitter": " ",
+            "text": "4/4"
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "DS",
+                "Wii",
+                "Wii U",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] about3DS_0_0",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 38 ) >> 1 )",
+            "posYExpr": "30 + 1",
+            "provideErasing": false,
+            "sizeHExpr": "1",
+            "sizeWExpr": "38",
+            "splitter": " ",
+            "text": "ABOUT THIS SOFTWARE"
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "DS",
+                "Wii",
+                "Wii U",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] about3DS_0_1",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 38 ) >> 1 )",
+            "posYExpr": "30 + 2",
+            "provideErasing": false,
+            "sizeHExpr": "6",
+            "sizeWExpr": "38",
+            "splitter": " ",
+            "text": "LARGE LANGUAGE MODELS, INCLUDING CLAUDE, CHATGPT, GEMINI AND QWEN, WERE USED DURING DEVELOPMENT TO WRITE CODE FOR THIS GAME, FOR THE PNES LIBRARY IT IS BUILT ON, AND FOR ITS TOOLS: UITK, BLOBMAN AND ANIMATOR."
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "DS",
+                "Wii",
+                "Wii U",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] about3DS_0_2",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 38 ) >> 1 )",
+            "posYExpr": "30 + 9",
+            "provideErasing": false,
+            "sizeHExpr": "3",
+            "sizeWExpr": "38",
+            "splitter": " ",
+            "text": "AI HAS NOT BEEN USED IN DECISION MAKING, CREATIVE WRITING, AUDIO OR VISUAL DESIGN."
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "DS",
+                "Wii",
+                "Wii U",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] about3DS_0_3",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 38 ) >> 1 )",
+            "posYExpr": "30 + 13",
+            "provideErasing": false,
+            "sizeHExpr": "4",
+            "sizeWExpr": "38",
+            "splitter": " ",
+            "text": "ONLY THE NES AND PC VERSIONS OF PNES HAVE BEEN REVIEWED LINE BY LINE BY A PERSON. THE OTHER PLATFORMS' CODE HAS NOT."
+        },
+        {
+            "align": 1,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideRegions": [
+            ],
+            "hideTargets": [
+                "NES",
+                "GBA",
+                "GCN",
+                "DS",
+                "Wii",
+                "Wii U",
+                "Switch",
+                "PSP",
+                "PC"
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] about3DS_0_4",
+            "posXExpr": "PANEL1_X + ( ( PANEL1_TX - 38 ) >> 1 )",
+            "posYExpr": "30 + 18",
+            "provideErasing": false,
+            "sizeHExpr": "4",
+            "sizeWExpr": "38",
+            "splitter": " ",
+            "text": "THIS SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND. SEE ITS LICENCE, THE MOZILLA PUBLIC LICENSE 2.0, FOR FULL TERMS."
+        }
+    ],
+    "quadrant": 0,
+    "region": "NTSC",
+    "showTileGrid": false,
+    "target": "DS",
+    "tileGridH": 1,
+    "tileGridW": 1,
+    "version": 1
+}

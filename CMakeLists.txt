@@ -255,6 +255,11 @@ else()
         "demo-gen CI artifact).")
 endif()
 
+# Ships next to every build's output (and inside the AppImage and Wii U title).
+# The same text closes the in-game ABOUT page; see demo/licenses/generate_about.py.
+set(DEMO_ABOUT_TXT ${CMAKE_BINARY_DIR}/ABOUT_THIS_SOFTWARE.txt)
+configure_file(${CMAKE_SOURCE_DIR}/demo/licenses/ai-disclosure.txt ${DEMO_ABOUT_TXT} COPYONLY)
+
 file(GLOB_RECURSE BLOBMAN_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tools/blobman/*.cpp)
 file(GLOB_RECURSE BLOBMAN_ART CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/chr/assets/*.chr)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -1556,6 +1561,7 @@ copied into the .wuhb content tree (mounted at /vol/content).")
                 COMMAND ${CMAKE_COMMAND} -E touch ${WUP_CONTENT}/.keep
                 COMMAND ${CMAKE_COMMAND} -E copy_directory
                         ${WIIU_CONTENT_DIR} ${WUP_CONTENT}
+                COMMAND ${CMAKE_COMMAND} -E copy ${DEMO_ABOUT_TXT} ${WUP_CONTENT}/ABOUT_THIS_SOFTWARE.txt
                 COMMAND ${CMAKE_COMMAND}
                         -DWUP_DIR=${WUP_DIR}
                         -DWUP_OUT=${WUP_OUT}
@@ -2557,6 +2563,8 @@ exec ./demo \"\$@\"
                             "${CMAKE_SOURCE_DIR}/demo/audio/sfx"    "${APPDIR}/usr/bin/sfx"
                     COMMAND ${CMAKE_COMMAND} -E copy
                             "${CMAKE_SOURCE_DIR}/LICENSE"     "${_APPDIR_LICENSES}/LICENSE"
+                    COMMAND ${CMAKE_COMMAND} -E copy
+                            "${DEMO_ABOUT_TXT}"               "${_APPDIR_LICENSES}/ABOUT_THIS_SOFTWARE.txt"
                     COMMAND ${CMAKE_COMMAND} -E copy
                             "${CMAKE_BINARY_DIR}/AppRun"      "${APPDIR}/AppRun"
                     COMMAND chmod +x "${APPDIR}/AppRun"

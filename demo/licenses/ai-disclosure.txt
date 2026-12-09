@@ -1,0 +1,7 @@
+Large language models, including Claude, ChatGPT, Gemini and Qwen, were used during development to write code for this game, for the pnes library it is built on, and for its tools: uitk, blobman and animator.
+
+AI has not been used in decision making, creative writing, audio or visual design.
+
+Only the NES and PC versions of pnes have been reviewed line by line by a person. The other platforms' code has not.
+
+This software is provided "as is", without warranty of any kind. See its licence, the Mozilla Public License 2.0, for full terms.
