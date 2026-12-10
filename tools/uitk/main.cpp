@@ -319,9 +319,28 @@ QVector<QTreeWidgetItem*> collectPrefixedItems(QTreeWidgetItem* node) {
     return result;
 }
 
+// Build configs listed beside the targets in "Hide on Target".
+constexpr char kBuildDebug[] = "Debug";
+constexpr char kBuildRelease[] = "Release";
+
+// The build being exported; empty in the editor, where Debug/Release hide nothing.
+QString g_exportBuild;
+
 bool isEffectivelyHidden(const QTreeWidgetItem* item, const QString& target) {
     for (const QTreeWidgetItem* n = item; n && isPrefixedItem(n); n = n->parent()) {
-        if (n->data(0, kHideTargetsRole).toStringList().contains(target)) return true;
+        const QStringList hidden = n->data(0, kHideTargetsRole).toStringList();
+        if (hidden.contains(target)) return true;
+        if (!g_exportBuild.isEmpty() && hidden.contains(g_exportBuild)) return true;
+    }
+    return false;
+}
+
+bool usesBuildHiding(const QTreeWidgetItem* node) {
+    for (int i = 0; i < node->childCount(); ++i) {
+        const QTreeWidgetItem* child = node->child(i);
+        const QStringList hidden = child->data(0, kHideTargetsRole).toStringList();
+        if (hidden.contains(kBuildDebug) || hidden.contains(kBuildRelease)) return true;
+        if (usesBuildHiding(child)) return true;
     }
     return false;
 }
@@ -1753,10 +1772,11 @@ QString genCanvasDecl(QTreeWidgetItem* canvasItem, const QString& target,
     return lines.join("\n") + "\n";
 }
 
-GeneratedFiles generateCode(QTreeWidgetItem* rootItem, const QString& target, int quadrant,
-                             const QString& linkerPrefix, const QString& bssPrefix, const QString& dataPrefix,
-                             const QString& charmap, const QString& specialInclude, bool bssSeparate,
-                             const QString& bssSymbolPrefix, const QString& sceneName) {
+GeneratedFiles generateCodeForBuild(QTreeWidgetItem* rootItem, const QString& target, int quadrant,
+                                     const QString& linkerPrefix, const QString& bssPrefix,
+                                     const QString& dataPrefix, const QString& charmap,
+                                     const QString& specialInclude, bool bssSeparate,
+                                     const QString& bssSymbolPrefix, const QString& sceneName) {
     const TargetGeometry geom = resolveGeometryForTarget(rootItem, target);
 
     // A page is max(32x30, viewport), as the runtime's plane is: PSP's is 60 wide.
@@ -1996,6 +2016,79 @@ GeneratedFiles generateCode(QTreeWidgetItem* rootItem, const QString& target, in
                        .arg(sceneName, target, bss.symbolPrefix, bssDecls.join("\n"));
         out.bssHasContent = true;
     }
+    return out;
+}
+
+// Line-diffs the release and debug outputs: shared lines stay plain, the rest
+// is gated so each build preprocesses back to exactly its own output.
+QString mergeBuilds(const QString& release, const QString& debug) {
+    if (release == debug) return release;
+    const QStringList a = release.split('\n');
+    const QStringList b = debug.split('\n');
+    const int n = a.size();
+    const int m = b.size();
+    std::vector<int> lcs(static_cast<size_t>(n + 1) * (m + 1), 0);
+    auto at = [&](int i, int j) -> int& { return lcs[static_cast<size_t>(i) * (m + 1) + j]; };
+    for (int i = n - 1; i >= 0; --i) {
+        for (int j = m - 1; j >= 0; --j) {
+            at(i, j) = (a[i] == b[j]) ? at(i + 1, j + 1) + 1 : std::max(at(i + 1, j), at(i, j + 1));
+        }
+    }
+
+    QStringList out;
+    QStringList relOnly;
+    QStringList dbgOnly;
+    auto flush = [&] {
+        if (!relOnly.isEmpty() && !dbgOnly.isEmpty()) {
+            out << "#ifdef NDEBUG" << relOnly << "#else" << dbgOnly << "#endif";
+        } else if (!relOnly.isEmpty()) {
+            out << "#ifdef NDEBUG" << relOnly << "#endif";
+        } else if (!dbgOnly.isEmpty()) {
+            out << "#ifndef NDEBUG" << dbgOnly << "#endif";
+        }
+        relOnly.clear();
+        dbgOnly.clear();
+    };
+    int i = 0;
+    int j = 0;
+    while (i < n || j < m) {
+        if (i < n && j < m && a[i] == b[j]) {
+            flush();
+            out << a[i];
+            ++i;
+            ++j;
+        } else if (j >= m || (i < n && at(i + 1, j) >= at(i, j + 1))) {
+            relOnly << a[i++];
+        } else {
+            dbgOnly << b[j++];
+        }
+    }
+    flush();
+    return out.join('\n');
+}
+
+GeneratedFiles generateCode(QTreeWidgetItem* rootItem, const QString& target, int quadrant,
+                             const QString& linkerPrefix, const QString& bssPrefix, const QString& dataPrefix,
+                             const QString& charmap, const QString& specialInclude, bool bssSeparate,
+                             const QString& bssSymbolPrefix, const QString& sceneName) {
+    auto gen = [&](const QString& build) {
+        g_exportBuild = build;
+        GeneratedFiles files = generateCodeForBuild(rootItem, target, quadrant, linkerPrefix, bssPrefix,
+                                                    dataPrefix, charmap, specialInclude, bssSeparate,
+                                                    bssSymbolPrefix, sceneName);
+        g_exportBuild.clear();
+        return files;
+    };
+    if (!usesBuildHiding(rootItem)) return gen(QString());
+
+    const GeneratedFiles rel = gen(kBuildRelease);
+    const GeneratedFiles dbg = gen(kBuildDebug);
+    GeneratedFiles out;
+    out.hpp = mergeBuilds(rel.hpp, dbg.hpp);
+    out.cpp = mergeBuilds(rel.cpp, dbg.cpp);
+    out.cppHasContent = rel.cppHasContent || dbg.cppHasContent;
+    out.bss = mergeBuilds(rel.bss, dbg.bss);
+    out.bssHasContent = rel.bssHasContent || dbg.bssHasContent;
     return out;
 }
 
@@ -2736,9 +2829,17 @@ Sidebar createSidebar(UitkMainWindow* window, int maxTilesX, int maxTilesY, doub
         action->setCheckable(true);
         hideTargetActions.push_back(action);
     }
+    hideTargetsMenu->addSeparator();
+    for (const char* build : {kBuildDebug, kBuildRelease}) {
+        QAction* action = hideTargetsMenu->addAction(build);
+        action->setCheckable(true);
+        hideTargetActions.push_back(action);
+    }
     hideTargetsButton->setMenu(hideTargetsMenu);
     hideTargetsButton->setToolTip("Hide this node (and its children) whenever the scene's current "
-                                   "Target is one of the checked platforms.");
+                                   "Target is one of the checked platforms.\n"
+                                   "Debug/Release gate its generated code behind #ifndef/#ifdef NDEBUG;\n"
+                                   "both checked emits nothing. The editor canvas ignores them.");
 
     auto updateHideButtonSummary = [](QPushButton* button, const QVector<QAction*>& actions) {
         QStringList checked;

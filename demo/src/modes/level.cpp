@@ -376,8 +376,15 @@ namespace demo::level {
 
     // --- Pause ---------------------------------------------------------------
     // The menu's options, in pause.uis order.
-    enum PauseChoice : u8 { kContinue, kRestart, kLeave };
-    static_assert(gen::pause::pauseOptions::nOptions == 3, "pause.uis's menu no longer matches PauseChoice");
+    enum PauseChoice : u8 {
+        kContinue, kRestart, kLeave,
+#ifndef NDEBUG
+        kToggleAirJump,   // debug only: flips debugAirJump and stays paused
+        kToggleNoclip,    // debug only: flips debugNoclip and stays paused
+#endif
+        kPauseChoices
+    };
+    static_assert(gen::pause::pauseOptions::nOptions == kPauseChoices, "pause.uis's menu no longer matches PauseChoice");
     static u8 pauseChoice;
 
     constexpr u8 kPauseArrowSlot = 0;   // every other sprite is parked while paused
@@ -466,6 +473,14 @@ namespace demo::level {
             }
             if (pressed & input::A) {
                 pauseChoice = gen::pause::pauseOptions::option;
+#ifndef NDEBUG
+                if (pauseChoice >= kToggleAirJump) {
+                    bool& flag = pauseChoice == kToggleAirJump ? debugAirJump : debugNoclip;
+                    flag = !flag;
+                    ui::impl::PostSfx(sfx::toggle);
+                    continue;
+                }
+#endif
                 break;
             }
             if (pressed & (input::UP | input::DOWN))

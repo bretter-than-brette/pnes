@@ -68,6 +68,42 @@
                     "sizeWExpr": "5",
                     "splitter": " ",
                     "text": "LEAVE LEVEL"
+                },
+                {
+                    "align": 0,
+                    "charmapOverride": "",
+                    "children": [
+                    ],
+                    "hideTargets": [
+                        "Release"
+                    ],
+                    "kind": "ctTextBox",
+                    "name": "[CT] debugAirJumpText",
+                    "posXExpr": "3",
+                    "posYExpr": "2",
+                    "provideErasing": false,
+                    "sizeHExpr": "3",
+                    "sizeWExpr": "6",
+                    "splitter": " ",
+                    "text": "TOGGLE AIR JUMP"
+                },
+                {
+                    "align": 0,
+                    "charmapOverride": "",
+                    "children": [
+                    ],
+                    "hideTargets": [
+                        "Release"
+                    ],
+                    "kind": "ctTextBox",
+                    "name": "[CT] debugNoclipText",
+                    "posXExpr": "debugAirJumpText.pos.x",
+                    "posYExpr": "debugAirJumpText.pos.y + debugAirJumpText.size.y + 1",
+                    "provideErasing": false,
+                    "sizeHExpr": "2",
+                    "sizeWExpr": "6",
+                    "splitter": " ",
+                    "text": "TOGGLE NOCLIP"
                 }
             ],
             "defaultOption": 0,

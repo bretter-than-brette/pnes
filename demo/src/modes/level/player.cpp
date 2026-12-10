@@ -60,6 +60,14 @@ constexpr auto kPlayerBox = Actor::ActorTypeMetadata[static_cast<size_t>(Actor::
 // Side slack: walls and rising heads may sink this far in; EdgePush shoves them back out.
 constexpr u8 kSlack = 2;
 
+// Every tile collision query the player makes; noclip answers them all "clear".
+AI static bool PlayerBlocked(const u16 px, const u16 py, const vec2<u8> dimensions, const bool collectBlocks) {
+#ifndef NDEBUG
+    if (debugNoclip) return false;
+#endif
+    return level::Blocked(px, py, dimensions, collectBlocks);
+}
+
 // Only cells the hitbox newly enters count, so a wedged player can fall or walk out.
 ACTORS static bool EntersSolidRow(const u16 tx, const u16 py, const i8 dy) {
     const u16 top = static_cast<u16>(py + kPlayerBox.collisionInsetY);
@@ -67,9 +75,9 @@ ACTORS static bool EntersSolidRow(const u16 tx, const u16 py, const i8 dy) {
     const u16 e1  = static_cast<u16>(e0 + dy);
     if (!((e0 ^ e1) >> 4)) return false;
     const u16 left = static_cast<u16>(tx + kPlayerBox.collisionInsetX);
-    if (dy > 0) return level::Blocked(left, e1, {kPlayerBox.collisionShape.x, 1}, false);   // landing: full width
-    return level::Blocked(static_cast<u16>(left + kSlack), e1,
-                          {static_cast<u8>(kPlayerBox.collisionShape.x - 2 * kSlack), 1}, false);
+    if (dy > 0) return PlayerBlocked(left, e1, {kPlayerBox.collisionShape.x, 1}, false);   // landing: full width
+    return PlayerBlocked(static_cast<u16>(left + kSlack), e1,
+                         {static_cast<u8>(kPlayerBox.collisionShape.x - 2 * kSlack), 1}, false);
 }
 
 ACTORS static bool EntersSolidCol(const u16 tx, const u16 py, const i8 dx) {
@@ -78,7 +86,7 @@ ACTORS static bool EntersSolidCol(const u16 tx, const u16 py, const i8 dx) {
                             : static_cast<u16>(left + kSlack);
     const u16 e1   = static_cast<u16>(e0 + dx);
     if (!((e0 ^ e1) >> 4)) return false;
-    return level::Blocked(e1, static_cast<u16>(py + kPlayerBox.collisionInsetY), {1, kPlayerBox.collisionShape.y}, false);
+    return PlayerBlocked(e1, static_cast<u16>(py + kPlayerBox.collisionInsetY), {1, kPlayerBox.collisionShape.y}, false);
 }
 
 ACTORS static void PushCoinVRAM(const CoinPick& pick) {
@@ -184,9 +192,9 @@ ACTORS static void ProcessMovement(Player* p, const vec2<i8> &moveForce, const u
 
 // Any side overlap pushes the player toward the clear side, at most kSlack px a frame.
 NI ACTORS static bool SideSolid(const Actor* self, const u8 dx) {
-    return level::Blocked(static_cast<u16>(ActorTX(self) + (kPlayerBox.collisionInsetX + dx)),
-                          static_cast<u16>(ActorPY(self) + kPlayerBox.collisionInsetY),
-                          {1, kPlayerBox.collisionShape.y}, false);
+    return PlayerBlocked(static_cast<u16>(ActorTX(self) + (kPlayerBox.collisionInsetX + dx)),
+                         static_cast<u16>(ActorPY(self) + kPlayerBox.collisionInsetY),
+                         {1, kPlayerBox.collisionShape.y}, false);
 }
 
 // Returns true when crushed: solid at both sides, or buried in one block with ground below.
@@ -195,8 +203,8 @@ NI ACTORS static bool EdgePush(Player* p) {
     constexpr u8 w = kPlayerBox.collisionShape.x;
     const u16 tx = ActorTX(self);
     const u16 py = ActorPY(self);
-    if (!level::Blocked(static_cast<u16>(tx + kPlayerBox.collisionInsetX), static_cast<u16>(py + kPlayerBox.collisionInsetY),
-                        kPlayerBox.collisionShape, false)) return false;   // the usual case: one lookup
+    if (!PlayerBlocked(static_cast<u16>(tx + kPlayerBox.collisionInsetX), static_cast<u16>(py + kPlayerBox.collisionInsetY),
+                       kPlayerBox.collisionShape, false)) return false;   // the usual case: one lookup
     const u8 lo = static_cast<u8>(static_cast<u8>(tx) + kPlayerBox.collisionInsetX) & 15;
     const bool left  = SideSolid(self, 0);
     const bool right = SideSolid(self, w - 1);
@@ -216,6 +224,13 @@ NI ACTORS static bool EdgePush(Player* p) {
     if ((self->moveForce.x < 0) != (push < 0)) self->moveForce.x = 0;   // stop driving into it
     ShiftX(p, push, static_cast<int>(self->worldSpace.x & ~7) + push * 8);
     return false;
+}
+
+AI static bool CanJump(const bool grounded) {
+#ifndef NDEBUG
+    if (debugAirJump) return true;
+#endif
+    return grounded;
 }
 
 ACTORS void Player::Update() {
@@ -270,7 +285,7 @@ ACTORS void Player::Update() {
     }
     self->moveForce.x = vx;
 
-    if (grounded && (port & ~lastPort & input::A)) {
+    if (CanJump(grounded) && (port & ~lastPort & input::A)) {
         self->moveForce.y = static_cast<i8>(-(Abs(vx) > MaxWalk() ? RunJumpInit() : JumpInit()));
         yForce = 0;
         grounded = false;

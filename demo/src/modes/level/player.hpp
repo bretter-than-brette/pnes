@@ -86,6 +86,11 @@ AI constexpr i16 FallGravity() { return ByRegion(kFallGravityBase, kFallGravityP
 AI constexpr i8  MaxFall()     { return ByRegion(kMaxFallBase, kMaxFallPAL, kMaxFall30FPS, kMaxFall25FPS); }
 
 
+#ifndef NDEBUG
+inline bool debugAirJump;   // the pause menu's TOGGLE AIR JUMP: A jumps from anywhere
+inline bool debugNoclip;     // the pause menu's TOGGLE NOCLIP: tiles never block the player
+#endif
+
 struct Player {
     Actor actor;
     i16 xForce;    // horizontal acceleration remainder (1/256-subpixel/frame)

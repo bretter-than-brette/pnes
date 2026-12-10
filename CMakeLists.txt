@@ -745,13 +745,20 @@ FAMISTUDIO_CFG_SFX_STREAMS, so the two cannot disagree.")
         endforeach()
     endif()
 
+    # Measure the same build the ROM gets: NDEBUG follows the config's flags.
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" PASS1_CONFIG)
+    set(PASS1_NDEBUG)
+    if(CMAKE_CXX_FLAGS_${PASS1_CONFIG} MATCHES "-DNDEBUG")
+        set(PASS1_NDEBUG -DNDEBUG)
+    endif()
+
     set(PASS1_ELF ${CMAKE_BINARY_DIR}/demo_pass1.elf)
     add_custom_command(
             OUTPUT ${PASS1_ELF}
             COMMAND ${CMAKE_CXX_COMPILER}
             -std=gnu++23 -Wno-c23-extensions -x c++
             -include ${CMAKE_SOURCE_DIR}/demo/src/graphics/charmaps.hpp
-            -Os ${PLATFORM_DEFINE_FLAGS} ${DEMO_PLACEMENT_FLAGS} ${FAMISTUDIO_CFG_FLAGS} -DGEN_TARGET_DIR=nes -D${ORIENTATION} -DDYN_RUN_CAPACITY=${DYN_RUN_CAPACITY}
+            -Os ${PASS1_NDEBUG} ${PLATFORM_DEFINE_FLAGS} ${DEMO_PLACEMENT_FLAGS} ${FAMISTUDIO_CFG_FLAGS} -DGEN_TARGET_DIR=nes -D${ORIENTATION} -DDYN_RUN_CAPACITY=${DYN_RUN_CAPACITY}
             -mlto-zp=0
             -T ${TOPLEVEL_LD}
             -L${CMAKE_SOURCE_DIR}/src/nes/mappers
