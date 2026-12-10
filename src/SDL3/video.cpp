@@ -115,6 +115,10 @@ void WaitForPresent() {
 }   // namespace video
 
 void irq::init() {
+#ifdef TARGET_ANDROID
+    // AAudio defaults to 1024-frame callbacks (laggy SFX); 256 crackled on Waydroid.
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
         SDL_Log("SDL_Init failed: %s", SDL_GetError());
         return;

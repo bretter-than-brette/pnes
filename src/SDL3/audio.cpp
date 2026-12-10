@@ -257,12 +257,14 @@ void audio::SfxPlay(const u8 index, const u8 channel, const u8 atVolume) {
                 static_cast<unsigned>(index), sfxs[index].fp);
         return;
     }
+    SDL_LockAudioStream(sfx_stream);
     sfx_voices[channel] = {
         .pos    = sfx_info[index].offset,
         .end    = sfx_info[index].offset + sfx_info[index].length,
         .gain   = static_cast<float>(atVolume) / 255.0f,
         .active = true
     };
+    SDL_UnlockAudioStream(sfx_stream);
 }
 
 void audio::SfxSamplePlay(const u8 index) {
@@ -271,29 +273,35 @@ void audio::SfxSamplePlay(const u8 index) {
 
 void audio::SfxStop(const u8 channel) {
     if (channel >= N_SFX_VOICES) return;
+    SDL_LockAudioStream(sfx_stream);
     sfx_voices[channel].active = false;
     sfx_voices[channel].paused = false;
+    SDL_UnlockAudioStream(sfx_stream);
 }
 
 void audio::SfxPause(const u8 channel, const u8 pause) {
     if (channel >= N_SFX_VOICES) return;
+    SDL_LockAudioStream(sfx_stream);
     sfx_voices[channel].paused = pause != 0;
+    SDL_UnlockAudioStream(sfx_stream);
 }
 
 
-static void UpdateSfx() {
-    if (!sfx_stream) return;
-    constexpr int CHUNK_FLOATS = 2048;  // ~21ms at 48kHz/2ch
-
-    while (SDL_GetAudioStreamQueued(sfx_stream) <= static_cast<int>(CHUNK_FLOATS * sizeof(float) * 4)) {
+// Runs on the audio thread with the stream locked: mixes only what the device
+// asks for, so a new effect starts on the next callback instead of behind a queue.
+static void SDLCALL MixSfx(void *, SDL_AudioStream *stream, int additional, int) {
+    constexpr int CHUNK_FLOATS = 512;
+    while (additional > 0) {
         float mix[CHUNK_FLOATS] = {};
+        const int floats = SDL_min(additional / static_cast<int>(sizeof(float)), CHUNK_FLOATS) & ~1;
+        if (floats <= 0) break;
         bool any_active = false;
 
         for (auto &v : sfx_voices) {
             if (!v.active || v.paused) continue;
             any_active = true;
             const u32 avail = v.end - v.pos;
-            const u32 take = avail < static_cast<u32>(CHUNK_FLOATS) ? avail : static_cast<u32>(CHUNK_FLOATS);
+            const u32 take = avail < static_cast<u32>(floats) ? avail : static_cast<u32>(floats);
             const float *src = sfx_pcm_buffer + v.pos;
             const float gain = v.gain;
             for (u32 i = 0; i < take; i++) mix[i] += src[i] * gain;
@@ -302,7 +310,9 @@ static void UpdateSfx() {
         }
 
         if (!any_active) break;
-        SDL_PutAudioStreamData(sfx_stream, mix, sizeof(mix));
+        const int bytes = floats * static_cast<int>(sizeof(float));
+        SDL_PutAudioStreamData(stream, mix, bytes);
+        additional -= bytes;
     }
 }
 
@@ -326,7 +336,7 @@ static void OpenAudioStreams() {
     // A second stream for effects, so an effect never has to be mixed into the
     // music chunk and can start on the next device callback.
     sfx_stream = SDL_OpenAudioDeviceStream(
-        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+        SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, MixSfx, nullptr);
     if (!sfx_stream) {
         SDL_Log("AUDIO: SFX stream creation failed: %s", SDL_GetError());
         return;
@@ -364,8 +374,6 @@ void audio::Update() {
             }
         }
     }
-
-    UpdateSfx();
 }
 
 void audio::TrackPlay(const u8 index) {
