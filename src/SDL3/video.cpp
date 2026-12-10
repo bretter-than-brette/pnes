@@ -69,6 +69,12 @@ void WaitForPresent() {
             quit = 1;
             break;
 
+        // Android can drop the GL context while backgrounded; textures go with it.
+        case SDL_EVENT_RENDER_DEVICE_RESET:
+            if (bgTexture) SDL_DestroyTexture(bgTexture);
+            bgTexture = nullptr;
+            break;
+
         case SDL_EVENT_KEY_DOWN: {
                 const SDL_Keycode key = e.key.key;
 
@@ -117,6 +123,19 @@ void irq::init() {
     const SDL_DisplayID display = SDL_GetPrimaryDisplay();
     mode = SDL_GetCurrentDisplayMode(display);
 
+#ifdef TARGET_ANDROID
+    // The panel may still report portrait before the landscape lock applies.
+    static SDL_DisplayMode landscape;
+    if (mode) {
+        landscape = *mode;
+        if (landscape.h > landscape.w) {
+            landscape.w = mode->h;
+            landscape.h = mode->w;
+        }
+        mode = &landscape;
+    }
+#endif
+
 #ifdef LANDSCAPE
     scale = mode->h / 240;
 #endif
@@ -128,7 +147,14 @@ void irq::init() {
 
     emu::InitMemory(vram);
 
-    if (!SDL_CreateWindowAndRenderer(PROJECT_NAME, mode->w >> 1, mode->h >> 1, 0, &window, &renderer)) {
+#ifdef TARGET_ANDROID
+    constexpr SDL_WindowFlags window_flags = SDL_WINDOW_FULLSCREEN;
+    const int window_w = mode->w, window_h = mode->h;
+#else
+    constexpr SDL_WindowFlags window_flags = 0;
+    const int window_w = mode->w >> 1, window_h = mode->h >> 1;
+#endif
+    if (!SDL_CreateWindowAndRenderer(PROJECT_NAME, window_w, window_h, window_flags, &window, &renderer)) {
         SDL_Log("Window creation failed: %s", SDL_GetError());
         return;
     }

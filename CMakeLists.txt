@@ -15,6 +15,41 @@ include("${CMAKE_SOURCE_DIR}/local.cmake" OPTIONAL)
 # market a build is for is a property of the target, not of the machine.
 set(REGION "US")
 
+# Android: ANDROID_NDK from local.cmake, else the usual NDK env vars, else the
+# newest NDK under the SDK. Derived here like LLVM_MOS_SDK below.
+if(TARGET_PLATFORM STREQUAL "android" AND NOT EXISTS "${CMAKE_TOOLCHAIN_FILE}")
+    if(NOT ANDROID_NDK)
+        foreach(_ndk_env ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK)
+            if(DEFINED ENV{${_ndk_env}} AND EXISTS "$ENV{${_ndk_env}}")
+                set(ANDROID_NDK "$ENV{${_ndk_env}}")
+                break()
+            endif()
+        endforeach()
+    endif()
+    if(NOT ANDROID_NDK)
+        foreach(_sdk_env ANDROID_HOME ANDROID_SDK_ROOT)
+            if(DEFINED ENV{${_sdk_env}})
+                file(GLOB _sdk_ndks LIST_DIRECTORIES true "$ENV{${_sdk_env}}/ndk/*")
+                if(_sdk_ndks)
+                    list(SORT _sdk_ndks COMPARE NATURAL ORDER DESCENDING)
+                    list(GET _sdk_ndks 0 ANDROID_NDK)
+                    break()
+                endif()
+            endif()
+        endforeach()
+    endif()
+    if(NOT ANDROID_NDK OR NOT EXISTS "${ANDROID_NDK}/build/cmake/android.toolchain.cmake")
+        message(FATAL_ERROR
+            "Android build requires the NDK, but none was found. Set it in "
+            "local.cmake (copy local.cmake.example), e.g.\n"
+            "    set(ANDROID_NDK \"/opt/android-ndk\" CACHE PATH \"\" FORCE)\n"
+            "or set ANDROID_NDK_HOME. Or build in Docker: "
+            "docker compose run --rm build-android")
+    endif()
+    set(CMAKE_TOOLCHAIN_FILE "${ANDROID_NDK}/build/cmake/android.toolchain.cmake"
+        CACHE FILEPATH "Android NDK toolchain (derived from ANDROID_NDK)" FORCE)
+endif()
+
 if(TARGET_PLATFORM STREQUAL "nes" AND NOT CMAKE_TOOLCHAIN_FILE)
     if(NOT LLVM_MOS_SDK)
         message(FATAL_ERROR
@@ -2274,8 +2309,19 @@ else()
         set(PLATFORM_DEFINE TARGET_WINDOWS)
     elseif(TARGET_PLATFORM STREQUAL "linux")
         set(PLATFORM_DEFINE TARGET_LINUX)
+    elseif(TARGET_PLATFORM STREQUAL "android")
+        set(PLATFORM_DEFINE TARGET_ANDROID)
+        if(NOT ANDROID)
+            message(FATAL_ERROR
+                    "TARGET_PLATFORM=android needs the NDK toolchain: configure with "
+                    "-DCMAKE_TOOLCHAIN_FILE=<ndk>/build/cmake/android.toolchain.cmake "
+                    "(set ANDROID_NDK in local.cmake and the android-* presets do this).")
+        endif()
+        # CLion's compiler probe ignores CMAKE_<LANG>_COMPILER_TARGET; repeat it.
+        string(APPEND CMAKE_C_FLAGS   " --target=${CMAKE_C_COMPILER_TARGET}")
+        string(APPEND CMAKE_CXX_FLAGS " --target=${CMAKE_CXX_COMPILER_TARGET}")
     else()
-        message(FATAL_ERROR "Set -DTARGET_PLATFORM to one of: nes, win, mac, linux")
+        message(FATAL_ERROR "Set -DTARGET_PLATFORM to one of: nes, win, mac, linux, android")
     endif()
 
     if(TARGET_PLATFORM STREQUAL "mac" AND CMAKE_OSX_ARCHITECTURES MATCHES "arm64"
@@ -2417,7 +2463,13 @@ else()
     set_source_files_properties(${CMAKE_SOURCE_DIR}/demo/src/graphics/chr_rom.cpp
             PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/demo/chr/chr.bin")
 
-    add_executable(demo ${DEMO_SOURCES})
+    if(TARGET_PLATFORM STREQUAL "android")
+        # SDLActivity loads libmain.so and calls its exported SDL_main.
+        add_library(demo SHARED ${DEMO_SOURCES})
+        set_target_properties(demo PROPERTIES OUTPUT_NAME main)
+    else()
+        add_executable(demo ${DEMO_SOURCES})
+    endif()
     target_link_libraries(demo PRIVATE pnes)
 
     target_compile_definitions(demo PRIVATE "GEN_TARGET_DIR=${DEMO_TITLE_DIR}")
@@ -2436,17 +2488,44 @@ else()
         message(STATUS "IPO/LTO not supported by this toolchain: ${_ipo_err}")
     endif()
 
-    add_custom_command(TARGET demo POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${CMAKE_SOURCE_DIR}/demo/audio/tracks
-            $<TARGET_FILE_DIR:demo>/tracks
-    )
+    if(TARGET_PLATFORM STREQUAL "android")
+        # Stages this ABI's lib, SDL's Java glue and the audio assets where
+        # android/app/build.gradle picks them up. SDL_IOFromFile reads relative
+        # paths from the APK's assets, so "tracks/..." resolves unchanged.
+        set(PNES_ANDROID_STAGE "${CMAKE_SOURCE_DIR}/builds/android-stage"
+                CACHE PATH "Where android-* builds stage the APK inputs")
+        # Only what the game loads: no pc_audio.wav or NES engine sources.
+        file(GLOB PNES_ANDROID_TRACKS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/demo/audio/tracks/*.ogg")
+        file(GLOB PNES_ANDROID_SFX    CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/demo/audio/sfx/*.ogg")
+        add_custom_command(TARGET demo POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${PNES_ANDROID_STAGE}/jniLibs/${ANDROID_ABI}"
+                COMMAND ${CMAKE_STRIP} --strip-unneeded -o
+                        "${PNES_ANDROID_STAGE}/jniLibs/${ANDROID_ABI}/libmain.so" $<TARGET_FILE:demo>
+                COMMAND ${CMAKE_COMMAND} -E copy_directory
+                        "${sdl3_SOURCE_DIR}/android-project/app/src/main/java" "${PNES_ANDROID_STAGE}/java"
+                COMMAND ${CMAKE_COMMAND} -E rm -rf "${PNES_ANDROID_STAGE}/assets"
+                COMMAND ${CMAKE_COMMAND} -E make_directory
+                        "${PNES_ANDROID_STAGE}/assets/tracks" "${PNES_ANDROID_STAGE}/assets/sfx"
+                COMMAND ${CMAKE_COMMAND} -E copy ${PNES_ANDROID_TRACKS} "${PNES_ANDROID_STAGE}/assets/tracks"
+                COMMAND ${CMAKE_COMMAND} -E copy ${PNES_ANDROID_SFX} "${PNES_ANDROID_STAGE}/assets/sfx"
+                COMMAND ${CMAKE_COMMAND} -E copy
+                        "${CMAKE_SOURCE_DIR}/demo/demo.png" "${PNES_ANDROID_STAGE}/res/mipmap/ic_launcher.png"
+                COMMENT "Staging ${ANDROID_ABI} for the APK"
+                VERBATIM
+        )
+    else()
+        add_custom_command(TARGET demo POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_directory
+                ${CMAKE_SOURCE_DIR}/demo/audio/tracks
+                $<TARGET_FILE_DIR:demo>/tracks
+        )
 
-    add_custom_command(TARGET demo POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${CMAKE_SOURCE_DIR}/demo/audio/sfx
-            $<TARGET_FILE_DIR:demo>/sfx
-    )
+        add_custom_command(TARGET demo POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_directory
+                ${CMAKE_SOURCE_DIR}/demo/audio/sfx
+                $<TARGET_FILE_DIR:demo>/sfx
+        )
+    endif()
 
     set(_PNES_STRIP "${CMAKE_STRIP}")
     if(CMAKE_CXX_COMPILER_TARGET MATCHES "^aarch64-"
@@ -2457,7 +2536,7 @@ else()
         endif()
     endif()
 
-    if(_PNES_STRIP AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+    if(_PNES_STRIP AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT ANDROID)
         add_custom_command(TARGET demo POST_BUILD
                 COMMAND ${_PNES_STRIP} $<TARGET_FILE:demo>
                 COMMENT "Stripping demo executable"

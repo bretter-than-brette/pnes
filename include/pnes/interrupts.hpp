@@ -130,9 +130,16 @@ extern bool is50Hz;
 /// EnsureConsoleOnce() runs first, unconditionally rather than lazily from
 /// log(): tying it to the first log() call meant a run that never logged got no
 /// console even when it needed one.
+#ifdef TARGET_ANDROID
+// SDLActivity dlsym()s SDL_main out of libmain.so instead of calling main().
+#define PNES_ENTRY extern "C" __attribute__((visibility("default"))) int SDL_main(int, char **)
+#else
+#define PNES_ENTRY int main()
+#endif
+
 #define RESET                       \
 static void usr_main();         \
-int main(){                     \
+PNES_ENTRY{                     \
 ::tech::EnsureConsoleOnce();    \
 irq::init();         \
 ::video::is50Hz = ::video::DetectRefresh(); \

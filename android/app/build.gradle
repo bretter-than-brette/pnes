@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Filled by the android-* presets' POST_BUILD step (CMakeLists.txt).
+def stage = file("${rootDir}/../builds/android-stage")
+
+// Output under builds/ with every other target, not in the source tree.
+layout.buildDirectory = file("${rootDir}/../builds/android-gradle/app")
+
+android {
+    namespace = 'io.github.brette0.pnes'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.brette0.pnes'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    sourceSets.main {
+        java.srcDirs += "${stage}/java"
+        jniLibs.srcDirs = ["${stage}/jniLibs"]
+        assets.srcDirs = ["${stage}/assets"]
+        res.srcDirs += "${stage}/res"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Debug key so the APK installs straight onto a device/Waydroid.
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError = false
+    }
+}
+
+tasks.register('checkStage') {
+    doLast {
+        if (!file("${stage}/jniLibs").isDirectory()) {
+            throw new GradleException("${stage} is empty: build an android-* CMake preset first.")
+        }
+    }
+}
+preBuild.dependsOn checkStage

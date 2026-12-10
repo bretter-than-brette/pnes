@@ -22,7 +22,8 @@ using namespace br0::intsh;
 // up the same way a finger that is not touching does.
 #if defined(TARGET_NDS) || defined(TARGET_CTR) || defined(TARGET_NX)   \
  || defined(TARGET_WIIU)                                               \
- || defined(TARGET_LINUX) || defined(TARGET_MACOS) || defined(TARGET_WINDOWS)
+ || defined(TARGET_LINUX) || defined(TARGET_MACOS) || defined(TARGET_WINDOWS) \
+ || defined(TARGET_ANDROID)
 #define PNES_HAS_CLICK 1
 #endif
 

@@ -1,0 +1,51 @@
+# Android build image: NDK for libmain.so, SDK + Gradle to package the APK.
+# Host clang builds the configure-time tools (uitk, blobman, animator).
+FROM debian:trixie
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+ENV CC=clang
+ENV CXX=clang++
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        clang \
+        lld \
+        ninja-build \
+        git \
+        wget \
+        unzip \
+        ca-certificates \
+        python3 \
+        openjdk-21-jdk-headless \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG CMAKE_VERSION=4.3.3
+RUN wget -qO- https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz \
+        | tar -xz -C /opt \
+    && ln -s /opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin/cmake /usr/local/bin/cmake
+
+ENV ANDROID_HOME=/opt/android-sdk
+ARG CMDLINE_TOOLS=13114758
+RUN mkdir -p ${ANDROID_HOME}/cmdline-tools \
+    && wget -q https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS}_latest.zip -O /tmp/clt.zip \
+    && unzip -q /tmp/clt.zip -d ${ANDROID_HOME}/cmdline-tools \
+    && mv ${ANDROID_HOME}/cmdline-tools/cmdline-tools ${ANDROID_HOME}/cmdline-tools/latest \
+    && rm /tmp/clt.zip \
+    && yes | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null \
+    && ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0" > /dev/null \
+    && chmod -R a+rwX ${ANDROID_HOME}
+
+ARG NDK_VERSION=r29
+ENV ANDROID_NDK_HOME=/opt/android-ndk-${NDK_VERSION}
+RUN wget -q https://dl.google.com/android/repository/android-ndk-${NDK_VERSION}-linux.zip -O /tmp/ndk.zip \
+    && unzip -q /tmp/ndk.zip -d /opt \
+    && rm /tmp/ndk.zip
+
+ARG GRADLE_VERSION=8.12
+RUN wget -q https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip -O /tmp/gradle.zip \
+    && unzip -q /tmp/gradle.zip -d /opt \
+    && ln -s /opt/gradle-${GRADLE_VERSION}/bin/gradle /usr/local/bin/gradle \
+    && rm /tmp/gradle.zip
+
+WORKDIR /src

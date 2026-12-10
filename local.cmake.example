@@ -22,6 +22,12 @@ set(ORIENTATION "LANDSCAPE")
 # 6502 cross-compiler.
 set(LLVM_MOS_SDK "C:/llvm-mos" CACHE PATH "" FORCE)
 
+# Path to your Android NDK root (the directory holding build/cmake/). Only
+# needed for the android-* presets, and only if ANDROID_NDK_HOME isn't set and
+# no NDK sits under $ANDROID_HOME/ndk/. docker compose run --rm build-android
+# needs none of this.
+# set(ANDROID_NDK "/opt/android-ndk" CACHE PATH "" FORCE)
+
 # Path to your cc65 install (the directory that contains bin/ca65). Used by
 # the NES build to assemble the FamiStudio sound engine. Only required if
 # ca65 is not already on PATH.

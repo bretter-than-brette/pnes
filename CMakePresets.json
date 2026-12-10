@@ -219,6 +219,38 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
     },
     {
+      "name": "android-arm64-release",
+      "inherits": "_base",
+      "displayName": "Android (ARM64) (Release)",
+      "description": "Android libmain.so via the NDK, for phones. Requires the NDK: set ANDROID_NDK in local.cmake or ANDROID_NDK_HOME (or see docker/Dockerfile.android and compose.yml's build-android service, which also packages the APK). The POST_BUILD step stages the lib, SDL's Java glue and the audio assets into builds/android-stage for android/ (Gradle) to package.",
+      "cacheVariables": {
+        "TARGET_PLATFORM": "android",
+        "CMAKE_BUILD_TYPE": "Release",
+        "ANDROID_ABI": "arm64-v8a",
+        "ANDROID_PLATFORM": "android-24",
+        "ANDROID_STL": "c++_static"
+      }
+    },
+    {
+      "name": "android-arm64-debug",
+      "inherits": "android-arm64-release",
+      "displayName": "Android (ARM64) (Debug)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "android-x64-release",
+      "inherits": "android-arm64-release",
+      "displayName": "Android (x64) (Release)",
+      "description": "As android-arm64-release, for x86_64: Waydroid on a PC host and the emulator.",
+      "cacheVariables": { "ANDROID_ABI": "x86_64" }
+    },
+    {
+      "name": "android-x64-debug",
+      "inherits": "android-x64-release",
+      "displayName": "Android (x64) (Debug)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
       "name": "ctr-release",
       "inherits": "_base",
       "displayName": "3DS (Release)",

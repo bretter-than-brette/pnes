@@ -1,0 +1,16 @@
+// Packages what the android-* CMake presets stage into builds/android-stage;
+// no native build happens here. See docker/Dockerfile.android.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'pnes'
+include ':app'

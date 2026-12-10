@@ -276,3 +276,33 @@ services:
         cmake --preset "$$PRESET" -B "cmake-build-ci-$$PRESET" -DALTERNATIVE_NAMETABLE=1
         cmake --build "cmake-build-ci-$$PRESET" -j"$$(nproc)"
         echo "Built: cmake-build-ci-$$PRESET/EBOOT.BIN"
+
+  # Both ABIs: arm64 for phones, x86_64 for Waydroid/emulator. APK lands in
+  # builds/android-gradle/app/outputs/apk/release/, signed with the debug key.
+  build-android:
+    build:
+      context: docker
+      dockerfile: Dockerfile.android
+      network: host
+    image: pnes-android:trixie
+    network_mode: host
+    user: "${UID:-0}:${GID:-0}"
+    working_dir: /tmp/pnes
+    volumes:
+      - .:/tmp/pnes
+    environment:
+      PRESETS: ${PRESETS:-android-arm64-release android-x64-release}
+      HOME: /tmp
+      GRADLE_USER_HOME: /tmp/pnes/builds/android-gradle/home
+    command:
+      - bash
+      - -c
+      - |
+        set -euo pipefail
+        rm -rf builds/android-stage
+        for p in $$PRESETS; do
+          cmake --preset "$$p" -B "cmake-build-ci-$$p" -DALTERNATIVE_NAMETABLE=1
+          cmake --build "cmake-build-ci-$$p" -j"$$(nproc)"
+        done
+        gradle -p android --project-cache-dir builds/android-gradle/cache --no-daemon assembleRelease
+        echo "Built: builds/android-gradle/app/outputs/apk/release/app-release.apk"

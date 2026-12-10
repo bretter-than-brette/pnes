@@ -4105,7 +4105,7 @@ namespace about_pages {
             default: break;
         }
     }
-#elif defined(TARGET_LINUX) || defined(TARGET_WINDOWS) || defined(TARGET_MACOS)
+#elif defined(TARGET_LINUX) || defined(TARGET_WINDOWS) || defined(TARGET_MACOS) || defined(TARGET_ANDROID)
     inline constexpr u8 kPages = 40;
     inline AI void Draw(const u8 page) {
         switch (page) {
