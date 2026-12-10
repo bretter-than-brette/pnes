@@ -139,8 +139,46 @@ void SpinWait(const u8 c) {
         : "p"
     );
 }
+
+/// Exactly `c + 22` cycles for any c: 256-cycle blocks for the high byte,
+/// then the u8 delay for the low. Same assumptions as the u8 overload.
+inline AI
+void SpinWait(const u16 c) {
+    u8 lo = static_cast<u8>(c), hi = static_cast<u8>(c >> 8);
+    __asm__ volatile (
+        "inx\n"
+        "1:\n"
+        "dex\n"
+        "beq 4f\n"
+        "ldy #49\n"
+        "2:\n"
+        "dey\n"
+        "bne 2b\n"
+        "jmp 3f\n"   // 3-cycle pad: a block is 256
+        "3:\n"
+        "jmp 1b\n"
+        "4:\n"
+        "sec\n"
+        "5:\n"
+        "sbc #5\n"
+        "bcs 5b\n"
+        "adc #3\n"
+        "bcc 6f\n"
+        "lsr a\n"
+        "beq 7f\n"
+        "6:\n"
+        "lsr a\n"
+        "7:\n"
+        "bcs 8f\n"
+        "8:\n"
+        : "+a" (lo), "+x" (hi)
+        :
+        : "y", "p"
+    );
+}
 #else
 inline void SpinWait(const u8) {}
+inline void SpinWait(const u16) {}
 #endif
 } // namespace tech
 #else

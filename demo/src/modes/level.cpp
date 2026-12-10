@@ -64,6 +64,28 @@ namespace demo::level {
     static u8 wrapLatch, wrapVBlankLatch;
     static ppu::scroll_t wrapScroll;
 
+#ifdef TARGET_NES
+    // A wrap too close under the HUD split for its own IRQ: the HUD handler
+    // spins to it instead. wrapSpin is the SpinWait count; 0: no spin.
+    static u16 wrapSpin, nextWrapSpin;
+    // Cycles from the HUD's $2005 commit to the spin path's, less the spin.
+    // Counted off the disassembly: re-count if ApplyHudSplit's codegen changes.
+    constexpr u16 kWrapSpinOverhead = 220;
+    constexpr u8  kWrapSpinHiZero   = 4;    // a zero high byte takes the longer test
+    constexpr u8  kWrapSpinDelay    = 15;   // the spin commit's MidFrameScroll delay
+    // Spin when the wrap's IRQ latch would fall under 1.
+    FIXED static constexpr u8 WrapSpinMaxRows() {
+        return static_cast<u8>(kHudSplitRow - HudSplitMMC3() + 1 + SplitSlip());
+    }
+    // Fewer rows than the overhead covers; the slot copy takes those.
+    AI static constexpr u8 WrapSpinMinRows() { return ByRegion<u8>(2, 3); }
+    // Cycles a row: NTSC 341/3, PAL 341/3.2.
+    AI static u16 RowsToCycles(const u8 rows) {
+        return video::Is50Hz() ? static_cast<u16>((rows * 1705u + 8) / 16)
+                               : static_cast<u16>((rows * 341u + 1) / 3);
+    }
+#endif
+
     // Next frame's splits, built by the main loop; the vblank IRQ takes them
     // only once all are written (splitsReady), and keeps the last frame's otherwise.
     static ppu::scroll_t nextHudScroll, nextWrapScroll;
@@ -438,59 +460,63 @@ namespace demo::level {
     // The pause screen, then the level redrawn where it was: returns black,
     // rendering on, NMI on, ready for the chain to restart.
     static COLD NI void PauseScreen() {
-        SetNmi(QuietNmi);   // whole-plane writes: nothing in the NMI may touch the PPU
-        pIRQ = PauseIrq;
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400: the font
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr1Control);   // R1, PPU $1800: the arrow
-        ppu::PPUCTRL = (ppu::PPUCTRL & ~ppu::ctrl::SPRITE_SIZE) | ppu::ctrl::SPRITE_ADDR;   // 8x8 from $1000, as the title
-        oam::PopulateFromProvider(OAMBuffer, 0, oam::y, Clear, 64);
-        ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);
-        TickIfFramePassed();
-        gen::pause::Make();
-        {
-            cexpr(PNES_FIXED_VIEWPORT) Rect r = gen::pause::frame::rect;
-            ui::impl::DrawTextBox(gen::pause::frame::pos, r.size);
-        }
-        mmc3::CallInBlock<options_tag>([] { DrawPauseMenu(); });
-        ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::POLARITY;   // DrawTextBox leaves +32: Flush and palette writes need +1
-        SetNmi(PauseNmi);
-
-        PauseFade(false);
-
         u8 p1, p2;
-        input::PollControllers(&p1, &p2);
-        u8 held = static_cast<u8>(p1 | p2);   // the START that paused us is not a press
-        for (;;) {
-            SetupWait();
-            OAMBuffer[kPauseArrowSlot].x = static_cast<oam::oam_t>(pauseArrowX + ui::impl::SwayOffset(frameCounter));
-            input::PollControllers(&p1, &p2);
-            const u8 in = static_cast<u8>(p1 | p2);
-            const u8 pressed = static_cast<u8>(in & ~held);
-            held = in;
-            if (pressed & (input::B | input::START)) {   // a shortcut for CONTINUE
-                pauseChoice = kContinue;
-                break;
+        // The arrow borrows slot 0 from play; it gets it back as the menu closes.
+        SHADOW(OAMBuffer[kPauseArrowSlot].y, OAMBuffer[kPauseArrowSlot].tile,
+               OAMBuffer[kPauseArrowSlot].attributes, OAMBuffer[kPauseArrowSlot].x) {
+            SetNmi(QuietNmi);   // whole-plane writes: nothing in the NMI may touch the PPU
+            pIRQ = PauseIrq;
+            mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400: the font
+            mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr1Control);   // R1, PPU $1800: the arrow
+            ppu::PPUCTRL = (ppu::PPUCTRL & ~ppu::ctrl::SPRITE_SIZE) | ppu::ctrl::SPRITE_ADDR;   // 8x8 from $1000, as the title
+            oam::PopulateFromProvider(OAMBuffer, 0, oam::y, Clear, 64);
+            ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);
+            TickIfFramePassed();
+            gen::pause::Make();
+            {
+                cexpr(PNES_FIXED_VIEWPORT) Rect r = gen::pause::frame::rect;
+                ui::impl::DrawTextBox(gen::pause::frame::pos, r.size);
             }
-            if (pressed & input::A) {
-                pauseChoice = gen::pause::pauseOptions::option;
-#ifndef NDEBUG
-                if (pauseChoice >= kToggleAirJump) {
-                    bool& flag = pauseChoice == kToggleAirJump ? debugAirJump : debugNoclip;
-                    flag = !flag;
-                    ui::impl::PostSfx(sfx::toggle);
-                    continue;
-                }
-#endif
-                break;
-            }
-            if (pressed & (input::UP | input::DOWN))
-                mmc3::CallInBlock<options_tag>([pressed] { PauseMenuInput(pressed); });
-        }
-        // No effect for RESTART/LEAVE: one outlasts the fade, and nothing can cut it
-        // before the next screen draws unticked and holds its note.
-        if (pauseChoice == kContinue) ui::impl::PostSfx(sfx::deselect);   // played by the fade's first tick
+            mmc3::CallInBlock<options_tag>([] { DrawPauseMenu(); });
+            ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::POLARITY;   // DrawTextBox leaves +32: Flush and palette writes need +1
+            SetNmi(PauseNmi);
 
-        PauseFade(true);
+            PauseFade(false);
+
+            input::PollControllers(&p1, &p2);
+            u8 held = static_cast<u8>(p1 | p2);   // the START that paused us is not a press
+            for (;;) {
+                SetupWait();
+                OAMBuffer[kPauseArrowSlot].x = static_cast<oam::oam_t>(pauseArrowX + ui::impl::SwayOffset(frameCounter));
+                input::PollControllers(&p1, &p2);
+                const u8 in = static_cast<u8>(p1 | p2);
+                const u8 pressed = static_cast<u8>(in & ~held);
+                held = in;
+                if (pressed & (input::B | input::START)) {   // a shortcut for CONTINUE
+                    pauseChoice = kContinue;
+                    break;
+                }
+                if (pressed & input::A) {
+                    pauseChoice = gen::pause::pauseOptions::option;
+    #ifndef NDEBUG
+                    if (pauseChoice >= kToggleAirJump) {
+                        bool& flag = pauseChoice == kToggleAirJump ? debugAirJump : debugNoclip;
+                        flag = !flag;
+                        ui::impl::PostSfx(sfx::toggle);
+                        continue;
+                    }
+    #endif
+                    break;
+                }
+                if (pressed & (input::UP | input::DOWN))
+                    mmc3::CallInBlock<options_tag>([pressed] { PauseMenuInput(pressed); });
+            }
+            // No effect for RESTART/LEAVE: one outlasts the fade, and nothing can cut it
+            // before the next screen draws unticked and holds its note.
+            if (pauseChoice == kContinue) ui::impl::PostSfx(sfx::deselect);   // played by the fade's first tick
+
+            PauseFade(true);
+        }   // slot 0 restored: black, so nothing shows it
         CoinVRAMReset();   // nothing queued may land on the redraw or the next setup
 
         if (pauseChoice != kContinue) {   // left as death leaves it: rendering off, the level's NMI
@@ -634,11 +660,11 @@ namespace demo::level {
 
         constexpr u8 kFlipH = 0x40;
 
-        oam::PopulateFromProvider(OAMBuffer, 1, oam::y, SpriteY, kPlayerSprites);
-        oam::PopulateFromProvider(OAMBuffer, 1, oam::x, SpriteX, kPlayerSprites);
+        oam::PopulateFromProvider(OAMBuffer, 0, oam::y, SpriteY, kPlayerSprites);
+        oam::PopulateFromProvider(OAMBuffer, 0, oam::x, SpriteX, kPlayerSprites);
 
         {
-            oam::sprite_t* const pair  = &OAMBuffer[1];
+            oam::sprite_t* const pair  = &OAMBuffer[0];
             const u8*      const frame = player1.actor.animationFrame;
             if (player1.actor.horizontalFacingDir) {
                 pair[0].tile = frame[1];
@@ -655,9 +681,9 @@ namespace demo::level {
 
 #ifdef PLAYER2_SUPPORTED
         if (multiplayer) {
-            oam::PopulateFromProvider(OAMBuffer, 1 + kPlayerSprites, oam::y, SpriteY2, kPlayerSprites);
-            oam::PopulateFromProvider(OAMBuffer, 1 + kPlayerSprites, oam::x, SpriteX2, kPlayerSprites);
-            oam::sprite_t* const pair  = &OAMBuffer[1 + kPlayerSprites];
+            oam::PopulateFromProvider(OAMBuffer, kPlayerSprites, oam::y, SpriteY2, kPlayerSprites);
+            oam::PopulateFromProvider(OAMBuffer, kPlayerSprites, oam::x, SpriteX2, kPlayerSprites);
+            oam::sprite_t* const pair  = &OAMBuffer[kPlayerSprites];
             const u8*      const frame = player2.actor.animationFrame;
             if (player2.actor.horizontalFacingDir) {
                 pair[0].tile = frame[1];
@@ -688,6 +714,9 @@ namespace demo::level {
             wrapRow    = nextWrapRow;
             wrapLatch       = nextWrapLatch;
             wrapVBlankLatch = nextWrapVBlankLatch;
+#ifdef TARGET_NES
+            wrapSpin = nextWrapSpin;
+#endif
             splitsReady = false;
         }
         // No vblank wait: VBlankIrqRow times it. That needs one A12 clock a row, so
@@ -775,6 +804,16 @@ namespace demo::level {
         const u16 bottom = static_cast<u16>(kPlayfieldTop + PlayfieldPx());
         const u16 w      = static_cast<u16>(kPlayfieldTop + RingPx() - ringY);
         u16 row = 0;
+#ifdef TARGET_NES
+        u16 spin = 0;
+        const u16 gap = static_cast<u16>(w - kHudSplitRow);
+        if (w < bottom && gap >= WrapSpinMinRows() && gap <= WrapSpinMaxRows()) {
+            row  = w;
+            spin = static_cast<u16>(RowsToCycles(static_cast<u8>(gap)) - kWrapSpinOverhead);
+            if (spin < 256) spin = static_cast<u16>(spin - kWrapSpinHiZero);
+            nextWrapScroll = ppu::CartesianToScroll({.x = cameraX, .y = 0});
+        } else
+#endif
         if (w < bottom) {
             if (kWrapCopies && w <= kPlayfieldTop + kCopyBand) {
                 ringY = static_cast<u16>(ringY + PagePx());   // last slot's copy; hardware wraps on into the top
@@ -786,6 +825,9 @@ namespace demo::level {
         nextWrapRow   = row;
         nextWrapLatch       = WrapLatch(row);
         nextWrapVBlankLatch = static_cast<u8>(VBlankIrqRow() - row - SplitSlip());
+#ifdef TARGET_NES
+        nextWrapSpin = spin;
+#endif
         nextHudScroll = ppu::CartesianToScroll({.x = cameraX, .y = ringY});
         splitsReady   = true;   // last: the IRQ may land anywhere above
     }
@@ -809,6 +851,16 @@ namespace demo::level {
         ppu::EnableLayers(1 | 1 << kCoinLayer);   // the playfield: coins over the statics
 
         if (const u16 row = wrapRow) {
+#ifdef TARGET_NES
+            if (const u16 spin = wrapSpin) {   // too close for an IRQ: spin to it
+                tech::SpinWait(spin);
+                raster::MidFrameScroll(wrapScroll, kWrapSpinDelay, mmc3::chr3Control,
+                                       mmc3::BankOf<blob::staticLevelTiles::__lma>());
+                pIRQ = VBlankIrqHandler;
+                mmc3::ScheduleScanlineIRQ(wrapVBlankLatch, {.x = 0, .y = video::viewport_py()});
+                return;
+            }
+#endif
             pIRQ = WrapIrqHandler;
             mmc3::ScheduleScanlineIRQ(wrapLatch, {0, row});
             return;
