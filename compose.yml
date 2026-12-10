@@ -294,6 +294,8 @@ services:
       PRESETS: ${PRESETS:-android-arm64-release android-x64-release}
       HOME: /tmp
       GRADLE_USER_HOME: /tmp/pnes/builds/android-gradle/home
+      # Keeps the debug keystore between runs; a new key blocks app updates.
+      ANDROID_USER_HOME: /tmp/pnes/builds/android-gradle/android-user
     command:
       - bash
       - -c

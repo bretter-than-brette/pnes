@@ -45,7 +45,7 @@ std::vector<Node*> collectGeometryNodes(const Node& root) {
 }
 
 const StrList& targetNames() {
-    static const StrList names = {"NES", "GBA", "GCN", "DS", "Wii", "Wii U", "3DS", "Switch", "PSP", "PS2", "PC"};
+    static const StrList names = {"NES", "GBA", "GCN", "DS", "Wii", "Wii U", "3DS", "Switch", "PSP", "PS2", "PC", "Android"};
     return names;
 }
 

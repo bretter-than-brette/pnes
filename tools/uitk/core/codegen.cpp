@@ -46,7 +46,7 @@ constexpr int kNametableQuadH = 30;
 // Targets whose viewport size is not fixed at compile time -- "gamecube
 // onwards", except PSP, which keeps a fixed letterboxed panel. Everything NOT in
 // this set bakes a SingleChoice's member positions to constants.
-const std::set<std::string, std::less<>> kVariadicTargets{"GCN", "DS", "Wii", "Wii U", "3DS", "Switch", "PS2", "PC"};
+const std::set<std::string, std::less<>> kVariadicTargets{"GCN", "DS", "Wii", "Wii U", "3DS", "Switch", "PS2", "PC", "Android"};
 
 // The subset whose viewport is genuinely unknown until the game runs:
 // video::viewport_tx() resolves to an extern or a live SDL mode pointer there,
@@ -54,7 +54,7 @@ const std::set<std::string, std::less<>> kVariadicTargets{"GCN", "DS", "Wii", "W
 // `constexpr Rect` would not compile. Deliberately NOT the same split as
 // kVariadicTargets -- that one decides whether placement is EMITTED as a runtime
 // expression, this one whether the resulting Rect can be constexpr STORAGE.
-const std::set<std::string, std::less<>> kRuntimePosTargets{"GCN", "Wii", "Wii U", "PS2", "PC"};
+const std::set<std::string, std::less<>> kRuntimePosTargets{"GCN", "Wii", "Wii U", "PS2", "PC", "Android"};
 
 const char* boolLiteral(bool b) { return b ? "true" : "false"; }
 

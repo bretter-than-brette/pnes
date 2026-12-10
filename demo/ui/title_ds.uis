@@ -118,7 +118,8 @@
                         "3DS",
                         "Switch",
                         "PSP",
-                        "PS2"
+                        "PS2",
+                        "Android"
                     ],
                     "kind": "ctTextBox",
                     "name": "[CT] Quit",

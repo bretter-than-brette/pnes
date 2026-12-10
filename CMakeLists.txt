@@ -2311,6 +2311,7 @@ else()
         set(PLATFORM_DEFINE TARGET_LINUX)
     elseif(TARGET_PLATFORM STREQUAL "android")
         set(PLATFORM_DEFINE TARGET_ANDROID)
+        set(DEMO_TITLE_DIR android)
         if(NOT ANDROID)
             message(FATAL_ERROR
                     "TARGET_PLATFORM=android needs the NDK toolchain: configure with "

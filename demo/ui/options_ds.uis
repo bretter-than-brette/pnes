@@ -158,7 +158,8 @@
                                 "Switch",
                                 "PSP",
                                 "PS2",
-                                "PC"
+                                "PC",
+                                "Android"
                             ],
                             "kind": "ctTextBox",
                             "name": "[CT] enableWidescreenText",
@@ -185,7 +186,8 @@
                         "Switch",
                         "PSP",
                         "PS2",
-                        "PC"
+                        "PC",
+                        "Android"
                     ],
                     "kind": "button",
                     "name": "[B] enableWidescreenButton",

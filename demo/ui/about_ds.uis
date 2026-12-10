@@ -21,7 +21,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] aboutDS_0_0",
@@ -50,7 +51,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] aboutDS_0_1",
@@ -79,7 +81,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] aboutDS_0_2",
@@ -108,7 +111,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] aboutDS_0_3",
@@ -137,7 +141,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] aboutDS_0_n",
@@ -166,7 +171,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] aboutDS_1_0",
@@ -195,7 +201,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] aboutDS_1_n",
@@ -224,7 +231,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] aboutDS_2_0",
@@ -253,7 +261,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] aboutDS_2_1",
@@ -282,7 +291,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] aboutDS_2_2",
@@ -311,7 +321,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] aboutDS_2_n",
@@ -340,7 +351,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] aboutDS_3_0",
@@ -369,7 +381,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] aboutDS_3_1",
@@ -398,7 +411,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] aboutDS_3_n",
@@ -427,7 +441,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] about3DS_0_0",
@@ -456,7 +471,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] about3DS_0_1",
@@ -485,7 +501,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] about3DS_0_2",
@@ -514,7 +531,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] about3DS_0_3",
@@ -543,7 +561,8 @@
                 "Switch",
                 "PSP",
                 "PS2",
-                "PC"
+                "PC",
+                "Android"
             ],
             "kind": "ctTextBox",
             "name": "[CT] about3DS_0_4",

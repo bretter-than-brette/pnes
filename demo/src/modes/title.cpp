@@ -723,7 +723,7 @@ namespace title {
                             nmiState = kFadeToOptions;
                             break;
 
-#if defined(TARGET_MACOS) || defined(TARGET_WINDOWS) || defined(TARGET_LINUX) || defined(TARGET_ANDROID)
+#if defined(TARGET_MACOS) || defined(TARGET_WINDOWS) || defined(TARGET_LINUX)
                         case Quit:
                             quit = true;
                             return;
