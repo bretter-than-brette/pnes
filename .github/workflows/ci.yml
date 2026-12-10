@@ -38,13 +38,27 @@ jobs:
           cmake -S tools/uitk -B tools/uitk/build/ci
           cmake --build tools/uitk/build/ci -j"$(nproc)"
 
+      # Mirrors CMakeLists.txt's uitk-export: <name>_ds.uis is not its own scene,
+      # it overrides <name>'s DS and 3DS output.
       - name: Export demo/gen/<name>/*/<name>.hpp|.cpp for every demo/ui/*.uis
         run: |
+          set -euo pipefail
           for scene in demo/ui/*.uis; do
             name=$(basename "$scene" .uis)
+            [[ "$name" == *_ds ]] && continue
             tools/uitk/build/ci/uitk --export-all \
               --input "$scene" \
               --output "demo/gen/$name"
+            ds_scene="demo/ui/${name}_ds.uis"
+            if [[ -f "$ds_scene" ]]; then
+              for target in DS 3DS; do
+                tools/uitk/build/ci/uitk --export \
+                  --target "$target" \
+                  --name "$name" \
+                  --input "$ds_scene" \
+                  --output "demo/gen/$name"
+              done
+            fi
           done
 
       - uses: actions/upload-artifact@v7
