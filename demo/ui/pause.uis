@@ -30,7 +30,7 @@
                     "kind": "ctTextBox",
                     "name": "[CT] continueText",
                     "posXExpr": "(VIEWPORT_TX - this.size.x) >> 1",
-                    "posYExpr": "VIEWPORT_TX >> 2",
+                    "posYExpr": "VIEWPORT_TY >> 2",
                     "provideErasing": false,
                     "sizeHExpr": "1",
                     "sizeWExpr": "8",
