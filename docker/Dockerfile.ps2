@@ -1,8 +1,10 @@
 # PlayStation 2 build image (ps2sdk + gsKit).
 FROM ps2dev/ps2dev:latest
 
+# g++: a host compiler, for the tools/ exporters the configure step builds.
 RUN apk add --no-cache \
         bash \
+        g++ \
         cmake \
         ninja \
         git \

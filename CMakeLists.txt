@@ -131,8 +131,8 @@ endmacro()
 # Built through a nested cmake rather than add_subdirectory so it never goes
 # through this project's own toolchain: a nested invocation does not inherit
 # CMAKE_TOOLCHAIN_FILE, so uitk always configures against the host compiler.
-# Placed ahead of every project() call so find_package(Qt) searches the host
-# too. Without Qt it warns and uses whatever demo/gen/ already holds.
+# Only the Qt-free `uitk` exporter is built (UITK_GUI=OFF). Mandatory: none of
+# the generated code is in version control, so a host C++ compiler is required.
 set(_HOST_ENV_CXX "$ENV{CXX}")
 set(_HOST_ENV_CC "$ENV{CC}")
 enable_language(CXX)
@@ -155,104 +155,106 @@ macro(clear_nested_build_dir_on_generator_change dir)
         unset(_NESTED_CACHED_GENERATOR)
     endif()
 endmacro()
-find_package(Qt6 QUIET COMPONENTS Widgets)
-if(NOT Qt6Widgets_FOUND)
-    find_package(Qt5 QUIET COMPONENTS Widgets)
+
+# The host C++ compiler every nested tool build (uitk, blobman, animator) uses.
+if(_HOST_ENV_CXX)
+    set(PNES_HOST_CXX "${_HOST_ENV_CXX}")
+else()
+    find_program(PNES_HOST_CXX NAMES c++ g++ clang++ NO_CMAKE_FIND_ROOT_PATH)
+endif()
+if(NOT PNES_HOST_CXX)
+    message(FATAL_ERROR
+        "No host C++ compiler found (tried c++, g++, clang++; or set CXX). The "
+        "configure step builds tools/uitk, tools/blobman and tools/animator with "
+        "it to generate demo/gen/, demo/chr/chr.bin + chr.h and "
+        "demo/animations/gen/ -- none of those are in version control.")
 endif()
 
-if(Qt6Widgets_FOUND OR Qt5Widgets_FOUND)
-    file(GLOB_RECURSE UITK_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tools/uitk/*.cpp)
-    file(GLOB UITK_SCENE_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/ui/*.uis)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-                 ${UITK_SCENE_FILES}
-                 ${UITK_SOURCES}
-                 ${CMAKE_SOURCE_DIR}/tools/uitk/CMakeLists.txt)
-
-    if(_HOST_ENV_CXX)
-        set(ENV{CXX} "${_HOST_ENV_CXX}")
-    else()
-        unset(ENV{CXX})
-    endif()
-    if(_HOST_ENV_CC)
-        set(ENV{CC} "${_HOST_ENV_CC}")
-    else()
-        unset(ENV{CC})
-    endif()
-
-    clear_nested_build_dir_on_generator_change(${CMAKE_BINARY_DIR}/uitk-build)
-    execute_process(
-            COMMAND ${CMAKE_COMMAND} -S ${CMAKE_SOURCE_DIR}/tools/uitk -B ${CMAKE_BINARY_DIR}/uitk-build
-                    ${NESTED_HOST_CMAKE_ARGS}
-            RESULT_VARIABLE UITK_CONFIGURE_RESULT)
-    if(NOT UITK_CONFIGURE_RESULT EQUAL 0)
-        message(FATAL_ERROR "uitk: failed to configure tools/uitk (see output above).")
-    endif()
-    execute_process(
-            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}/uitk-build
-            RESULT_VARIABLE UITK_BUILD_RESULT)
-    if(NOT UITK_BUILD_RESULT EQUAL 0)
-        message(FATAL_ERROR "uitk: failed to build (see output above).")
-    endif()
-    set(UITK_DUAL_SCREEN_TARGETS DS 3DS)
-    foreach(UITK_SCENE_FILE ${UITK_SCENE_FILES})
-        get_filename_component(UITK_SCENE_NAME ${UITK_SCENE_FILE} NAME_WE)
-        if(UITK_SCENE_NAME MATCHES "_ds$")
-            continue()
-        endif()
-        execute_process(
-                COMMAND ${CMAKE_BINARY_DIR}/uitk-build/uitk --export-all
-                        --input ${UITK_SCENE_FILE}
-                        --output ${CMAKE_SOURCE_DIR}/demo/gen/${UITK_SCENE_NAME}
-                WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-                RESULT_VARIABLE UITK_EXPORT_RESULT)
-        if(NOT UITK_EXPORT_RESULT EQUAL 0)
-            message(FATAL_ERROR "uitk: export failed for ${UITK_SCENE_FILE} (see output above).")
-        endif()
-
-        set(UITK_SCENE_DS_FILE ${CMAKE_SOURCE_DIR}/demo/ui/${UITK_SCENE_NAME}_ds.uis)
-        if(EXISTS ${UITK_SCENE_DS_FILE})
-            foreach(UITK_DS_TARGET ${UITK_DUAL_SCREEN_TARGETS})
-                execute_process(
-                        COMMAND ${CMAKE_BINARY_DIR}/uitk-build/uitk --export
-                                --target ${UITK_DS_TARGET}
-                                --name ${UITK_SCENE_NAME}
-                                --input ${UITK_SCENE_DS_FILE}
-                                --output ${CMAKE_SOURCE_DIR}/demo/gen/${UITK_SCENE_NAME}
-                        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-                        RESULT_VARIABLE UITK_DS_EXPORT_RESULT)
-                if(NOT UITK_DS_EXPORT_RESULT EQUAL 0)
-                    message(FATAL_ERROR
-                            "uitk: export failed for ${UITK_SCENE_DS_FILE} "
-                            "(target ${UITK_DS_TARGET}) (see output above).")
-                endif()
-            endforeach()
-        endif()
-    endforeach()
-
-    if(_MOS_ENV_CXX)
-        set(ENV{CXX} "${_MOS_ENV_CXX}")
-    else()
-        unset(ENV{CXX})
-    endif()
-    if(_MOS_ENV_CC)
-        set(ENV{CC} "${_MOS_ENV_CC}")
-    else()
-        unset(ENV{CC})
-    endif()
-elseif(EXISTS ${CMAKE_SOURCE_DIR}/demo/gen/title AND EXISTS ${CMAKE_SOURCE_DIR}/demo/gen/gameOptions)
-    message(STATUS
-        "Qt Widgets not found; using whatever's already under demo/gen/ "
-        "instead of regenerating it from demo/ui/*.uis (e.g. a "
-        "downloaded demo-gen CI artifact, or an earlier Qt-equipped local "
-        "export). Install Qt6 (or Qt5) to keep it in sync here after "
-        "editing demo/ui/title.uis or demo/ui/gameOptions.uis locally.")
+if(_HOST_ENV_CXX)
+    set(ENV{CXX} "${_HOST_ENV_CXX}")
 else()
-    message(FATAL_ERROR
-        "Qt Widgets not found, and demo/gen/title/ or demo/gen/gameOptions/ "
-        "doesn't exist -- nothing to fall back to. Install Qt6 (or Qt5) so "
-        "this configure step can generate them from demo/ui/*.uis, or "
-        "populate demo/gen/ yourself first (e.g. download codegen-check's "
-        "demo-gen CI artifact).")
+    unset(ENV{CXX})
+endif()
+if(_HOST_ENV_CC)
+    set(ENV{CC} "${_HOST_ENV_CC}")
+else()
+    unset(ENV{CC})
+endif()
+
+file(GLOB_RECURSE UITK_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tools/uitk/core/*
+                                                 ${CMAKE_SOURCE_DIR}/tools/uitk/cli_main.cpp)
+file(GLOB UITK_SCENE_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/ui/*.uis)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             ${UITK_SCENE_FILES}
+             ${UITK_SOURCES}
+             ${CMAKE_SOURCE_DIR}/tools/uitk/CMakeLists.txt)
+
+clear_nested_build_dir_on_generator_change(${CMAKE_BINARY_DIR}/uitk-build)
+execute_process(
+        COMMAND ${CMAKE_COMMAND} -S ${CMAKE_SOURCE_DIR}/tools/uitk -B ${CMAKE_BINARY_DIR}/uitk-build
+                -DCMAKE_BUILD_TYPE=Release
+                -DCMAKE_CXX_COMPILER=${PNES_HOST_CXX}
+                -DUITK_GUI=OFF
+                ${NESTED_HOST_CMAKE_ARGS}
+        RESULT_VARIABLE UITK_CONFIGURE_RESULT
+        OUTPUT_QUIET)
+if(UITK_CONFIGURE_RESULT EQUAL 0)
+    execute_process(
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}/uitk-build --target uitk
+            RESULT_VARIABLE UITK_BUILD_RESULT
+            OUTPUT_QUIET)
+endif()
+if(NOT UITK_CONFIGURE_RESULT EQUAL 0 OR NOT UITK_BUILD_RESULT EQUAL 0)
+    message(FATAL_ERROR "uitk: tools/uitk failed to build with ${PNES_HOST_CXX} (see output above).")
+endif()
+
+set(UITK_DUAL_SCREEN_TARGETS DS 3DS)
+foreach(UITK_SCENE_FILE ${UITK_SCENE_FILES})
+    get_filename_component(UITK_SCENE_NAME ${UITK_SCENE_FILE} NAME_WE)
+    if(UITK_SCENE_NAME MATCHES "_ds$")
+        continue()
+    endif()
+    execute_process(
+            COMMAND ${CMAKE_BINARY_DIR}/uitk-build/uitk --export-all
+                    --input ${UITK_SCENE_FILE}
+                    --output ${CMAKE_SOURCE_DIR}/demo/gen/${UITK_SCENE_NAME}
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+            RESULT_VARIABLE UITK_EXPORT_RESULT
+            OUTPUT_QUIET)
+    if(NOT UITK_EXPORT_RESULT EQUAL 0)
+        message(FATAL_ERROR "uitk: export failed for ${UITK_SCENE_FILE} (see output above).")
+    endif()
+
+    set(UITK_SCENE_DS_FILE ${CMAKE_SOURCE_DIR}/demo/ui/${UITK_SCENE_NAME}_ds.uis)
+    if(EXISTS ${UITK_SCENE_DS_FILE})
+        foreach(UITK_DS_TARGET ${UITK_DUAL_SCREEN_TARGETS})
+            execute_process(
+                    COMMAND ${CMAKE_BINARY_DIR}/uitk-build/uitk --export
+                            --target ${UITK_DS_TARGET}
+                            --name ${UITK_SCENE_NAME}
+                            --input ${UITK_SCENE_DS_FILE}
+                            --output ${CMAKE_SOURCE_DIR}/demo/gen/${UITK_SCENE_NAME}
+                    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                    RESULT_VARIABLE UITK_DS_EXPORT_RESULT
+                    OUTPUT_QUIET)
+            if(NOT UITK_DS_EXPORT_RESULT EQUAL 0)
+                message(FATAL_ERROR
+                        "uitk: export failed for ${UITK_SCENE_DS_FILE} "
+                        "(target ${UITK_DS_TARGET}) (see output above).")
+            endif()
+        endforeach()
+    endif()
+endforeach()
+
+if(_MOS_ENV_CXX)
+    set(ENV{CXX} "${_MOS_ENV_CXX}")
+else()
+    unset(ENV{CXX})
+endif()
+if(_MOS_ENV_CC)
+    set(ENV{CC} "${_MOS_ENV_CC}")
+else()
+    unset(ENV{CC})
 endif()
 
 # Ships next to every build's output (and inside the AppImage and Wii U title).
@@ -269,12 +271,6 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
              ${CMAKE_SOURCE_DIR}/tools/blobman/CMakeLists.txt)
 
 if(_HOST_ENV_CXX)
-    set(BLOBMAN_HOST_CXX "${_HOST_ENV_CXX}")
-else()
-    find_program(BLOBMAN_HOST_CXX NAMES c++ g++ clang++ NO_CMAKE_FIND_ROOT_PATH)
-endif()
-
-if(_HOST_ENV_CXX)
     set(ENV{CXX} "${_HOST_ENV_CXX}")
 else()
     unset(ENV{CXX})
@@ -285,67 +281,41 @@ else()
     unset(ENV{CC})
 endif()
 
-if(BLOBMAN_HOST_CXX)
-    clear_nested_build_dir_on_generator_change(${CMAKE_BINARY_DIR}/blobman-build)
-    execute_process(
-            COMMAND ${CMAKE_COMMAND} -S ${CMAKE_SOURCE_DIR}/tools/blobman
-                                     -B ${CMAKE_BINARY_DIR}/blobman-build
-                                     -DCMAKE_BUILD_TYPE=Release
-                                     -DCMAKE_CXX_COMPILER=${BLOBMAN_HOST_CXX}
-                                     ${NESTED_HOST_CMAKE_ARGS}
-            RESULT_VARIABLE BLOBMAN_CONFIGURE_RESULT
-            OUTPUT_QUIET)
-else()
-    set(BLOBMAN_CONFIGURE_RESULT 1)
-endif()
-
+clear_nested_build_dir_on_generator_change(${CMAKE_BINARY_DIR}/blobman-build)
+execute_process(
+        COMMAND ${CMAKE_COMMAND} -S ${CMAKE_SOURCE_DIR}/tools/blobman
+                                 -B ${CMAKE_BINARY_DIR}/blobman-build
+                                 -DCMAKE_BUILD_TYPE=Release
+                                 -DCMAKE_CXX_COMPILER=${PNES_HOST_CXX}
+                                 ${NESTED_HOST_CMAKE_ARGS}
+        RESULT_VARIABLE BLOBMAN_CONFIGURE_RESULT
+        OUTPUT_QUIET)
 if(BLOBMAN_CONFIGURE_RESULT EQUAL 0)
     execute_process(
             COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}/blobman-build
             RESULT_VARIABLE BLOBMAN_BUILD_RESULT
             OUTPUT_QUIET)
-else()
-    set(BLOBMAN_BUILD_RESULT 1)
 endif()
-
-if(BLOBMAN_HOST_CXX)
-    set(BLOBMAN_FALLBACK_REASON "tools/blobman failed to build with ${BLOBMAN_HOST_CXX} (see the output above -- most often no system toml++ and no network to fetch it)")
-else()
-    set(BLOBMAN_FALLBACK_REASON "this image/host has no C++ compiler of its own, only a cross toolchain (expected on the PS2 build image, for one)")
-endif()
-
-if(BLOBMAN_BUILD_RESULT EQUAL 0)
-    execute_process(
-            COMMAND ${CMAKE_BINARY_DIR}/blobman-build/blobman
-                    -i config.toml -o chr.bin -l cpp -v
-            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/demo/chr
-            RESULT_VARIABLE BLOBMAN_PACK_RESULT)
-    if(NOT BLOBMAN_PACK_RESULT EQUAL 0)
-        message(FATAL_ERROR
-            "blobman: packing demo/chr/config.toml failed (see output above). "
-            "The manifest or the art under demo/chr/assets/ is the problem -- "
-            "this is not a toolchain fallback case, so it is fatal.")
-    endif()
-elseif(EXISTS ${CMAKE_SOURCE_DIR}/demo/chr/chr.bin AND EXISTS ${CMAKE_SOURCE_DIR}/demo/chr/chr.h)
-    message(STATUS
-        "blobman: ${BLOBMAN_FALLBACK_REASON}; using the committed "
-        "demo/chr/chr.bin + chr.h instead of repacking them from "
-        "demo/chr/config.toml. That is fine for a cross build -- the pair is "
-        "committed -- but edits to the manifest or to demo/chr/assets/ will "
-        "NOT be picked up here. Repack on a host with a C++20 compiler, or let "
-        "CI's blobman-check job catch the drift.")
-else()
+if(NOT BLOBMAN_CONFIGURE_RESULT EQUAL 0 OR NOT BLOBMAN_BUILD_RESULT EQUAL 0)
     message(FATAL_ERROR
-        "blobman: ${BLOBMAN_FALLBACK_REASON}, and demo/chr/chr.bin or chr.h is "
-        "missing -- nothing to fall back to. Either restore the committed pair "
-        "or give this host a C++20 compiler and a toml++ (system package or "
-        "network); nothing below can compile against a CHR ROM that is not "
-        "there.")
+        "blobman: tools/blobman failed to build with ${PNES_HOST_CXX} (see output "
+        "above -- most often no system toml++ and no network to fetch it).")
 endif()
 
-# animator-export -- the same arrangement as uitk-export above, for
-# demo/animations/*.anim. A separate target from the designer itself: no Qt, no
-# display server, so CI can run it.
+execute_process(
+        COMMAND ${CMAKE_BINARY_DIR}/blobman-build/blobman
+                -i config.toml -o chr.bin -l cpp -v
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/demo/chr
+        RESULT_VARIABLE BLOBMAN_PACK_RESULT)
+if(NOT BLOBMAN_PACK_RESULT EQUAL 0)
+    message(FATAL_ERROR
+        "blobman: packing demo/chr/config.toml failed (see output above). "
+        "The manifest or the art under demo/chr/assets/ is the problem.")
+endif()
+
+# animator export -- the same arrangement as uitk-export above, for
+# demo/animations/*.anim. tools/animator's `animator` is the headless exporter
+# (the designer is animator-qt): no Qt, no display server, so CI can run it.
 file(GLOB ANIMATOR_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tools/animator/*.cpp)
 file(GLOB ANIMATOR_PROJECTS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/animations/*.anim)
 file(GLOB_RECURSE ANIMATOR_METASPRITES CONFIGURE_DEPENDS
@@ -356,74 +326,44 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
              ${ANIMATOR_SOURCES}
              ${CMAKE_SOURCE_DIR}/tools/animator/CMakeLists.txt)
 
-if(BLOBMAN_HOST_CXX)
-    clear_nested_build_dir_on_generator_change(${CMAKE_BINARY_DIR}/animator-build)
-    execute_process(
-            COMMAND ${CMAKE_COMMAND} -S ${CMAKE_SOURCE_DIR}/tools/animator
-                                     -B ${CMAKE_BINARY_DIR}/animator-build
-                                     -DCMAKE_BUILD_TYPE=Release
-                                     -DCMAKE_CXX_COMPILER=${BLOBMAN_HOST_CXX}
-                                     -DANIMATOR_GUI=OFF
-                                     ${NESTED_HOST_CMAKE_ARGS}
-            RESULT_VARIABLE ANIMATOR_CONFIGURE_RESULT
-            OUTPUT_QUIET)
-else()
-    set(ANIMATOR_CONFIGURE_RESULT 1)
-endif()
-
+clear_nested_build_dir_on_generator_change(${CMAKE_BINARY_DIR}/animator-build)
+execute_process(
+        COMMAND ${CMAKE_COMMAND} -S ${CMAKE_SOURCE_DIR}/tools/animator
+                                 -B ${CMAKE_BINARY_DIR}/animator-build
+                                 -DCMAKE_BUILD_TYPE=Release
+                                 -DCMAKE_CXX_COMPILER=${PNES_HOST_CXX}
+                                 -DANIMATOR_GUI=OFF
+                                 ${NESTED_HOST_CMAKE_ARGS}
+        RESULT_VARIABLE ANIMATOR_CONFIGURE_RESULT
+        OUTPUT_QUIET)
 if(ANIMATOR_CONFIGURE_RESULT EQUAL 0)
     execute_process(
             COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}/animator-build
-                                     --target animator-export
+                                     --target animator
             RESULT_VARIABLE ANIMATOR_BUILD_RESULT
             OUTPUT_QUIET)
-else()
-    set(ANIMATOR_BUILD_RESULT 1)
 endif()
-
-if(BLOBMAN_HOST_CXX)
-    set(ANIMATOR_FALLBACK_REASON "tools/animator's exporter failed to build with ${BLOBMAN_HOST_CXX} (see the output above -- most often no system toml++ and no network to fetch it)")
-else()
-    set(ANIMATOR_FALLBACK_REASON "this image/host has no C++ compiler of its own, only a cross toolchain (expected on the PS2 build image, for one)")
-endif()
-
-file(GLOB ANIMATOR_COMMITTED_HEADERS ${CMAKE_SOURCE_DIR}/demo/animations/gen/*.hpp)
-
-if(ANIMATOR_BUILD_RESULT EQUAL 0)
-    foreach(ANIMATOR_PROJECT ${ANIMATOR_PROJECTS})
-        file(RELATIVE_PATH ANIMATOR_PROJECT_RELATIVE ${CMAKE_SOURCE_DIR} ${ANIMATOR_PROJECT})
-        execute_process(
-                COMMAND ${CMAKE_BINARY_DIR}/animator-build/animator-export
-                        -i ${ANIMATOR_PROJECT_RELATIVE}
-                        -o demo/animations/gen
-                WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-                RESULT_VARIABLE ANIMATOR_EXPORT_RESULT)
-        if(NOT ANIMATOR_EXPORT_RESULT EQUAL 0)
-            message(FATAL_ERROR
-                "animator: exporting ${ANIMATOR_PROJECT_RELATIVE} failed (see output "
-                "above). The project or demo/chr/config.toml is the problem -- most "
-                "often a sprite naming art the CHR layout no longer has -- so this is "
-                "not a toolchain fallback case, and it is fatal: the alternative is "
-                "compiling against animation data nobody can account for.")
-        endif()
-    endforeach()
-elseif(ANIMATOR_COMMITTED_HEADERS)
-    message(STATUS
-        "animator: ${ANIMATOR_FALLBACK_REASON}; using the committed "
-        "demo/animations/gen/*.hpp instead of re-exporting them from "
-        "demo/animations/animations.anim. That is fine for a cross build -- "
-        "they are committed -- but edits to the project, to a .msprite, or to "
-        "the CHR layout they resolve against will NOT be picked up here. "
-        "Re-export on a host with a C++23 compiler, or let CI's animator-check "
-        "job catch the drift.")
-else()
+if(NOT ANIMATOR_CONFIGURE_RESULT EQUAL 0 OR NOT ANIMATOR_BUILD_RESULT EQUAL 0)
     message(FATAL_ERROR
-        "animator: ${ANIMATOR_FALLBACK_REASON}, and demo/animations/gen/ holds no "
-        "generated headers -- nothing to fall back to. Either restore the "
-        "committed ones or give this host a C++23 compiler and a toml++ (system "
-        "package or network); demo/src reads its animation frames out of those "
-        "headers and cannot compile without them.")
+        "animator: tools/animator failed to build with ${PNES_HOST_CXX} (see output "
+        "above -- most often no system toml++ and no network to fetch it).")
 endif()
+
+foreach(ANIMATOR_PROJECT ${ANIMATOR_PROJECTS})
+    file(RELATIVE_PATH ANIMATOR_PROJECT_RELATIVE ${CMAKE_SOURCE_DIR} ${ANIMATOR_PROJECT})
+    execute_process(
+            COMMAND ${CMAKE_BINARY_DIR}/animator-build/animator
+                    -i ${ANIMATOR_PROJECT_RELATIVE}
+                    -o demo/animations/gen
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+            RESULT_VARIABLE ANIMATOR_EXPORT_RESULT)
+    if(NOT ANIMATOR_EXPORT_RESULT EQUAL 0)
+        message(FATAL_ERROR
+            "animator: exporting ${ANIMATOR_PROJECT_RELATIVE} failed (see output "
+            "above). The project or demo/chr/config.toml is the problem -- most "
+            "often a sprite naming art the CHR layout no longer has.")
+    endif()
+endforeach()
 
 if(_MOS_ENV_CXX)
     set(ENV{CXX} "${_MOS_ENV_CXX}")

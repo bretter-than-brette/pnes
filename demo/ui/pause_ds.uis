@@ -1,0 +1,144 @@
+{
+    "bss_prefix": "SYSMEM",
+    "bss_separate": false,
+    "bss_symbol_prefix": "",
+    "charmap": "generic",
+    "data_prefix": "OPTIONS_DATA",
+    "linker_prefix": "OPTIONS",
+    "nodes": [
+        {
+            "children": [
+            ],
+            "hideTargets": [
+            ],
+            "kind": "rect",
+            "name": "[R] frame",
+            "posXExpr": "PANEL1_X + 1",
+            "posYExpr": "PANEL1_Y + 1",
+            "sizeHExpr": "PANEL1_TY - 2",
+            "sizeWExpr": "PANEL1_TX - 2"
+        },
+        {
+            "children": [
+                {
+                    "align": 0,
+                    "charmapOverride": "",
+                    "children": [
+                    ],
+                    "hideTargets": [
+                    ],
+                    "kind": "ctTextBox",
+                    "name": "[CT] continueText",
+                    "posXExpr": "PANEL1_X + ((PANEL1_TX - this.size.x) >> 1)",
+                    "posYExpr": "PANEL1_Y + (PANEL1_TY >> 2)",
+                    "provideErasing": false,
+                    "sizeHExpr": "1",
+                    "sizeWExpr": "8",
+                    "splitter": " ",
+                    "text": "CONTINUE"
+                },
+                {
+                    "align": 1,
+                    "charmapOverride": "",
+                    "children": [
+                    ],
+                    "hideTargets": [
+                    ],
+                    "kind": "ctTextBox",
+                    "name": "[CT] restartLevelText",
+                    "posXExpr": "PANEL1_X + ((PANEL1_TX - this.size.x) >> 1)",
+                    "posYExpr": "PANEL1_Y + (PANEL1_TY >> 1)",
+                    "provideErasing": false,
+                    "sizeHExpr": "2",
+                    "sizeWExpr": "7",
+                    "splitter": " ",
+                    "text": "RESTART LEVEL"
+                },
+                {
+                    "align": 0,
+                    "charmapOverride": "",
+                    "children": [
+                    ],
+                    "hideTargets": [
+                    ],
+                    "kind": "ctTextBox",
+                    "name": "[CT] quitText",
+                    "posXExpr": "PANEL1_X + ((PANEL1_TX - this.size.x) >> 1)",
+                    "posYExpr": "PANEL1_Y + ((PANEL1_TY * 3) >> 2)",
+                    "provideErasing": false,
+                    "sizeHExpr": "2",
+                    "sizeWExpr": "5",
+                    "splitter": " ",
+                    "text": "LEAVE LEVEL"
+                },
+                {
+                    "align": 0,
+                    "charmapOverride": "",
+                    "children": [
+                    ],
+                    "hideTargets": [
+                        "Release"
+                    ],
+                    "kind": "ctTextBox",
+                    "name": "[CT] debugAirJumpText",
+                    "posXExpr": "PANEL1_X + 3",
+                    "posYExpr": "PANEL1_Y + 2",
+                    "provideErasing": false,
+                    "sizeHExpr": "3",
+                    "sizeWExpr": "6",
+                    "splitter": " ",
+                    "text": "TOGGLE AIR JUMP"
+                },
+                {
+                    "align": 0,
+                    "charmapOverride": "",
+                    "children": [
+                    ],
+                    "hideTargets": [
+                        "Release"
+                    ],
+                    "kind": "ctTextBox",
+                    "name": "[CT] debugNoclipText",
+                    "posXExpr": "debugAirJumpText.pos.x",
+                    "posYExpr": "debugAirJumpText.pos.y + debugAirJumpText.size.y + 1",
+                    "provideErasing": false,
+                    "sizeHExpr": "2",
+                    "sizeWExpr": "6",
+                    "splitter": " ",
+                    "text": "TOGGLE NOCLIP"
+                }
+            ],
+            "defaultOption": 0,
+            "hideTargets": [
+            ],
+            "kind": "singlechoice",
+            "name": "[SC] pauseOptions",
+            "provideBounds": false,
+            "vertical": true
+        },
+        {
+            "align": 0,
+            "charmapOverride": "",
+            "children": [
+            ],
+            "hideTargets": [
+            ],
+            "kind": "ctTextBox",
+            "name": "[CT] pauseText",
+            "posXExpr": "PANEL1_X + ((PANEL1_TX - this.size.x) >> 1)",
+            "posYExpr": "frame.pos.y + 1",
+            "provideErasing": false,
+            "sizeHExpr": "1",
+            "sizeWExpr": "5",
+            "splitter": " ",
+            "text": "PAUSE"
+        }
+    ],
+    "quadrant": 0,
+    "showTileGrid": true,
+    "special_include": "#include \"../../../src/save.hpp\"",
+    "target": "DS",
+    "tileGridH": 2,
+    "tileGridW": 2,
+    "version": 1
+}

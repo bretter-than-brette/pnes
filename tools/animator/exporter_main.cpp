@@ -1,6 +1,6 @@
 /**
  * @file exporter_main.cpp
- * @brief `animator-export`: exporter::run plus argv, with no Qt and no display
+ * @brief `animator`: exporter::run plus argv, with no Qt and no display
  *        server, which is the whole reason it is a target of its own.
  */
 #include "exporter.hpp"

@@ -2,8 +2,10 @@
 # sets PSPDEV; ffmpeg transcodes the music asset the EBOOT embeds.
 FROM pspdev/pspdev:latest
 
+# g++: a host compiler, for the tools/ exporters the configure step builds.
 RUN apk add --no-cache \
         bash \
+        g++ \
         cmake \
         ninja \
         git \

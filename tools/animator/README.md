@@ -14,9 +14,9 @@ cmake --build build
 
 Two targets come out of that:
 
-* `animator` -- the designer. Needs Qt6 (Qt5 also works) Widgets development
+* `animator-qt` -- the designer. Needs Qt6 (Qt5 also works) Widgets development
   packages.
-* `animator-export` -- the same export with no designer attached, built from
+* `animator` -- the same export with no designer attached, built from
   the pipeline's Qt-free half. **No Qt at all**, so it builds anywhere a C++23
   compiler and toml++ do.
 
@@ -26,14 +26,14 @@ fallback `tools/blobman` has. `-DANIMATOR_GUI=` picks what gets built: `AUTO`
 `ON` makes a missing Qt an error, `OFF` builds only the exporter.
 
 The root build does configure this directory, at configure time, to build and
-run `animator-export` -- see *Headless export* below.
+run `animator` -- see *Headless export* below.
 
 ### Usage
 
 ```
-animator [-t|--tall] [<project.anim> | <manifest.toml>]
-animator      -E|--export-all [-i <project.anim>] [-o <dir>] [-v]
-animator-export               [-i <project.anim>] [-o <dir>] [-v]
+animator-qt [-t|--tall] [<project.anim> | <manifest.toml>]
+animator-qt -E|--export-all [-i <project.anim>] [-o <dir>] [-v]
+animator                    [-i <project.anim>] [-o <dir>] [-v]
 ```
 
 The file is either a project (`.anim`) or a blobman manifest (`tools/blobman`,
@@ -42,7 +42,7 @@ Either can also be opened from the File menu. `-t`/`--tall` starts in 8x16 mode,
 which *View -> 8x16 Tiles* toggles; a project carries its own mode, so the flag
 does not apply to one.
 
-`-E`/`--export-all` exports instead of opening anything; `animator-export`
+`-E`/`--export-all` exports instead of opening anything; `animator`
 needs no switch to do that, since it is all it does.
 
 ### Current state
@@ -448,13 +448,13 @@ reason the `.msprite` stems are: one header would overwrite the other.
 The export is also a command line, and the same one either binary takes:
 
 ```
-animator-export -i <project.anim> -o <dir> [-v]
-animator --export-all -i <project.anim> -o <dir> [-v]
+animator -i <project.anim> -o <dir> [-v]
+animator-qt --export-all -i <project.anim> -o <dir> [-v]
 ```
 
 It writes what *Export All Headers* writes -- one header per metasprite, into
 `-o` (`gen/` beside the project if left out) -- and nothing else: no window is
-opened, no display server is needed, and `animator-export` does not even link
+opened, no display server is needed, and `animator` does not even link
 Qt. Every piece of the pipeline it drives (the manifest reader, the project
 format, the code generator) is deliberately Qt-free, which is what makes that
 possible; the designer runs the identical code, so a headless export and a
@@ -497,9 +497,9 @@ step nobody could tell had gone stale.
 ### In the build and in CI
 
 The root `CMakeLists.txt` runs this at **configure** time -- the
-`animator-export` step, beside the `uitk-export` and `blobman` ones -- so the
+`animator` step, beside the `uitk-export` and `blobman` ones -- so the
 generated headers are current before anything compiles against them. It
-configures this directory with `-DANIMATOR_GUI=OFF`, builds `animator-export`
+configures this directory with `-DANIMATOR_GUI=OFF`, builds `animator`
 and runs it once per project it finds -- the projects are globbed, so a new one
 needs no edit there. Every project file, every `.msprite` beside them and the
 animator's own sources are configure dependencies, so editing an animation
@@ -510,10 +510,7 @@ It sits *after* the blobman step deliberately: pattern bytes are resolved
 against the CHR layout, so the export has to see the manifest that was just
 packed.
 
-A host that cannot build the exporter -- no compiler of its own, no system
-toml++ and no network to fetch one, which is several of the cross-build images
--- gets a `STATUS` line and the committed headers instead, exactly as the
-blobman step falls back to the committed CHR pair. The generated headers are
-committed for that reason. CI's `animator-check` job is what catches them
-drifting: it builds the exporter, re-exports verbosely and diffs the result
-against what is committed.
+The step is mandatory. The generated headers are not in version control, so a
+host that cannot build the exporter -- no C++ compiler, or no system toml++ and
+no network to fetch one -- fails the configure with the reason, as the blobman
+and uitk steps do.

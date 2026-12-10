@@ -434,6 +434,11 @@ namespace demo::level {
         gen::pause::pauseOptions::Pass(pressed);
     }
 
+    // Selects the option under the pointer; the pause screen sits at scroll 0.
+    OPTIONS NI static bool PauseMenuClick(const vec2<u16> at) {
+        return gen::pause::pauseOptions::Click(at);
+    }
+
     // Entered on black with the splits stopped and NMI on; the screen is UL, scroll 0.
     static FIXED void PauseNmi() {
         if (palette::pending) {
@@ -496,7 +501,15 @@ namespace demo::level {
                     pauseChoice = kContinue;
                     break;
                 }
-                if (pressed & input::A) {
+                bool activate = (pressed & input::A) != 0;
+                if constexpr (input::has_click) {
+                    if (!activate && input::click.Down()) {   // a tap picks and confirms
+                        const auto [cx, cy] = input::click.Get();
+                        const vec2<u16> at{static_cast<u16>(cx >> 3), static_cast<u16>(cy >> 3)};
+                        activate = mmc3::CallInBlock<options_tag>([at] { return PauseMenuClick(at); });
+                    }
+                }
+                if (activate) {
                     pauseChoice = gen::pause::pauseOptions::option;
     #ifndef NDEBUG
                     if (pauseChoice >= kToggleAirJump) {

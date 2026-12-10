@@ -22,114 +22,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  codegen-check:
-    name: Codegen check (uitk export)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Qt
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y qt6-base-dev
-
-      - name: Build uitk
-        run: |
-          cmake -S tools/uitk -B tools/uitk/build/ci
-          cmake --build tools/uitk/build/ci -j"$(nproc)"
-
-      # Mirrors CMakeLists.txt's uitk-export: <name>_ds.uis is not its own scene,
-      # it overrides <name>'s DS and 3DS output.
-      - name: Export demo/gen/<name>/*/<name>.hpp|.cpp for every demo/ui/*.uis
-        run: |
-          set -euo pipefail
-          for scene in demo/ui/*.uis; do
-            name=$(basename "$scene" .uis)
-            [[ "$name" == *_ds ]] && continue
-            tools/uitk/build/ci/uitk --export-all \
-              --input "$scene" \
-              --output "demo/gen/$name"
-            ds_scene="demo/ui/${name}_ds.uis"
-            if [[ -f "$ds_scene" ]]; then
-              for target in DS 3DS; do
-                tools/uitk/build/ci/uitk --export \
-                  --target "$target" \
-                  --name "$name" \
-                  --input "$ds_scene" \
-                  --output "demo/gen/$name"
-              done
-            fi
-          done
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
-          if-no-files-found: error
-
-  blobman-check:
-    name: Blobman check (CHR pack)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Build blobman
-        run: |
-          cmake -S tools/blobman -B tools/blobman/build/ci -DCMAKE_BUILD_TYPE=Release
-          cmake --build tools/blobman/build/ci -j"$(nproc)"
-
-      - name: Repack demo/chr/chr.bin + chr.h
-        working-directory: demo/chr
-        run: ../../tools/blobman/build/ci/blobman -i config.toml -o chr.bin -l cpp -v
-
-      - name: Check the committed blob and header are in sync
-        run: |
-          if ! git diff --exit-code -- demo/chr/chr.bin demo/chr/chr.h; then
-            echo "::error::demo/chr/chr.bin or chr.h is out of date." \
-                 "Repack and commit: cd demo/chr && blobman -i config.toml -o chr.bin -l cpp -v"
-            exit 1
-          fi
-
-  animator-check:
-    name: Animator check (animation export)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Build animator-export
-        run: |
-          cmake -S tools/animator -B tools/animator/build/ci \
-            -DCMAKE_BUILD_TYPE=Release -DANIMATOR_GUI=OFF
-          cmake --build tools/animator/build/ci --target animator-export -j"$(nproc)"
-
-      - name: Re-export demo/animations/gen/*.hpp
-        run: |
-          for project in demo/animations/*.anim; do
-            tools/animator/build/ci/animator-export \
-              -i "$project" -o demo/animations/gen -v
-          done
-
-      - name: Check the committed animation headers are in sync
-        run: |
-          if ! git diff --exit-code -- demo/animations/gen; then
-            echo "::error::demo/animations/gen is out of date." \
-                 "Re-export and commit: animator-export -i demo/animations/animations.anim" \
-                 "-o demo/animations/gen -v (or File > Export All Headers in the designer)"
-            exit 1
-          fi
-
+  # Every job's CMake configure builds tools/uitk, tools/blobman and
+  # tools/animator with the host compiler and generates demo/gen,
+  # demo/chr/chr.bin + chr.h and demo/animations/gen -- none are in the repo.
   nes:
     name: NES (ROM)
-    needs: codegen-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Cache build tree
         uses: actions/cache@v5
@@ -149,16 +49,9 @@ jobs:
 
   gc:
     name: GameCube (.dol)
-    needs: codegen-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Cache build tree
         uses: actions/cache@v5
@@ -178,16 +71,9 @@ jobs:
 
   wii:
     name: Wii (.dol)
-    needs: codegen-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Cache build tree
         uses: actions/cache@v5
@@ -207,16 +93,9 @@ jobs:
 
   ctr:
     name: 3DS (.3dsx)
-    needs: codegen-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Cache build tree
         uses: actions/cache@v5
@@ -236,16 +115,9 @@ jobs:
 
   switch:
     name: Switch (.nro)
-    needs: codegen-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Cache build tree
         uses: actions/cache@v5
@@ -265,16 +137,9 @@ jobs:
 
   nds:
     name: Nintendo DS (.nds)
-    needs: codegen-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Cache build tree
         uses: actions/cache@v5
@@ -294,16 +159,9 @@ jobs:
 
   gba:
     name: Game Boy Advance (.gba)
-    needs: codegen-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Cache build tree
         uses: actions/cache@v5
@@ -323,16 +181,9 @@ jobs:
 
   psp:
     name: PlayStation Portable (EBOOT)
-    needs: codegen-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Cache build tree
         uses: actions/cache@v5
@@ -352,16 +203,9 @@ jobs:
 
   wiiu:
     name: Wii U (.rpx)
-    needs: codegen-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Cache build tree
         uses: actions/cache@v5
@@ -393,16 +237,9 @@ jobs:
 
   ps2:
     name: PlayStation 2 (.elf)
-    needs: codegen-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Cache build tree
         uses: actions/cache@v5
@@ -422,16 +259,9 @@ jobs:
 
   linux-x64:
     name: Linux (x64) (AppImage)
-    needs: codegen-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Cache build tree
         uses: actions/cache@v5
@@ -456,16 +286,9 @@ jobs:
 
   linux-x86:
     name: Linux (x86) (AppImage)
-    needs: codegen-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Cache build tree
         uses: actions/cache@v5
@@ -490,16 +313,9 @@ jobs:
 
   linux-arm64:
     name: Linux (ARM64) (AppImage)
-    needs: codegen-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Cache build tree
         uses: actions/cache@v5
@@ -524,16 +340,9 @@ jobs:
 
   mac-arm64:
     name: macOS (ARM64) (app)
-    needs: codegen-check
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Install build tools
         run: brew install ninja
@@ -561,16 +370,9 @@ jobs:
 
   mac-x64:
     name: macOS (x64) (app)
-    needs: codegen-check
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Install build tools
         run: brew install ninja
@@ -598,16 +400,9 @@ jobs:
 
   win-x64:
     name: Windows (x64) (exe)
-    needs: codegen-check
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Set up MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
@@ -643,16 +438,9 @@ jobs:
 
   win-x86:
     name: Windows (x86) (exe)
-    needs: codegen-check
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Set up MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
@@ -688,16 +476,9 @@ jobs:
 
   win-arm64:
     name: Windows (ARM64) (exe)
-    needs: codegen-check
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Download generated UI code
-        uses: actions/download-artifact@v7
-        with:
-          name: demo-gen
-          path: demo/gen
 
       - name: Set up MSVC environment
         uses: ilammy/msvc-dev-cmd@v1

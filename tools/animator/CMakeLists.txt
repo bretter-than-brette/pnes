@@ -38,23 +38,25 @@ if(NOT tomlplusplus_FOUND)
     FetchContent_MakeAvailable(tomlplusplus)
 endif()
 
-set(ANIMATOR_CORE_SOURCES
+# The pipeline's Qt-free half, shared by both executables.
+add_library(animator-core STATIC
         chr_table.cpp
         codegen.cpp
         exporter.cpp
         palette.cpp
         project.cpp
 )
+target_include_directories(animator-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(animator-core PUBLIC tomlplusplus::tomlplusplus)
+set_target_properties(animator-core PROPERTIES AUTOMOC OFF)
 
-add_executable(animator-export
-        exporter_main.cpp
-        ${ANIMATOR_CORE_SOURCES}
-)
-target_link_libraries(animator-export PRIVATE tomlplusplus::tomlplusplus)
-set_target_properties(animator-export PROPERTIES AUTOMOC OFF)
+# animator: the headless exporter. No Qt.
+add_executable(animator exporter_main.cpp)
+target_link_libraries(animator PRIVATE animator-core)
+set_target_properties(animator PROPERTIES AUTOMOC OFF)
 
 if(QT_FOUND)
-    add_executable(animator
+    add_executable(animator-qt
             main.cpp
             animation_preview.cpp
             frame_window.cpp
@@ -65,23 +67,22 @@ if(QT_FOUND)
             metasprite_page.cpp
             tile_canvas.cpp
             tile_image.cpp
-            ${ANIMATOR_CORE_SOURCES}
     )
-    target_link_libraries(animator PRIVATE
+    target_link_libraries(animator-qt PRIVATE
+            animator-core
             Qt${QT_VERSION_MAJOR}::Widgets
-            tomlplusplus::tomlplusplus
     )
 
     if(WIN32)
-        set_target_properties(animator PROPERTIES WIN32_EXECUTABLE TRUE)
+        set_target_properties(animator-qt PROPERTIES WIN32_EXECUTABLE TRUE)
     elseif(APPLE)
-        set_target_properties(animator PROPERTIES
+        set_target_properties(animator-qt PROPERTIES
                 MACOSX_BUNDLE TRUE
                 INSTALL_RPATH "@executable_path")
     endif()
 elseif(ANIMATOR_GUI STREQUAL "AUTO")
     message(STATUS
-            "animator: no Qt Widgets found -- building animator-export only. "
-            "Install Qt6 (or Qt5) for the designer GUI itself, or pass "
+            "animator: no Qt Widgets found -- building the animator exporter only. "
+            "Install Qt6 (or Qt5) for the animator-qt designer, or pass "
             "-DANIMATOR_GUI=ON to make a missing Qt an error instead.")
 endif()

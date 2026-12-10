@@ -58,6 +58,10 @@
 #include <QBrush>
 #include <QTabWidget>
 #include <QStackedWidget>
+#include "core/expr.hpp"
+#include "core/exporter.hpp"
+#include "core/resolve.hpp"
+#include "core/scene.hpp"
 #include <array>
 #include <map>
 #include <optional>
@@ -77,7 +81,6 @@ constexpr double kSidebarWidthPxAt1080p = 200.0;
 
 constexpr int kWindowChromeMarginPx = 60;
 
-QString g_sceneNameOverride;
 
 double tilePxForScreen(const QRect& screenGeometry) {
     return kTilePxAt1080p * (screenGeometry.height() / kReferenceHeight);
@@ -158,6 +161,9 @@ constexpr int kCanvasVerticalRole = Qt::UserRole + 25;
 constexpr int kSingleChoiceVerticalRole = Qt::UserRole + 26;
 constexpr int kSingleChoiceHasRectRole = Qt::UserRole + 27;
 constexpr int kSliderVerticalRole = Qt::UserRole + 28;
+
+constexpr int kGeomRoles[4] = {kPosXRole, kPosYRole, kSizeWRole, kSizeHRole};
+constexpr int kGeomExprRoles[4] = {kPosXExprRole, kPosYExprRole, kSizeWExprRole, kSizeHExprRole};
 constexpr char kCtTextBoxKind[] = "ctTextBox";
 constexpr char kRtTextBoxKind[] = "rtTextBox";
 constexpr char kNegSpaceKind[] = "negspace";
@@ -175,43 +181,22 @@ constexpr char kSliderPrefix[] = "[S] ";
 constexpr char kCanvasPrefix[] = "[C] ";
 constexpr char kRectPrefix[] = "[R] ";
 
-const QStringList kTargetNames = {"NES", "GBA", "GCN", "DS",     "Wii",
-                                   "Wii U", "3DS", "Switch", "PSP",  "PS2", "PC"};
-
+// Target tables live in uitk-core; these are the editor's QString views of them.
+const QStringList kTargetNames = [] {
+    QStringList names;
+    for (const std::string& t : uitk::targetNames()) names << QString::fromStdString(t);
+    return names;
+}();
 
 std::optional<std::pair<int, int>> viewportTilesForTarget(const QString& target) {
-    static const QHash<QString, std::pair<int, int>> kSizes{
-        {"NES", {32, 30}},    // hardware PPU, fixed 256x240
-        {"GBA", {30, 20}},    // 240x160 panel
-        {"GCN", {40, 30}},    // runtime TV width; 40 = a standard 640x480 NTSC mode
-        {"DS", {32, 48}},     // both 256x192 panels stacked: 256x384
-        {"Wii", {40, 30}},    // same runtime-TV path as GCN
-        {"Wii U", {52, 30}},  // widescreen, scaled to fill the panel
-        {"3DS", {50, 60}},    // 400x240 top over 320x240 bottom: 400x480
-        {"Switch", {52, 30}}, // widescreen, scaled to fill the panel
-        {"PSP", {60, 30}},    // 480x272 panel, letterboxed to 480x240
-        {"PS2", {40, 30}},    // runtime: 40 on a 4:3 TV, 52 on 16:9 (as Wii)
-    };
-    const auto it = kSizes.constFind(target);
-    if (it == kSizes.constEnd()) return std::nullopt;
-    return *it;
+    return uitk::viewportTilesForTarget(target.toStdString());
 }
 
-struct PanelTiles {
-    int x, y, tx, ty;
-};
-
-std::optional<PanelTiles> panel1TilesForTarget(const QString& target) {
-    static const QHash<QString, PanelTiles> kPanels{
-        {"DS", {0, 24, 32, 24}},    // 256x192 under a 256x192 top, in a 32x48 viewport
-        {"3DS", {5, 30, 40, 30}},   // 320x240 centred under a 400x240 top, in a 50x60 viewport
-    };
-    const auto it = kPanels.constFind(target);
-    if (it == kPanels.constEnd()) return std::nullopt;
-    return *it;
+std::optional<uitk::PanelTiles> panel1TilesForTarget(const QString& target) {
+    return uitk::panel1TilesForTarget(target.toStdString());
 }
 
-enum class TextAlign { Left = 0, Center = 1, Right = 2 };
+using TextAlign = uitk::TextAlign;
 
 QStringList wrapTextIntoRows(const QString& text, QChar splitter, int w) {
     const QStringList words = text.split(splitter);
@@ -320,322 +305,63 @@ QVector<QTreeWidgetItem*> collectPrefixedItems(QTreeWidgetItem* node) {
 }
 
 // Build configs listed beside the targets in "Hide on Target".
-constexpr char kBuildDebug[] = "Debug";
-constexpr char kBuildRelease[] = "Release";
+constexpr const char* kBuildDebug = uitk::kBuildDebug;
+constexpr const char* kBuildRelease = uitk::kBuildRelease;
 
-// The build being exported; empty in the editor, where Debug/Release hide nothing.
-QString g_exportBuild;
-
+// The editor's view: Debug/Release hide nothing until export.
 bool isEffectivelyHidden(const QTreeWidgetItem* item, const QString& target) {
     for (const QTreeWidgetItem* n = item; n && isPrefixedItem(n); n = n->parent()) {
-        const QStringList hidden = n->data(0, kHideTargetsRole).toStringList();
-        if (hidden.contains(target)) return true;
-        if (!g_exportBuild.isEmpty() && hidden.contains(g_exportBuild)) return true;
+        if (n->data(0, kHideTargetsRole).toStringList().contains(target)) return true;
     }
     return false;
 }
 
-bool usesBuildHiding(const QTreeWidgetItem* node) {
-    for (int i = 0; i < node->childCount(); ++i) {
-        const QTreeWidgetItem* child = node->child(i);
-        const QStringList hidden = child->data(0, kHideTargetsRole).toStringList();
-        if (hidden.contains(kBuildDebug) || hidden.contains(kBuildRelease)) return true;
-        if (usesBuildHiding(child)) return true;
-    }
-    return false;
+QString bareName(const QTreeWidgetItem* item) {
+    return item->text(0).mid(requiredPrefixFor(item).length());
 }
 
-QVector<QTreeWidgetItem*> singleChoiceMembers(const QTreeWidgetItem* scItem, const QString& target) {
-    QVector<QTreeWidgetItem*> result;
-    for (int i = 0; i < scItem->childCount(); ++i) {
-        QTreeWidgetItem* child = scItem->child(i);
-        if (isComponentItem(child) && !isEffectivelyHidden(child, target)) {
-            result.push_back(child);
-        }
+std::string toStd(const QString& s) { return s.toStdString(); }
+
+// The tree as uitk-core's plain model, for export.
+void appendSceneNode(uitk::Node& parent, const QTreeWidgetItem* item) {
+    auto node = std::make_unique<uitk::Node>();
+    uitk::Node& n = *node;
+    n.parent = &parent;
+    n.name = toStd(item->text(0));
+    const QString kind = item->data(0, kKindRole).toString();
+    if (kind == QLatin1String(kCtTextBoxKind)) n.kind = uitk::Kind::CtTextBox;
+    else if (kind == QLatin1String(kRtTextBoxKind)) n.kind = uitk::Kind::RtTextBox;
+    else if (kind == QLatin1String(kNegSpaceKind)) n.kind = uitk::Kind::NegSpace;
+    else if (kind == QLatin1String(kSingleChoiceKind)) n.kind = uitk::Kind::SingleChoice;
+    else if (kind == QLatin1String(kButtonKind)) n.kind = uitk::Kind::Button;
+    else if (kind == QLatin1String(kSliderKind)) n.kind = uitk::Kind::Slider;
+    else if (kind == QLatin1String(kCanvasKind)) n.kind = uitk::Kind::Canvas;
+    else if (kind == QLatin1String(kRectKind)) n.kind = uitk::Kind::Rect;
+
+    if (isGeometryItem(item)) {
+        n.geomExpr = {toStd(item->data(0, kPosXExprRole).toString()), toStd(item->data(0, kPosYExprRole).toString()),
+                      toStd(item->data(0, kSizeWExprRole).toString()), toStd(item->data(0, kSizeHExprRole).toString())};
     }
-    return result;
+    n.align = static_cast<uitk::TextAlign>(item->data(0, kAlignRole).toInt());
+    n.text = toStd(item->data(0, kTextContentRole).toString());
+    n.splitter = toStd(item->data(0, kSplitterRole).toString());
+    n.charmapOverride = toStd(item->data(0, kCharmapOverrideRole).toString());
+    n.provideErasing = item->data(0, kProvideErasingRole).toBool();
+    n.defaultEnabled = item->data(0, kButtonDefaultEnabledRole).toBool();
+    n.toggleable = item->data(0, kButtonToggleableRole).toBool();
+    n.hasBox = item->data(0, kButtonHasBoxRole).toBool();
+    n.sliderVertical = item->data(0, kSliderVerticalRole).toBool();
+    n.defaultOption = item->data(0, kDefaultOptionRole).toInt();
+    n.choiceVertical = item->data(0, kSingleChoiceVerticalRole).toBool();
+    n.provideBounds = item->data(0, kSingleChoiceHasRectRole).toBool();
+    n.canvasVertical = item->data(0, kCanvasVerticalRole).toBool();
+    if (isPrefixedItem(item)) {
+        for (const QString& t : item->data(0, kHideTargetsRole).toStringList()) n.hideTargets.push_back(toStd(t));
+    }
+    for (int i = 0; i < item->childCount(); ++i) appendSceneNode(n, item->child(i));
+    parent.children.push_back(std::move(node));
 }
 
-bool hasGeneratedPass(const QTreeWidgetItem* item, const QString& target) {
-    if (isSliderItem(item)) return true;
-    if (isButtonItem(item)) return item->data(0, kButtonToggleableRole).toBool();
-    return isSingleChoiceItem(item) && !singleChoiceMembers(item, target).isEmpty();
-}
-
-bool isCanvasComponent(const QTreeWidgetItem* item, const QString& target) {
-    const QTreeWidgetItem* parent = item ? item->parent() : nullptr;
-    while (parent && !isPrefixedItem(parent)) parent = parent->parent();
-    return parent && isCanvasItem(parent) && hasGeneratedPass(item, target);
-}
-
-QVector<QTreeWidgetItem*> canvasComponents(const QTreeWidgetItem* canvasItem, const QString& target) {
-    QVector<QTreeWidgetItem*> result;
-    std::function<void(const QTreeWidgetItem*)> visit = [&](const QTreeWidgetItem* n) {
-        for (int i = 0; i < n->childCount(); ++i) {
-            QTreeWidgetItem* child = n->child(i);
-            if (!isPrefixedItem(child)) {
-                visit(child);  // transparent branch
-                continue;
-            }
-            if (isEffectivelyHidden(child, target)) continue;
-            if (hasGeneratedPass(child, target)) result.push_back(child);
-        }
-    };
-    visit(canvasItem);
-    return result;
-}
-
-struct ExprNode {
-    enum class Kind { Number, Ident, Add, Sub, Mul, Div, Shl, Shr, Neg };
-    Kind kind = Kind::Number;
-    long long number = 0;
-    QString identName;  // component base name, "this", or "VIEWPORT_{T,P}{X,Y}"
-    int identProp = -1;
-    std::shared_ptr<ExprNode> a;
-    std::shared_ptr<ExprNode> b;
-};
-using ExprPtr = std::shared_ptr<ExprNode>;
-
-class ExprParser {
-public:
-    explicit ExprParser(const QString& src) : s_(src) {}
-
-    ExprPtr parse(bool& ok) {
-        ok = true;
-        skipSpace();
-        ExprPtr e = parseShift(ok);
-        skipSpace();
-        if (!ok || pos_ != s_.length()) {
-            ok = false;
-            return nullptr;
-        }
-        return e;
-    }
-
-private:
-    void skipSpace() {
-        while (pos_ < s_.length() && s_.at(pos_).isSpace()) ++pos_;
-    }
-    QChar peek() const { return pos_ < s_.length() ? s_.at(pos_) : QChar(); }
-    QChar peek2() const { return pos_ + 1 < s_.length() ? s_.at(pos_ + 1) : QChar(); }
-
-    ExprPtr parseShift(bool& ok) {
-        ExprPtr left = parseExpr(ok);
-        while (ok) {
-            skipSpace();
-            const QChar c = peek();
-            if ((c != '<' && c != '>') || peek2() != c) break;
-            pos_ += 2;
-            ExprPtr right = parseExpr(ok);
-            if (!ok) return nullptr;
-            auto node = std::make_shared<ExprNode>();
-            node->kind = (c == '<') ? ExprNode::Kind::Shl : ExprNode::Kind::Shr;
-            node->a = left;
-            node->b = right;
-            left = node;
-        }
-        return ok ? left : nullptr;
-    }
-
-    ExprPtr parseExpr(bool& ok) {
-        ExprPtr left = parseTerm(ok);
-        while (ok) {
-            skipSpace();
-            const QChar c = peek();
-            if (c != '+' && c != '-') break;
-            ++pos_;
-            ExprPtr right = parseTerm(ok);
-            if (!ok) return nullptr;
-            auto node = std::make_shared<ExprNode>();
-            node->kind = (c == '+') ? ExprNode::Kind::Add : ExprNode::Kind::Sub;
-            node->a = left;
-            node->b = right;
-            left = node;
-        }
-        return ok ? left : nullptr;
-    }
-
-    ExprPtr parseTerm(bool& ok) {
-        ExprPtr left = parseFactor(ok);
-        while (ok) {
-            skipSpace();
-            const QChar c = peek();
-            if (c != '*' && c != '/') break;
-            ++pos_;
-            ExprPtr right = parseFactor(ok);
-            if (!ok) return nullptr;
-            auto node = std::make_shared<ExprNode>();
-            node->kind = (c == '*') ? ExprNode::Kind::Mul : ExprNode::Kind::Div;
-            node->a = left;
-            node->b = right;
-            left = node;
-        }
-        return ok ? left : nullptr;
-    }
-
-    ExprPtr parseFactor(bool& ok) {
-        skipSpace();
-        const QChar c = peek();
-        if (c == '-') {
-            ++pos_;
-            ExprPtr inner = parseFactor(ok);
-            if (!ok) return nullptr;
-            auto node = std::make_shared<ExprNode>();
-            node->kind = ExprNode::Kind::Neg;
-            node->a = inner;
-            return node;
-        }
-        if (c == '(') {
-            ++pos_;
-            ExprPtr inner = parseShift(ok);
-            skipSpace();
-            if (!ok || peek() != ')') {
-                ok = false;
-                return nullptr;
-            }
-            ++pos_;
-            return inner;
-        }
-        if (c.isDigit()) {
-            const int start = pos_;
-            while (pos_ < s_.length() && s_.at(pos_).isDigit()) ++pos_;
-            auto node = std::make_shared<ExprNode>();
-            node->kind = ExprNode::Kind::Number;
-            node->number = s_.mid(start, pos_ - start).toLongLong();
-            return node;
-        }
-        if (c.isLetter() || c == '_') {
-            const int start = pos_;
-            while (pos_ < s_.length() &&
-                   (s_.at(pos_).isLetterOrNumber() || s_.at(pos_) == '_' || s_.at(pos_) == '.')) {
-                ++pos_;
-            }
-            const QString token = s_.mid(start, pos_ - start);
-            const QStringList parts = token.split('.');
-            auto node = std::make_shared<ExprNode>();
-            node->kind = ExprNode::Kind::Ident;
-            if (parts.size() == 1) {
-                static const QSet<QString> kViewportIdents{"VIEWPORT_TX", "VIEWPORT_TY", "VIEWPORT_PX",
-                                                             "VIEWPORT_PY", "PANEL1_X",  "PANEL1_Y",
-                                                             "PANEL1_TX",   "PANEL1_TY"};
-                if (!kViewportIdents.contains(token)) {
-                    ok = false;
-                    return nullptr;
-                }
-                node->identName = token;
-                node->identProp = -1;
-                return node;
-            }
-            if (parts.size() == 3) {
-                static const QHash<QString, int> kPropMap{
-                    {"pos.x", 0}, {"pos.y", 1}, {"size.x", 2}, {"size.y", 3}};
-                const QString propKey = parts.at(1) + "." + parts.at(2);
-                if (!kPropMap.contains(propKey)) {
-                    ok = false;
-                    return nullptr;
-                }
-                node->identName = parts.at(0);
-                node->identProp = kPropMap.value(propKey);
-                return node;
-            }
-            if (parts.size() == 2 && parts.at(1) == QLatin1String("textSize")) {
-                node->identName = parts.at(0);
-                node->identProp = 4;
-                return node;
-            }
-            if (parts.size() == 2 && parts.at(1) == QLatin1String("enabled")) {
-                node->identName = parts.at(0);
-                node->identProp = 5;
-                return node;
-            }
-            ok = false;
-            return nullptr;
-        }
-        ok = false;
-        return nullptr;
-    }
-
-    QString s_;
-    int pos_ = 0;
-};
-
-std::optional<long long> evalExpr(
-    const ExprPtr& node, const std::function<std::optional<long long>(const QString&, int)>& resolveIdent) {
-    if (!node) return std::nullopt;
-    switch (node->kind) {
-        case ExprNode::Kind::Number:
-            return node->number;
-        case ExprNode::Kind::Ident:
-            return resolveIdent(node->identName, node->identProp);
-        case ExprNode::Kind::Neg: {
-            const auto v = evalExpr(node->a, resolveIdent);
-            return v ? std::optional<long long>(-*v) : std::nullopt;
-        }
-        default: {
-            const auto a = evalExpr(node->a, resolveIdent);
-            const auto b = evalExpr(node->b, resolveIdent);
-            if (!a || !b) return std::nullopt;
-            switch (node->kind) {
-                case ExprNode::Kind::Add: return *a + *b;
-                case ExprNode::Kind::Sub: return *a - *b;
-                case ExprNode::Kind::Mul: return *a * *b;
-                case ExprNode::Kind::Div: return (*b != 0) ? std::optional<long long>(*a / *b) : std::nullopt;
-                case ExprNode::Kind::Shl:
-                    return (*b >= 0 && *b < 63) ? std::optional<long long>(*a << *b) : std::nullopt;
-                case ExprNode::Kind::Shr:
-                    return (*b >= 0 && *b < 63) ? std::optional<long long>(*a >> *b) : std::nullopt;
-                default: return std::nullopt;
-            }
-        }
-    }
-}
-
-QString emitExprCpp(const ExprPtr& node, const std::function<long long(const QString&, int)>& resolveIdent,
-                     const std::function<std::optional<QString>(const QString&, int)>& substituteIdent = nullptr) {
-    if (!node) return QStringLiteral("0");
-    switch (node->kind) {
-        case ExprNode::Kind::Number:
-            return QString::number(node->number);
-        case ExprNode::Kind::Ident:
-            if (node->identProp < 0) {
-                if (node->identName == QLatin1String("VIEWPORT_TX")) return QStringLiteral("video::viewport_tx()");
-                if (node->identName == QLatin1String("VIEWPORT_TY")) return QStringLiteral("video::viewport_ty()");
-                if (node->identName == QLatin1String("VIEWPORT_PX")) return QStringLiteral("video::viewport_px()");
-                if (node->identName == QLatin1String("VIEWPORT_PY")) return QStringLiteral("video::viewport_py()");
-                if (node->identName == QLatin1String("PANEL1_X"))
-                    return QStringLiteral("static_cast<u16>(video::panel_rect(1).x >> 3)");
-                if (node->identName == QLatin1String("PANEL1_Y"))
-                    return QStringLiteral("static_cast<u16>(video::panel_rect(1).y >> 3)");
-                if (node->identName == QLatin1String("PANEL1_TX")) return QStringLiteral("video::panel_tx(1)");
-                if (node->identName == QLatin1String("PANEL1_TY")) return QStringLiteral("video::panel_ty(1)");
-            }
-            if (substituteIdent) {
-                if (const auto sub = substituteIdent(node->identName, node->identProp)) return *sub;
-            }
-            return QString::number(resolveIdent(node->identName, node->identProp));
-        case ExprNode::Kind::Neg:
-            return QString("-(%1)").arg(emitExprCpp(node->a, resolveIdent, substituteIdent));
-        case ExprNode::Kind::Add:
-            return QString("(%1 + %2)").arg(emitExprCpp(node->a, resolveIdent, substituteIdent),
-                                            emitExprCpp(node->b, resolveIdent, substituteIdent));
-        case ExprNode::Kind::Sub:
-            return QString("(%1 - %2)").arg(emitExprCpp(node->a, resolveIdent, substituteIdent),
-                                            emitExprCpp(node->b, resolveIdent, substituteIdent));
-        case ExprNode::Kind::Mul:
-            return QString("(%1 * %2)").arg(emitExprCpp(node->a, resolveIdent, substituteIdent),
-                                            emitExprCpp(node->b, resolveIdent, substituteIdent));
-        case ExprNode::Kind::Div:
-            return QString("(%1 / %2)").arg(emitExprCpp(node->a, resolveIdent, substituteIdent),
-                                            emitExprCpp(node->b, resolveIdent, substituteIdent));
-        case ExprNode::Kind::Shl:
-            return QString("(%1 << %2)").arg(emitExprCpp(node->a, resolveIdent, substituteIdent),
-                                             emitExprCpp(node->b, resolveIdent, substituteIdent));
-        case ExprNode::Kind::Shr:
-            return QString("(%1 >> %2)").arg(emitExprCpp(node->a, resolveIdent, substituteIdent),
-                                             emitExprCpp(node->b, resolveIdent, substituteIdent));
-    }
-    return QStringLiteral("0");
-}
 
 QJsonObject serializeNode(const QTreeWidgetItem* item) {
     QJsonObject obj;
@@ -828,1269 +554,6 @@ bool parseUisFile(const QString& path, QJsonArray& outNodes, int& outQuadrant, Q
     return true;
 }
 
-// --- Code export -----------------------------------------------------------
-//
-// Turns a resolved scene into a target-specific .hpp/.cpp pair. Two textbox
-// kinds, never mixed: a ctTextBox's text is known at design time, so wrapping
-// and alignment are baked here into a self-contained placement function tagged
-// with the scene's linker_prefix; an rtTextBox's is not, so it becomes a thin
-// always-inline wrapper around ui::text::Make, defined in the header (an
-// always_inline free function needs vague linkage across TUs) and taking only
-// the buffer, since Make finds its own end.
-//
-// Button and Slider nodes emit no bodies at all -- only geometry, one piece of
-// state each, and the hooks hand-written code must define. A button's state is a
-// bit in the scene-wide `button_state` mask; a slider's is its own `amount`
-// byte, which uitk allocates and then leaves alone, because a slider's bounds
-// belong to whatever it controls rather than to the scene. Negative-space nodes
-// emit nothing. Nothing here decides call order, and nothing draws a
-// SingleChoice's selection -- both are the caller's.
-//
-// Everything lands in `namespace gen::<sceneName>`, so two scenes can reuse
-// component names freely.
-//
-// Positions are baked as constants on a fixed-panel target and re-derived at
-// runtime through video::viewport_*() on a variadic one, where VIEWPORT_* cannot
-// collapse to a number (see kVariadicTargets).
-
-constexpr int kNametableQuadW = 32;
-constexpr int kNametableQuadH = 30;
-
-// Targets whose viewport size is not fixed at compile time -- "gamecube
-// onwards", except PSP, which keeps a fixed letterboxed panel. Everything NOT in
-// this set bakes a SingleChoice's member positions to constants.
-const QSet<QString> kVariadicTargets{"GCN", "DS", "Wii", "Wii U", "3DS", "Switch", "PS2", "PC"};
-
-// The subset whose viewport is genuinely unknown until the game runs:
-// video::viewport_tx() resolves to an extern or a live SDL mode pointer there,
-// so an expression over VIEWPORT_* is not a constant expression and a
-// `constexpr Rect` would not compile. Deliberately NOT the same split as
-// kVariadicTargets -- that one decides whether placement is EMITTED as a runtime
-// expression, this one whether the resulting Rect can be constexpr STORAGE.
-const QSet<QString> kRuntimePosTargets{"GCN", "Wii", "Wii U", "PS2", "PC"};
-
-QString bareName(const QTreeWidgetItem* item) {
-    return item->text(0).mid(requiredPrefixFor(item).length());
-}
-
-QString cStringEscape(const QString& s) {
-    QString out;
-    out.reserve(s.size());
-    for (const QChar ch : s) {
-        if (ch == QLatin1Char('\\') || ch == QLatin1Char('"')) out += QLatin1Char('\\');
-        out += ch;
-    }
-    return out;
-}
-
-QString cCharEscape(QChar ch) {
-    if (ch == QLatin1Char('\\') || ch == QLatin1Char('\'')) return QString("\\") + ch;
-    return QString(ch);
-}
-
-struct GeneratedFiles {
-    QString hpp;
-    QString cpp;
-    bool cppHasContent = false;
-    QString bss;
-    bool bssHasContent = false;
-};
-
-// --- Separate BSS ----------------------------------------------------------
-//
-// With Generate BSS Separately set, none of a scene's mutable storage is
-// declared in the header: it moves to <scene>/<target>/bss.hpp as plain
-// unqualified `type name;` declarations -- no namespace, no guard, nothing a
-// compiler could object to being pasted into the middle of a struct the project
-// already has. That is the point: a scene's state becomes a member of something
-// the game owns rather than an object uitk placed itself.
-//
-// State only -- a Slider's amount, a SingleChoice's option, the scene-wide
-// button_state mask. Geometry, a SingleChoice's anchor table and a Canvas's focus
-// index are mutable too and all stay put: they are derived from the layout and
-// re-derived by Make() on every boot, so persisting them would keep something
-// the next build may contradict.
-//
-// Emitted bodies still name the storage unqualified, so the header declares a
-// reference bound to the real object -- constant-initialized, so it costs
-// nothing. The flattened name is the node's path from the scene root, which is
-// what guarantees two of them cannot collide.
-struct BssSplit {
-    bool enabled = false;
-    QString symbolPrefix;
-    QStringList* decls = nullptr;
-    QString path;
-
-    BssSplit at(const QString& nodeName) const {
-        BssSplit next = *this;
-        next.path = path.isEmpty() ? nodeName : (path + "_" + nodeName);
-        return next;
-    }
-
-    QString flat(const QString& name) const { return path.isEmpty() ? name : (path + "_" + name); }
-
-    QString decl(const QString& placementTok, const QString& type, const QString& name,
-                 const QString& init = QString(), int arrayLen = -1) const {
-        const QString subscript = (arrayLen >= 0) ? QString("[%1]").arg(arrayLen) : QString();
-        if (!enabled) {
-            const QString initTok = init.isEmpty() ? QString() : (" = " + init);
-            return QString("%1inline %2 %3%4%5;").arg(placementTok, type, name, subscript, initTok);
-        }
-        const QString storedType = type.startsWith(QLatin1String("atomic "))
-                                       ? type
-                                       : ("atomic " + type);
-        *decls << QString("%1 %2%3;").arg(storedType, flat(name), subscript);
-        const QString owner = symbolPrefix + flat(name);
-        if (arrayLen >= 0) {
-            return QString("inline %1 (&%2)[%3] = %4;").arg(storedType, name).arg(arrayLen).arg(owner);
-        }
-        return QString("inline %1& %2 = %3;").arg(storedType, name, owner);
-    }
-};
-
-// Mirrors src/nes/video.cpp's xy_to_nt_addr exactly, so NES export can bake the
-// same VRAM address ppu::CartesianToAddress would compute. Only valid for the
-// fixed single-page wrap NES itself uses; never called for another target.
-quint16 nesNtAddr(int x, int y) {
-    constexpr quint16 base = 0x2000;
-    const quint16 ux = static_cast<quint16>(x);
-    const quint16 uy = static_cast<quint16>(y);
-    const quint16 nt_h = static_cast<quint16>((ux >> 5 & 1) << 10);
-    const quint16 col = ux & 0x1F;
-    if (uy < 30) {
-        return static_cast<quint16>(base + nt_h + (uy << 5) + col);
-    }
-    const quint16 nt_v = static_cast<quint16>((uy / 30) << 11);
-    const quint16 row = uy % 30;
-    return static_cast<quint16>(base + nt_h + nt_v + row * 32 + col);
-}
-
-struct CtTextBoxGen {
-    QString rootDecls;
-    QString body;
-};
-
-constexpr int kGeomRoles[4] = {kPosXRole, kPosYRole, kSizeWRole, kSizeHRole};
-constexpr int kGeomExprRoles[4] = {kPosXExprRole, kPosYExprRole, kSizeWExprRole, kSizeHExprRole};
-constexpr long long kGeomDefaults[4] = {0, 0, 1, 1};
-
-// Every node's four geometry properties, resolved for ONE export target.
-//
-// The editor caches exactly these per node, but resolves them against whatever
-// the Target combo is on -- the target the scene was AUTHORED on, which has
-// nothing to do with the one being exported. Reading those roles at export time
-// baked one target's numbers into every target's header.
-//
-// So export resolves its own: the same fixed-point loop and vocabulary as the
-// editor's, with two differences -- the viewport comes from the target's own
-// entry rather than the sidebar, and VIEWPORT_PX/PY are tiles * 8 rather than
-// tiles * the canvas zoom, which has no business reaching generated code.
-//
-// Anything that cannot be resolved keeps the editor's cached value, so a broken
-// expression generates what it generated before rather than collapsing to zero.
-// Nothing here writes to the tree, so exporting eleven targets in a row does not
-// leave the canvas drawing the last one's layout.
-struct TargetGeometry {
-    QHash<const QTreeWidgetItem*, std::array<long long, 4>> values;
-
-    long long at(const QTreeWidgetItem* item, int prop) const {
-        if (!item || prop < 0 || prop > 3) return 0;
-        const auto it = values.constFind(item);
-        if (it != values.constEnd()) return (*it)[static_cast<size_t>(prop)];
-        const QVariant cached = item->data(0, kGeomRoles[prop]);
-        return cached.isValid() ? cached.toLongLong() : kGeomDefaults[prop];
-    }
-
-    int x(const QTreeWidgetItem* item) const { return static_cast<int>(at(item, 0)); }
-    int y(const QTreeWidgetItem* item) const { return static_cast<int>(at(item, 1)); }
-    int w(const QTreeWidgetItem* item) const { return std::clamp<int>(static_cast<int>(at(item, 2)), 1, 255); }
-    int h(const QTreeWidgetItem* item) const { return std::clamp<int>(static_cast<int>(at(item, 3)), 1, 255); }
-};
-
-TargetGeometry resolveGeometryForTarget(QTreeWidgetItem* rootItem, const QString& target) {
-    TargetGeometry out;
-    const QVector<QTreeWidgetItem*> components = collectComponentItems(rootItem);
-
-    const auto vp = viewportTilesForTarget(target);
-    const long long vpTx = vp ? vp->first : kNametableQuadW;
-    const long long vpTy = vp ? vp->second : kNametableQuadH;
-    const long long vpPx = vpTx * 8;
-    const long long vpPy = vpTy * 8;
-    const auto panel = panel1TilesForTarget(target);
-
-    QHash<QString, QTreeWidgetItem*> byName;
-    QSet<QString> duplicateNames;
-    for (QTreeWidgetItem* item : components) {
-        const QString base = bareName(item);
-        if (byName.contains(base)) duplicateNames.insert(base);
-        byName.insert(base, item);
-    }
-
-    struct Pending {
-        QTreeWidgetItem* item;
-        int prop;
-        ExprPtr ast;
-    };
-    QVector<Pending> pending;
-    std::map<std::pair<const QTreeWidgetItem*, int>, long long> resolved;
-
-    for (QTreeWidgetItem* item : components) {
-        for (int prop = 0; prop < 4; ++prop) {
-            QString src = item->data(0, kGeomExprRoles[prop]).toString().trimmed();
-            if (src.isEmpty()) src = QString::number(kGeomDefaults[prop]);
-            bool ok = false;
-            ExprPtr ast = ExprParser(src).parse(ok);
-            if (!ok) continue;  // keeps the cached value, see TargetGeometry::at
-            pending.push_back({item, prop, ast});
-        }
-    }
-
-    std::function<std::optional<long long>(const QString&, int)> resolveIdent =
-        [&](const QString& name, int prop) -> std::optional<long long> {
-        if (prop < 0) {
-            if (name == QLatin1String("VIEWPORT_TX")) return vpTx;
-            if (name == QLatin1String("VIEWPORT_TY")) return vpTy;
-            if (name == QLatin1String("VIEWPORT_PX")) return vpPx;
-            if (name == QLatin1String("VIEWPORT_PY")) return vpPy;
-            if (name.startsWith(QLatin1String("PANEL1_"))) {
-                if (name == QLatin1String("PANEL1_X")) return panel ? panel->x : 0;
-                if (name == QLatin1String("PANEL1_Y")) return panel ? panel->y : 0;
-                if (name == QLatin1String("PANEL1_TX")) return panel ? panel->tx : vpTx;
-                if (name == QLatin1String("PANEL1_TY")) return panel ? panel->ty : vpTy;
-            }
-            return std::nullopt;
-        }
-        if (duplicateNames.contains(name)) return std::nullopt;
-        const auto it = byName.constFind(name);
-        if (it == byName.constEnd()) return std::nullopt;
-        if (prop == 4) {
-            return isComponentItem(*it)
-                       ? std::optional<long long>((*it)->data(0, kTextContentRole).toString().length())
-                       : std::nullopt;
-        }
-        if (prop == 5) return isEffectivelyHidden(*it, target) ? 0 : 1;
-        const auto found = resolved.find({*it, prop});
-        return found != resolved.end() ? std::optional<long long>(found->second) : std::nullopt;
-    };
-
-    auto resolveIdentFor = [&resolveIdent](const QTreeWidgetItem* self) {
-        const QString selfName = bareName(self);
-        return [&resolveIdent, selfName](const QString& name, int prop) {
-            return resolveIdent(name == QLatin1String("this") ? selfName : name, prop);
-        };
-    };
-
-    bool progress = true;
-    while (progress && !pending.isEmpty()) {
-        progress = false;
-        for (int i = pending.size() - 1; i >= 0; --i) {
-            const auto v = evalExpr(pending[i].ast, resolveIdentFor(pending[i].item));
-            if (!v) continue;
-            resolved[{pending[i].item, pending[i].prop}] = *v;
-            pending.removeAt(i);
-            progress = true;
-        }
-    }
-
-    for (QTreeWidgetItem* item : components) {
-        std::array<long long, 4> vals{};
-        for (int prop = 0; prop < 4; ++prop) {
-            const auto it = resolved.find({item, prop});
-            long long value = (it != resolved.end()) ? it->second
-                                                     : item->data(0, kGeomRoles[prop]).toLongLong();
-            value = (prop >= 2) ? std::max<long long>(1, value) : std::max<long long>(0, value);
-            vals[static_cast<size_t>(prop)] = value;
-        }
-        out.values.insert(item, vals);
-    }
-    return out;
-}
-
-long long resolvePositionRef(QTreeWidgetItem* rootItem, const QString& target,
-                              const QTreeWidgetItem* self, const QString& rawName, int prop,
-                              const TargetGeometry& geom) {
-    const QString wanted = (rawName == QLatin1String("this")) ? bareName(self) : rawName;
-    for (QTreeWidgetItem* other : collectComponentItems(rootItem)) {
-        if (bareName(other) != wanted) continue;
-        switch (prop) {
-            case 0:
-            case 1:
-            case 2:
-            case 3: return geom.at(other, prop);
-            case 4: return other->data(0, kTextContentRole).toString().length();
-            case 5: return isEffectivelyHidden(other, target) ? 0 : 1;
-            default: return 0;
-        }
-    }
-    return 0;
-}
-
-QString emitGeomComponent(const QTreeWidgetItem* item, int prop, bool variadic, QTreeWidgetItem* rootItem,
-                           const QString& target, const TargetGeometry& geom,
-                           int depth = 0) {
-    if (variadic) {
-        QString src = item->data(0, kGeomExprRoles[prop]).toString().trimmed();
-        if (src.isEmpty()) src = QStringLiteral("0");
-        bool ok = false;
-        const ExprPtr ast = ExprParser(src).parse(ok);
-        if (ok) {
-            auto resolveFor = [rootItem, target, item, &geom](const QString& n, int p) {
-                return resolvePositionRef(rootItem, target, item, n, p, geom);
-            };
-            auto substitute = [rootItem, target, item, depth, &geom](const QString& n,
-                                                                             int p) -> std::optional<QString> {
-                if (p < 0 || p > 3 || depth >= 16) return std::nullopt;
-                const QString wanted = (n == QLatin1String("this")) ? bareName(item) : n;
-                for (QTreeWidgetItem* other : collectComponentItems(rootItem)) {
-                    if (bareName(other) != wanted) continue;
-                    return "(" + emitGeomComponent(other, p, true, rootItem, target, geom, depth + 1) + ")";
-                }
-                return std::nullopt;
-            };
-            return emitExprCpp(ast, resolveFor, substitute);
-        }
-    }
-    return QString::number(geom.at(item, prop));
-}
-
-CtTextBoxGen genCtTextBoxBody(const QTreeWidgetItem* item, int ntOffX, int ntOffY, bool isNes,
-                               bool variadic, QTreeWidgetItem* rootItem, const QString& target,
-                               const QString& dataPrefixTok, const QString& charmapFn,
-                               const QString& ntOffXExpr, const QString& ntOffYExpr,
-                               const TargetGeometry& geom) {
-    const int x = geom.x(item) + ntOffX;
-    const int y = geom.y(item) + ntOffY;
-    const int w = geom.w(item);
-    const int h = geom.h(item);
-    const auto align = static_cast<TextAlign>(item->data(0, kAlignRole).toInt());
-    const QString splitterStr = item->data(0, kSplitterRole).toString();
-    const QChar splitter = splitterStr.isEmpty() ? QLatin1Char(' ') : splitterStr.at(0);
-    const QString text = item->data(0, kTextContentRole).toString();
-
-    QStringList rootLines;
-    QStringList bodyLines;
-    if (!text.isEmpty()) {
-        const QStringList rows = wrapTextIntoRows(text, splitter, w);
-        for (int row = 0; row < h && row < rows.size(); ++row) {
-            const QString& rowText = rows.at(row);
-            if (rowText.isEmpty()) break;
-            const int slack = w - rowText.length();
-            const int startCol = (align == TextAlign::Left)    ? 0
-                                  : (align == TextAlign::Right) ? slack
-                                                                 : slack / 2;
-
-            QString sourceArgs;  // the (source, count) args to WriteFromBufferToNameTable
-            if (charmapFn.isEmpty()) {
-                const QString rowVar = QString("row%1").arg(row);
-                bodyLines << QString("    static const char %1[] = \"%2\";")
-                                 .arg(rowVar, cStringEscape(rowText));
-                sourceArgs = QString("reinterpret_cast<const u8*>(%1), sizeof(%1) - 1").arg(rowVar);
-            } else {
-                const QString dataName = QString("row%1").arg(row);
-                rootLines << QString("%1inline constexpr auto %2 = %3.encode(\"%4\");")
-                                 .arg(dataPrefixTok, dataName, charmapFn, cStringEscape(rowText));
-                sourceArgs = QString("SIZED_STR(%1)").arg(dataName);
-            }
-
-            if (isNes) {
-                bodyLines << QString("    ppu::WriteFromBufferToNameTable(0x%1, %2, 0);")
-                                 .arg(static_cast<uint>(nesNtAddr(x + startCol, y + row)), 4, 16, QLatin1Char('0'))
-                                 .arg(sourceArgs);
-            } else if (variadic) {
-                const QString xExpr = emitGeomComponent(item, 0, true, rootItem, target, geom);
-                const QString yExpr = emitGeomComponent(item, 1, true, rootItem, target, geom);
-                QString xFinal = startCol ? QString("(%1 + %2)").arg(xExpr).arg(startCol) : xExpr;
-                QString yFinal = row ? QString("(%1 + %2)").arg(yExpr).arg(row) : yExpr;
-                if (ntOffXExpr != QLatin1String("0")) xFinal = QString("(%1 + %2)").arg(xFinal, ntOffXExpr);
-                if (ntOffYExpr != QLatin1String("0")) yFinal = QString("(%1 + %2)").arg(yFinal, ntOffYExpr);
-                bodyLines << QString("    ppu::WriteFromBufferToNameTable("
-                                      "vec2<u16>{static_cast<u16>(%1), static_cast<u16>(%2)}, %3, 0);")
-                                 .arg(xFinal, yFinal, sourceArgs);
-            } else {
-                bodyLines << QString("    ppu::WriteFromBufferToNameTable(vec2<u16>{%1, %2}, %3, 0);")
-                                 .arg(x + startCol)
-                                 .arg(y + row)
-                                 .arg(sourceArgs);
-            }
-        }
-    }
-    return {rootLines.join("\n"), bodyLines.join("\n")};
-}
-
-QString genCtTextBoxEraseBody(const QTreeWidgetItem* item, int ntOffX, int ntOffY, bool isNes, bool variadic,
-                               QTreeWidgetItem* rootItem, const QString& target,
-                               const QString& charmapFn, const QString& ntOffXExpr, const QString& ntOffYExpr,
-                               const TargetGeometry& geom) {
-    const int x = geom.x(item) + ntOffX;
-    const int y = geom.y(item) + ntOffY;
-    const int w = geom.w(item);
-    const int h = geom.h(item);
-    const QString tileExpr = charmapFn.isEmpty() ? QStringLiteral("' '") : QStringLiteral("blank");
-
-    QStringList bodyLines;
-    if (!charmapFn.isEmpty()) {
-        bodyLines << QString("    constexpr auto blank = %1(' ');").arg(charmapFn);
-    }
-    for (int row = 0; row < h; ++row) {
-        if (isNes) {
-            bodyLines << QString("    ppu::WriteRepeatedToNameTable(0x%1, %2, %3, 0);")
-                             .arg(static_cast<uint>(nesNtAddr(x, y + row)), 4, 16, QLatin1Char('0'))
-                             .arg(tileExpr)
-                             .arg(w);
-        } else if (variadic) {
-            const QString xExpr = emitGeomComponent(item, 0, true, rootItem, target, geom);
-            const QString yExpr = emitGeomComponent(item, 1, true, rootItem, target, geom);
-            QString xFinal = xExpr;
-            QString yFinal = row ? QString("(%1 + %2)").arg(yExpr).arg(row) : yExpr;
-            if (ntOffXExpr != QLatin1String("0")) xFinal = QString("(%1 + %2)").arg(xFinal, ntOffXExpr);
-            if (ntOffYExpr != QLatin1String("0")) yFinal = QString("(%1 + %2)").arg(yFinal, ntOffYExpr);
-            bodyLines << QString("    ppu::WriteRepeatedToNameTable("
-                                  "vec2<u16>{static_cast<u16>(%1), static_cast<u16>(%2)}, %3, %4, 0);")
-                             .arg(xFinal, yFinal, tileExpr)
-                             .arg(w);
-        } else {
-            bodyLines << QString("    ppu::WriteRepeatedToNameTable(vec2<u16>{%1, %2}, %3, %4, 0);")
-                             .arg(x)
-                             .arg(y + row)
-                             .arg(tileExpr)
-                             .arg(w);
-        }
-    }
-    return bodyLines.join("\n");
-}
-
-QStringList childNamespaceNames(const QTreeWidgetItem* item, const QString& target) {
-    QStringList names;
-    for (int i = 0; i < item->childCount(); ++i) {
-        QTreeWidgetItem* child = item->child(i);
-        if (!isPrefixedItem(child)) {
-            names += childNamespaceNames(child, target);  // transparent branch
-            continue;
-        }
-        if (isEffectivelyHidden(child, target)) continue;
-        if (isSingleChoiceItem(child) && singleChoiceMembers(child, target).isEmpty()) continue;
-        names << bareName(child);
-    }
-    return names;
-}
-
-QStringList genGeometryStorage(const QTreeWidgetItem* item, int ntOffX, int ntOffY, bool isNes, bool variadic,
-                                bool runtimePos, QTreeWidgetItem* rootItem, const QString& target,
-                                const QString& ntOffXExpr, const QString& ntOffYExpr,
-                                const TargetGeometry& geom,
-                                const QStringList& extraMakeSeeds = QStringList()) {
-    const int x = geom.x(item) + ntOffX;
-    const int y = geom.y(item) + ntOffY;
-    const int w = geom.w(item);
-    const int h = geom.h(item);
-
-    QString xCpp = QString::number(x);
-    QString yCpp = QString::number(y);
-    QString wCpp = QString::number(w);
-    QString hCpp = QString::number(h);
-    if (variadic) {
-        xCpp = emitGeomComponent(item, 0, true, rootItem, target, geom);
-        yCpp = emitGeomComponent(item, 1, true, rootItem, target, geom);
-        if (ntOffXExpr != QLatin1String("0")) xCpp = QString("(%1 + %2)").arg(xCpp, ntOffXExpr);
-        if (ntOffYExpr != QLatin1String("0")) yCpp = QString("(%1 + %2)").arg(yCpp, ntOffYExpr);
-        xCpp = QString("static_cast<u16>(%1)").arg(xCpp);
-        yCpp = QString("static_cast<u16>(%1)").arg(yCpp);
-        const QString wExpr = emitGeomComponent(item, 2, true, rootItem, target, geom);
-        const QString hExpr = emitGeomComponent(item, 3, true, rootItem, target, geom);
-        if (wExpr.contains(QLatin1String("video::"))) wCpp = QString("static_cast<u8>(%1)").arg(wExpr);
-        if (hExpr.contains(QLatin1String("video::"))) hCpp = QString("static_cast<u8>(%1)").arg(hExpr);
-    }
-    const QString rectLiteral = QString("Rect{{%1, %2}, {%3, %4}}").arg(xCpp, yCpp, wCpp, hCpp);
-
-    QStringList childMakes;
-    for (const QString& kid : childNamespaceNames(item, target)) {
-        childMakes << QString("    %1::Make();").arg(kid);
-    }
-    QStringList makeTail = childMakes;
-    makeTail += extraMakeSeeds;
-    const QString childTail = makeTail.isEmpty() ? QString() : ("\n" + makeTail.join("\n"));
-
-    QStringList lines;
-    if (runtimePos) {
-        lines << QString("inline atomic Rect rect;");
-        lines << QString("inline atomic u16 pos;");
-        lines << QString("inline AI void Make() {\n"
-                          "    const Rect r = %1;\n"
-                          "    rect = r;\n"
-                          "    pos = ppu::CartesianToAddress(r.pos);%2\n"
-                          "}")
-                     .arg(rectLiteral, childTail);
-        return lines;
-    }
-
-    lines << QString("inline constexpr Rect rect = %1;").arg(rectLiteral);
-    if (isNes) {
-        lines << QString("inline constexpr u16 pos = 0x%1;")
-                     .arg(static_cast<uint>(nesNtAddr(x, y)), 4, 16, QLatin1Char('0'));
-        lines << (makeTail.isEmpty() ? QString("inline AI void Make() {}")
-                                      : QString("inline AI void Make() {\n%1\n}").arg(makeTail.join("\n")));
-    } else {
-        lines << QString("inline atomic u16 pos;");
-        lines << (makeTail.isEmpty()
-                      ? QString("inline AI void Make() { pos = ppu::CartesianToAddress(rect.pos); }")
-                      : QString("inline AI void Make() {\n"
-                                 "    pos = ppu::CartesianToAddress(rect.pos);%1\n}")
-                            .arg(childTail));
-    }
-    return lines;
-}
-
-QString genSingleChoiceDecl(QTreeWidgetItem* scItem, QTreeWidgetItem* rootItem, const QString& target,
-                             const QString& bssPrefixTok, const QString& dataPrefixTok, const BssSplit& bss,
-                             bool runtimePos) {
-    const QVector<QTreeWidgetItem*> members = singleChoiceMembers(scItem, target);
-    if (members.isEmpty()) {
-        return QString();
-    }
-    const int nOptions = members.size();
-    const int defaultOption = std::clamp(scItem->data(0, kDefaultOptionRole).toInt(), 0, nOptions - 1);
-    const bool scVertical = scItem->data(0, kSingleChoiceVerticalRole).toBool();
-
-    QStringList lines;
-
-    if (runtimePos) {
-        lines << QString("%1inline atomic Rect options[%2];").arg(bssPrefixTok).arg(nOptions);
-    } else {
-        QStringList entries;
-        for (QTreeWidgetItem* member : members) {
-            entries << QString("%1::rect").arg(bareName(member));
-        }
-        lines << QString("%1inline constexpr Rect options[%2] = {%3};")
-                     .arg(dataPrefixTok)
-                     .arg(nOptions)
-                     .arg(entries.join(", "));
-    }
-
-    lines << bss.decl(bssPrefixTok, QStringLiteral("atomic u8"), QStringLiteral("option"),
-                       QString::number(defaultOption));
-    lines << QString("inline constexpr u8 nOptions = %1;").arg(nOptions);
-
-    lines << QString("inline constexpr bool vertical = %1;")
-                 .arg(scVertical ? QLatin1String("true") : QLatin1String("false"));
-
-    const bool wantRect =
-        scItem->data(0, kSingleChoiceHasRectRole).toBool() || isCanvasComponent(scItem, target);
-    const QString boundsFold =
-        QString("    u16 x0 = options[0].pos.x;\n"
-                 "    u16 y0 = options[0].pos.y;\n"
-                 "    u16 x1 = static_cast<u16>(options[0].pos.x + options[0].size.x);\n"
-                 "    u16 y1 = static_cast<u16>(options[0].pos.y + options[0].size.y);\n"
-                 "    for (u8 i = 1; i < nOptions; ++i) {\n"
-                 "        const Rect r = options[i];\n"
-                 "        if (r.pos.x < x0) x0 = r.pos.x;\n"
-                 "        if (r.pos.y < y0) y0 = r.pos.y;\n"
-                 "        if (static_cast<u16>(r.pos.x + r.size.x) > x1) x1 = static_cast<u16>(r.pos.x + r.size.x);\n"
-                 "        if (static_cast<u16>(r.pos.y + r.size.y) > y1) y1 = static_cast<u16>(r.pos.y + r.size.y);\n"
-                 "    }\n");
-    const QString boundsValue = QString("Rect{{x0, y0}, {static_cast<u8>(x1 - x0), static_cast<u8>(y1 - y0)}}");
-    if (wantRect) {
-        if (runtimePos) {
-            lines << QString("%1inline atomic Rect rect;").arg(bssPrefixTok);
-        } else {
-            lines << QString("%1inline constexpr Rect rect = [] {\n%2    return %3;\n}();")
-                         .arg(dataPrefixTok, boundsFold, boundsValue);
-        }
-    }
-
-    QStringList makeBody;
-    for (const QString& kid : childNamespaceNames(scItem, target)) {
-        makeBody << QString("    %1::Make();").arg(kid);
-    }
-    if (runtimePos) {
-        for (int i = 0; i < members.size(); ++i) {
-            makeBody << QString("    { const Rect r = %1::rect; options[%2] = r; }")
-                            .arg(bareName(members[i]))
-                            .arg(i);
-        }
-        if (wantRect) {
-            QString nestedFold = boundsFold;
-            nestedFold.replace(QLatin1String("\n    "), QLatin1String("\n        "));
-            makeBody << QString("    {\n    %1        rect = %2;\n    }").arg(nestedFold, boundsValue);
-        }
-    }
-    makeBody << QString("    option = %1;").arg(defaultOption);
-
-    lines << QString("inline AI void Make() {\n%1\n}").arg(makeBody.join("\n"));
-
-    lines << QString("void DrawChange(u8 from, u8 to);");
-
-    const QString scBack = scVertical ? QStringLiteral("input::UP") : QStringLiteral("input::LEFT");
-    const QString scFwd = scVertical ? QStringLiteral("input::DOWN") : QStringLiteral("input::RIGHT");
-    lines << QString("inline AI void Pass(const u8 inputs) {\n"
-                      "    const u8 from = option;\n"
-                      "\n"
-                      "    if (inputs & %1) {\n"
-                      "        if (from == 0) return;\n"
-                      "        const u8 to = static_cast<u8>(from - 1);\n"
-                      "        option = to;\n"
-                      "        DrawChange(from, to);\n"
-                      "        return;\n"
-                      "    }\n"
-                      "\n"
-                      "    if (inputs & %2) {\n"
-                      "        if (from == nOptions - 1) return;\n"
-                      "        const u8 to = static_cast<u8>(from + 1);\n"
-                      "        option = to;\n"
-                      "        DrawChange(from, to);\n"
-                      "        return;\n"
-                      "    }\n"
-                      "}")
-                 .arg(scBack, scFwd);
-
-    lines << (runtimePos
-                  ? QString("inline AI bool Click(const vec2<u16> at) {\n"
-                             "    const u8 from = option;\n"
-                             "\n"
-                             "    for (u8 i = 0; i < nOptions; i++) {\n"
-                             "        const Rect r = options[i];\n"
-                             "        if (!r.Contains(at)) continue;\n"
-                             "        if (i == from) return true;\n"
-                             "        option = i;\n"
-                             "        DrawChange(from, i);\n"
-                             "        return true;\n"
-                             "    }\n"
-                             "\n"
-                             "    return false;\n"
-                             "}")
-                  : QString("inline AI bool Click(const vec2<u16> at) {\n"
-                             "    const u8 from = option;\n"
-                             "\n"
-                             "    for (u8 i = 0; i < nOptions; i++) {\n"
-                             "        if (!options[i].Contains(at)) continue;\n"
-                             "        if (i == from) return true;\n"
-                             "        option = i;\n"
-                             "        DrawChange(from, i);\n"
-                             "        return true;\n"
-                             "    }\n"
-                             "\n"
-                             "    return false;\n"
-                             "}"));
-
-    bool allDrawable = true;
-    bool allErasable = true;
-    for (QTreeWidgetItem* member : members) {
-        if (!isCtTextBoxItem(member)) {
-            allDrawable = false;
-            allErasable = false;
-            break;
-        }
-        if (!member->data(0, kProvideErasingRole).toBool()) allErasable = false;
-    }
-    if (allDrawable) {
-        QStringList drawBody;
-        QStringList eraseBody;
-        for (QTreeWidgetItem* member : members) {
-            drawBody << QString("    %1::Draw();").arg(bareName(member));
-            eraseBody << QString("    %1::Erase();").arg(bareName(member));
-        }
-        lines << QString("inline AI void Draw() {\n%1\n}").arg(drawBody.join("\n"));
-        if (allErasable) {
-            lines << QString("inline AI void Erase() {\n%1\n}").arg(eraseBody.join("\n"));
-        }
-    }
-
-    return lines.join("\n") + "\n";
-}
-
-
-// Emits one Button node's declarations: geometry, the Enable/Disable (and opt-in
-// Toggle) that write its enabled bit, the Enabled() that reads it, and Pass().
-// uitk provides no appearance -- a button could be a 1x1 tickbox or a sprite --
-// so Draw() is a hook hand-written code must supply, and enabled/disabled is all
-// the memory this toolkit offers.
-//
-// ONE Draw(), not the DrawEnabled/DrawDisabled pair this used to emit with a
-// generated dispatcher: a button's two states are two appearances of one widget,
-// and nearly every implementation of the pair shared a body differing by one
-// tile. The branch belongs inside the hook, where it is written once and stays
-// out of every call site.
-//
-// A missing Draw() is caught at link time, and only once something calls it --
-// the closest to "forced by compile" this codegen can offer.
-//
-// The enabled bit is never its own variable: every button shares one
-// `button_state` array, sized to fit the scene, so eight buttons cost one byte
-// between them where eight `atomic bool`s cost eight.
-QString genButtonDecl(const QTreeWidgetItem* item, int ntOffX, int ntOffY, bool isNes, bool variadic,
-                       bool runtimePos, QTreeWidgetItem* rootItem, const QString& target,
-                       const QString& ntOffXExpr, const QString& ntOffYExpr, int bitIndex,
-                       const QString& stateArrayName, const TargetGeometry& geom, const BssSplit& bss) {
-    const bool toggleable = item->data(0, kButtonToggleableRole).toBool();
-    const bool defaultEnabled = item->data(0, kButtonDefaultEnabledRole).toBool();
-    const int byteIndex = bitIndex / 8;
-    const int bitInByte = bitIndex % 8;
-    const QString byteExpr = QString("%1[%2]").arg(stateArrayName).arg(byteIndex);
-    const QString maskExpr = QString("(1u << %1)").arg(bitInByte);
-
-    QStringList stateSeed;
-    if (bss.enabled) {
-        stateSeed << (defaultEnabled ? QString("    %1 |= %2;").arg(byteExpr, maskExpr)
-                                      : QString("    %1 &= static_cast<u8>(~%2);").arg(byteExpr, maskExpr));
-    }
-
-    QStringList lines =
-        genGeometryStorage(item, ntOffX, ntOffY, isNes, variadic, runtimePos, rootItem, target,
-                            ntOffXExpr, ntOffYExpr, geom, stateSeed);
-
-    lines << QString("inline AI void Enable() { %1 |= %2; }").arg(byteExpr, maskExpr);
-    lines << QString("inline AI void Disable() { %1 &= static_cast<u8>(~%2); }").arg(byteExpr, maskExpr);
-    if (toggleable) {
-        lines << QString("inline AI bool Toggle() {\n"
-                          "    const u8 next = static_cast<u8>(%1 ^ %2);\n"
-                          "    %1 = next;\n"
-                          "    return next & %2;\n"
-                          "}")
-                     .arg(byteExpr, maskExpr);
-    }
-    lines << QString("inline AI bool Enabled() { return %1 & %2; }").arg(byteExpr, maskExpr);
-
-    lines << QString("void Draw();");
-
-    if (toggleable) {
-        lines << QString("inline AI void Pass(const u8 payload) {\n"
-                          "    const u8 wanted = payload & static_cast<u8>(~(input::UP | input::DOWN |\n"
-                          "        input::LEFT | input::RIGHT\n"
-                          "    ));\n"
-                          "\n"
-                          "    if (!wanted) return;\n"
-                          "    Toggle();\n"
-                          "    Draw();\n"
-                          "}");
-
-        lines << (runtimePos
-                      ? QString("inline AI bool Click(const vec2<u16> at) {\n"
-                                 "    const Rect r = rect;\n"
-                                 "    if (!r.Contains(at)) return false;\n"
-                                 "    Toggle();\n"
-                                 "    Draw();\n"
-                                 "    return true;\n"
-                                 "}")
-                      : QString("inline AI bool Click(const vec2<u16> at) {\n"
-                                 "    if (!rect.Contains(at)) return false;\n"
-                                 "    Toggle();\n"
-                                 "    Draw();\n"
-                                 "    return true;\n"
-                                 "}"));
-    }
-
-    return lines.join("\n") + "\n";
-}
-
-
-// Emits one Slider node's declarations: geometry, the `amount` byte, the two
-// forced-to-define hooks (Draw() for initial placement, DrawChange(u8) for
-// moving one already on screen) and the generated Pass() that turns a frame's
-// input into a DrawChange.
-//
-// No Enable/Disable/Toggle and no enabled pair: a slider is not a two-state
-// thing. `amount` is storage and nothing else -- uitk allocates it and never
-// generates code that reads or writes it, since a slider's range, step and
-// clamping belong to what it controls. Its footprint is never optional: the
-// track length IS the range.
-QString genSliderDecl(const QTreeWidgetItem* item, int ntOffX, int ntOffY, bool isNes, bool variadic,
-                       bool runtimePos, QTreeWidgetItem* rootItem, const QString& target,
-                       const QString& bssPrefixTok, const QString& ntOffXExpr, const QString& ntOffYExpr,
-                       const TargetGeometry& geom, const BssSplit& bss) {
-    const bool vertical = item->data(0, kSliderVerticalRole).toBool();
-
-    const QString amountDecl =
-        bss.decl(bssPrefixTok, QStringLiteral("atomic u8"), QStringLiteral("amount"), QStringLiteral("0"));
-    QStringList lines;
-    if (bss.enabled) lines << amountDecl;
-    lines += genGeometryStorage(item, ntOffX, ntOffY, isNes, variadic, runtimePos, rootItem, target,
-                                 ntOffXExpr, ntOffYExpr, geom);
-
-    if (!bss.enabled) lines << amountDecl;
-
-    lines << QString("inline constexpr bool vertical = %1;")
-                 .arg(vertical ? QLatin1String("true") : QLatin1String("false"));
-
-    lines << QString("void Draw();");
-    lines << QString("void DrawChange(u8 amt);");
-
-    lines << QString("void DrawClick(u8 cell);");
-
-    const QString slBack = vertical ? QStringLiteral("input::UP") : QStringLiteral("input::LEFT");
-    const QString slFwd = vertical ? QStringLiteral("input::DOWN") : QStringLiteral("input::RIGHT");
-    lines << QString("inline AI void Pass(const u8 payload) {\n"
-                      "    const u8 cur = amount;\n"
-                      "\n"
-                      "    if      (payload & %1) DrawChange(static_cast<u8>(cur + 1));\n"
-                      "    else if (payload & %2) DrawChange(static_cast<u8>(cur - 1));\n"
-                      "}")
-                 .arg(slFwd, slBack);
-
-    const QString slAxis = vertical ? QStringLiteral("y") : QStringLiteral("x");
-    lines << (runtimePos
-                  ? QString("inline AI bool Click(const vec2<u16> at) {\n"
-                             "    const Rect r = rect;\n"
-                             "    if (!r.Contains(at)) return false;\n"
-                             "    DrawClick(static_cast<u8>(at.%1 - r.pos.%1));\n"
-                             "    return true;\n"
-                             "}").arg(slAxis)
-                  : QString("inline AI bool Click(const vec2<u16> at) {\n"
-                             "    if (!rect.Contains(at)) return false;\n"
-                             "    DrawClick(static_cast<u8>(at.%1 - rect.pos.%1));\n"
-                             "    return true;\n"
-                             "}").arg(slAxis));
-
-    return lines.join("\n") + "\n";
-}
-
-
-bool componentHasDraw(QTreeWidgetItem* item, const QString& target) {
-    if (isSingleChoiceItem(item)) {
-        const QVector<QTreeWidgetItem*> members = singleChoiceMembers(item, target);
-        if (members.isEmpty()) return false;
-        for (QTreeWidgetItem* member : members) {
-            if (!isCtTextBoxItem(member)) return false;
-        }
-        return true;
-    }
-    return isSliderItem(item) || isButtonItem(item);
-}
-
-QString genCanvasDecl(QTreeWidgetItem* canvasItem, const QString& target,
-                       const QString& bssPrefixTok) {
-    const QVector<QTreeWidgetItem*> comps = canvasComponents(canvasItem, target);
-    const int size = comps.size();
-    const bool vertical = canvasItem->data(0, kCanvasVerticalRole).toBool();
-
-    QStringList lines;
-
-    if (size > 0) {
-        lines << QString("inline constexpr u8 size = %1;").arg(size);
-        QStringList entries;
-        for (QTreeWidgetItem* comp : comps) {
-            entries << QString("    {&%1::rect, &%1::Pass},").arg(bareName(comp));
-        }
-        lines << QString("inline constexpr InvokeableComponant components[size] {\n%1\n};")
-                     .arg(entries.join("\n"));
-
-        lines << QString("%1inline atomic u8 index = 0;").arg(bssPrefixTok);
-
-        lines << QString("inline constexpr bool vertical = %1;")
-                     .arg(vertical ? QLatin1String("true") : QLatin1String("false"));
-
-        lines << QString("void DrawUpdate(const Rect& last, const Rect& current);");
-
-        lines << QString("void DrawComponentSelection(const Rect& current);");
-    }
-
-    QStringList makeBody;
-    for (const QString& kid : childNamespaceNames(canvasItem, target)) {
-        makeBody << QString("    %1::Make();").arg(kid);
-    }
-    if (size > 0) makeBody << QString("    index = 0;");
-    lines << (makeBody.isEmpty() ? QString("inline AI void Make() {}")
-                                  : QString("inline AI void Make() {\n%1\n}").arg(makeBody.join("\n")));
-
-    if (size == 0) {
-        return lines.join("\n") + "\n";
-    }
-
-    bool allComponentsDrawable = true;
-    for (QTreeWidgetItem* comp : comps) {
-        if (!componentHasDraw(comp, target)) {
-            allComponentsDrawable = false;
-            break;
-        }
-    }
-    if (allComponentsDrawable) {
-        QStringList drawBody;
-        for (QTreeWidgetItem* comp : comps) {
-            drawBody << QString("    %1::Draw();").arg(bareName(comp));
-        }
-        lines << QString("inline AI void DrawComponents() {\n%1\n}").arg(drawBody.join("\n"));
-    }
-
-    if (size == 1) {
-        lines << QString("inline AI void Pass(const u8 payload) {\n"
-                          "    components[0].func(payload);\n"
-                          "}");
-
-        lines << QString("inline AI bool PassClick(const vec2<u16> at) {\n"
-                          "    return %1::Click(at);\n"
-                          "}")
-                     .arg(bareName(comps[0]));
-        return lines.join("\n") + "\n";
-    }
-
-    const QString back = vertical ? QStringLiteral("input::UP") : QStringLiteral("input::LEFT");
-    const QString fwd = vertical ? QStringLiteral("input::DOWN") : QStringLiteral("input::RIGHT");
-    lines << QString("inline AI void Pass(const u8 payload) {\n"
-                      "    const u8 from = index;\n"
-                      "\n"
-                      "    if (payload & %1) {\n"
-                      "        if (from == 0) return;\n"
-                      "        index = static_cast<u8>(from - 1);\n"
-                      "        const Rect last = *components[from].rect;\n"
-                      "        const Rect current = *components[from - 1].rect;\n"
-                      "        DrawUpdate(last, current);\n"
-                      "        return;\n"
-                      "    }\n"
-                      "\n"
-                      "    if (payload & %2) {\n"
-                      "        if (from == size - 1) return;\n"
-                      "        index = static_cast<u8>(from + 1);\n"
-                      "        const Rect last = *components[from].rect;\n"
-                      "        const Rect current = *components[from + 1].rect;\n"
-                      "        DrawUpdate(last, current);\n"
-                      "        return;\n"
-                      "    }\n"
-                      "\n"
-                      "    components[from].func(payload);\n"
-                      "}")
-                 .arg(back, fwd);
-
-    lines << QString("inline AI void Focus(const u8 to) {\n"
-                      "    const u8 from = index;\n"
-                      "    if (from == to) return;\n"
-                      "\n"
-                      "    index = to;\n"
-                      "    const Rect last = *components[from].rect;\n"
-                      "    const Rect current = *components[to].rect;\n"
-                      "    DrawUpdate(last, current);\n"
-                      "}");
-
-    {
-        QStringList clickBody;
-        for (int i = 0; i < comps.size(); ++i) {
-            clickBody << QString("    if (%1::Click(at)) { Focus(%2); return true; }")
-                             .arg(bareName(comps[i]))
-                             .arg(i);
-        }
-        lines << QString("inline AI bool PassClick(const vec2<u16> at) {\n%1\n\n    return false;\n}")
-                     .arg(clickBody.join("\n"));
-    }
-
-    return lines.join("\n") + "\n";
-}
-
-GeneratedFiles generateCodeForBuild(QTreeWidgetItem* rootItem, const QString& target, int quadrant,
-                                     const QString& linkerPrefix, const QString& bssPrefix,
-                                     const QString& dataPrefix, const QString& charmap,
-                                     const QString& specialInclude, bool bssSeparate,
-                                     const QString& bssSymbolPrefix, const QString& sceneName) {
-    const TargetGeometry geom = resolveGeometryForTarget(rootItem, target);
-
-    // A page is max(32x30, viewport), as the runtime's plane is: PSP's is 60 wide.
-    const auto vpTiles = viewportTilesForTarget(target);
-    const int pageW = std::max(kNametableQuadW, vpTiles ? vpTiles->first : 0);
-    const int pageH = std::max(kNametableQuadH, vpTiles ? vpTiles->second : 0);
-    const int ntOffX = (quadrant & 1) * pageW;
-    const int ntOffY = ((quadrant >> 1) & 1) * pageH;
-    const bool isNes = (target == QLatin1String("NES"));
-    const bool variadic = kVariadicTargets.contains(target);
-    const bool runtimePos = kRuntimePosTargets.contains(target);
-    const QString ntOffXExpr = !(quadrant & 1)             ? QStringLiteral("0")
-                                : variadic                    ? QStringLiteral("(video::viewport_tx() < 32 ? 32 : video::viewport_tx())")
-                                                               : QString::number(pageW);
-    const QString ntOffYExpr = !((quadrant >> 1) & 1)      ? QStringLiteral("0")
-                                : variadic                    ? QStringLiteral("(video::viewport_ty() < 30 ? 30 : video::viewport_ty())")
-                                                               : QString::number(pageH);
-    const QString bssPrefixTok = (isNes && !bssPrefix.trimmed().isEmpty()) ? (bssPrefix.trimmed() + " ") : QString();
-    const QString dataPrefixTok =
-        (isNes && !dataPrefix.trimmed().isEmpty()) ? (dataPrefix.trimmed() + " ") : QString();
-    const QString charmapTrimmed = charmap.trimmed();
-    const QString defaultCharmapFn = charmapTrimmed.isEmpty() ? QString() : ("charmap_" + charmapTrimmed);
-    auto nodeCharmapFn = [&defaultCharmapFn](const QTreeWidgetItem* item) -> QString {
-        const QString override_ = item->data(0, kCharmapOverrideRole).toString().trimmed();
-        return override_.isEmpty() ? defaultCharmapFn : ("charmap_" + override_);
-    };
-
-    QStringList bssDecls;
-    BssSplit bss;
-    bss.enabled = bssSeparate;
-    bss.symbolPrefix = bssSymbolPrefix.trimmed();
-    bss.decls = &bssDecls;
-    bss.path = sceneName;
-
-    QStringList hppDecls;
-    QStringList cppDefs;
-    bool usesInput = false;
-    QSet<QString> usedCharmapFns;
-
-    static const QString kButtonStateArrayName = QStringLiteral("button_state");
-    QVector<QTreeWidgetItem*> visibleButtons;
-    for (QTreeWidgetItem* item : collectComponentItems(rootItem)) {
-        if (isButtonItem(item) && !isEffectivelyHidden(item, target)) {
-            visibleButtons.push_back(item);
-        }
-    }
-    QHash<const QTreeWidgetItem*, int> buttonBitIndex;
-    for (int i = 0; i < visibleButtons.size(); ++i) {
-        buttonBitIndex[visibleButtons[i]] = i;
-    }
-    if (!visibleButtons.isEmpty()) {
-        const int byteCount = (visibleButtons.size() + 7) / 8;
-        QVector<unsigned> byteDefaults(byteCount, 0u);
-        for (int i = 0; i < visibleButtons.size(); ++i) {
-            if (visibleButtons[i]->data(0, kButtonDefaultEnabledRole).toBool()) {
-                byteDefaults[i / 8] |= (1u << (i % 8));
-            }
-        }
-        QStringList byteLiterals;
-        for (unsigned b : byteDefaults) {
-            byteLiterals << QString("0x%1").arg(b, 2, 16, QLatin1Char('0'));
-        }
-        hppDecls << QString("// Every Button's enabled/disabled bit, packed into the fewest bytes that fit\n"
-                             "// them all -- one bit per button, in the order they appear in the scene.\n"
-                             "%1\n")
-                        .arg(bss.decl(QString(), QStringLiteral("atomic u8"), kButtonStateArrayName,
-                                       "{" + byteLiterals.join(", ") + "}", byteCount));
-    }
-
-    QStringList makeAll;
-    std::function<QStringList(QTreeWidgetItem*, const QString&, const BssSplit&)> emitNodeNamespace =
-        [&](QTreeWidgetItem* node, const QString& qualPrefix, const BssSplit& nodeBss) -> QStringList {
-        QStringList emitted;
-        for (int i = 0; i < node->childCount(); ++i) {
-            QTreeWidgetItem* child = node->child(i);
-            if (!isPrefixedItem(child)) {
-                emitted += emitNodeNamespace(child, qualPrefix, nodeBss);  // transparent branch
-                continue;
-            }
-            if (isEffectivelyHidden(child, target)) continue;
-
-            const QString name = bareName(child);
-            const QString qual = qualPrefix.isEmpty() ? name : (qualPrefix + "::" + name);
-            const BssSplit childBss = nodeBss.at(name);
-
-            QStringList body = emitNodeNamespace(child, qual, childBss);
-
-            if (isButtonItem(child)) {
-                body << genButtonDecl(child, ntOffX, ntOffY, isNes, variadic, runtimePos, rootItem, target,
-                                       ntOffXExpr, ntOffYExpr, buttonBitIndex.value(child), kButtonStateArrayName,
-                                       geom, childBss);
-                if (child->data(0, kButtonToggleableRole).toBool()) usesInput = true;
-                makeAll << qual;
-            } else if (isSliderItem(child)) {
-                body << genSliderDecl(child, ntOffX, ntOffY, isNes, variadic, runtimePos, rootItem, target,
-                                       bssPrefixTok, ntOffXExpr, ntOffYExpr, geom, childBss);
-                usesInput = true;
-                makeAll << qual;
-            } else if (isSingleChoiceItem(child)) {
-                const QString decl =
-                    genSingleChoiceDecl(child, rootItem, target, bssPrefixTok, dataPrefixTok, childBss,
-                                         runtimePos);
-                if (decl.isEmpty()) continue;  // no visible options -- nothing to construct
-                body << decl;
-                usesInput = true;
-                makeAll << qual;
-            } else if (isCanvasItem(child)) {
-                body << genCanvasDecl(child, target, bssPrefixTok);
-                if (canvasComponents(child, target).size() > 1) usesInput = true;
-                makeAll << qual;
-            } else {
-                QStringList own = genGeometryStorage(child, ntOffX, ntOffY, isNes, variadic, runtimePos, rootItem,
-                                                      target, ntOffXExpr, ntOffYExpr, geom);
-                makeAll << qual;
-
-                const QString charmapFn = nodeCharmapFn(child);
-                if (!charmapFn.isEmpty() && isComponentItem(child)) usedCharmapFns.insert(charmapFn);
-
-                if (isCtTextBoxItem(child)) {
-                    const CtTextBoxGen gen = genCtTextBoxBody(child, ntOffX, ntOffY, isNes, variadic, rootItem,
-                                                                target, dataPrefixTok, charmapFn,
-                                                                ntOffXExpr, ntOffYExpr, geom);
-                    if (!gen.rootDecls.isEmpty()) own << gen.rootDecls;
-                    own << QString("inline AI void Draw() {\n%1\n}").arg(gen.body);
-
-                    if (child->data(0, kProvideErasingRole).toBool()) {
-                        const QString eraseBody = genCtTextBoxEraseBody(child, ntOffX, ntOffY, isNes, variadic,
-                                                                          rootItem, target, charmapFn,
-                                                                          ntOffXExpr, ntOffYExpr, geom);
-                        own << QString("inline AI void Erase() {\n%1\n}").arg(eraseBody);
-                    }
-                } else if (isRtTextBoxItem(child)) {
-                    const int w = geom.w(child);
-                    const int h = geom.h(child);
-                    const QString splitterStr = child->data(0, kSplitterRole).toString();
-                    const QChar splitter = splitterStr.isEmpty() ? QLatin1Char(' ') : splitterStr.at(0);
-                    const QString mapExpr = charmapFn.isEmpty() ? QStringLiteral("ui::text::ascii") : charmapFn;
-                    const QString callExpr = QString("ui::text::Make<%1, '%2'>(buff, vec2<u8>{%3, %4})")
-                                                 .arg(mapExpr, cCharEscape(splitter)).arg(w).arg(h);
-                    own << QString("inline AI ui::text::textBuffer* MakeText(const u8* buff) {\n"
-                                    "    return %1;\n"
-                                    "}")
-                                 .arg(callExpr);
-                }
-                body << own.join("\n\n");
-            }
-
-            emitted << QString("namespace %1 {\n\n%2\n}  // namespace %1\n").arg(name, body.join("\n\n"));
-        }
-        return emitted;
-    };
-
-    hppDecls += emitNodeNamespace(rootItem, QString(), bss);
-
-    if (!makeAll.isEmpty()) {
-        QStringList callLines;
-        for (const QString& qual : makeAll) callLines << QString("    %1::Make();").arg(qual);
-        hppDecls << QString("// Resolves every node's geometry and seeds every menu's running state.\n"
-                             "// On a runtime-viewport target nothing may read a node's rect/pos until\n"
-                             "// this (or that node's own Make()) has run; on a fixed one it is still\n"
-                             "// emitted, so no call site needs a #if to decide whether it exists.\n"
-                             "inline AI void Make() {\n%1\n}")
-                        .arg(callLines.join("\n"));
-    }
-
-    QStringList hppIncludes{"#include <intsh>", "#include <pnes/types.hpp>", "#include <pnes/video.hpp>",
-                             "#include <pnes/extras/ui/text.hpp>", "#include <pnes/extras/ui/types.hpp>"};
-    if (usesInput) {
-        hppIncludes << "#include <pnes/input.hpp>";
-    }
-    if (!specialInclude.trimmed().isEmpty()) {
-        hppIncludes << specialInclude.trimmed();
-    }
-
-    QString charmapNote;
-    if (!usedCharmapFns.isEmpty()) {
-        QStringList sorted(usedCharmapFns.begin(), usedCharmapFns.end());
-        sorted.sort();
-        charmapNote = QString("\n// NOTE: %1 must already be in scope here.\n").arg(sorted.join(", "));
-    }
-
-    QSet<QString> usedSegmentMacros;
-    if (isNes) {
-        for (const QString& p : {linkerPrefix.trimmed(), bssPrefix.trimmed(), dataPrefix.trimmed()}) {
-            if (!p.isEmpty()) usedSegmentMacros.insert(p);
-        }
-    }
-    QString segmentGuards;
-    if (!usedSegmentMacros.isEmpty()) {
-        QStringList sorted(usedSegmentMacros.begin(), usedSegmentMacros.end());
-        sorted.sort();
-        QStringList guardLines;
-        for (const QString& macroName : sorted) {
-            guardLines << QString("#ifndef %1\n"
-                                   "#error \"%1 is not set -- add it to local.cmake.\"\n"
-                                   "#endif")
-                            .arg(macroName);
-        }
-        segmentGuards = "\n" + guardLines.join("\n") + "\n";
-    }
-    const QString requirementsNote = charmapNote;
-
-    GeneratedFiles out;
-    out.hpp = QString("#pragma once\n\n"
-                       "// Generated by uitk from \"%1\" -- do not edit by hand.\n"
-                       "%4"
-                       "\n%2\n"
-                       "%5"
-                       "\nusing namespace br0::intsh;\n\n"
-                       "namespace gen::%1 {\n\n"
-                       "%3"
-                       "\n}  // namespace gen::%1\n")
-                   .arg(sceneName, hppIncludes.join("\n"), hppDecls.join("\n\n"), requirementsNote, segmentGuards);
-    out.cpp = QString("// Generated by uitk from \"%1\" -- do not edit by hand.\n\n"
-                       "#include \"%2.hpp\"\n\n"
-                       "namespace gen::%1 {\n\n"
-                       "%3"
-                       "\n}  // namespace gen::%1\n")
-                  .arg(sceneName, sceneName, cppDefs.join("\n"));
-    out.cppHasContent = !cppDefs.isEmpty();
-    if (bssSeparate && !bssDecls.isEmpty()) {
-        out.bss = QString("// Generated by uitk from \"%1\" -- do not edit by hand.\n"
-                           "// %2's mutable state, as plain declarations: no guards and no namespace,\n"
-                           "// to be included wherever the project wants this storage to live. The\n"
-                           "// generated header reaches it back through \"%3\".\n"
-                           "//\n"
-                           "// DO NOT STRIP THE `atomic`. Where this gets pasted into a save struct in\n"
-                           "// memory the startup code does not clear (a battery-backed NOLOAD section\n"
-                           "// on the NES), C++'s zero-initialization promise is one LLVM still makes\n"
-                           "// and acts on: at LTO -- llvm-mos's default -- GlobalOpt field-splits such\n"
-                           "// a struct and folds every member nothing stores to down to that zero,\n"
-                           "// deleting the storage. One volatile access anywhere in the object stops\n"
-                           "// that for the whole object, so these declarations are also what protects\n"
-                           "// the plain members the project put beside them. The access has to\n"
-                           "// survive, not just the qualifier -- see BssSplit::decl.\n\n"
-                           "%4\n")
-                       .arg(sceneName, target, bss.symbolPrefix, bssDecls.join("\n"));
-        out.bssHasContent = true;
-    }
-    return out;
-}
-
-// Line-diffs the release and debug outputs: shared lines stay plain, the rest
-// is gated so each build preprocesses back to exactly its own output.
-QString mergeBuilds(const QString& release, const QString& debug) {
-    if (release == debug) return release;
-    const QStringList a = release.split('\n');
-    const QStringList b = debug.split('\n');
-    const int n = a.size();
-    const int m = b.size();
-    std::vector<int> lcs(static_cast<size_t>(n + 1) * (m + 1), 0);
-    auto at = [&](int i, int j) -> int& { return lcs[static_cast<size_t>(i) * (m + 1) + j]; };
-    for (int i = n - 1; i >= 0; --i) {
-        for (int j = m - 1; j >= 0; --j) {
-            at(i, j) = (a[i] == b[j]) ? at(i + 1, j + 1) + 1 : std::max(at(i + 1, j), at(i, j + 1));
-        }
-    }
-
-    QStringList out;
-    QStringList relOnly;
-    QStringList dbgOnly;
-    auto flush = [&] {
-        if (!relOnly.isEmpty() && !dbgOnly.isEmpty()) {
-            out << "#ifdef NDEBUG" << relOnly << "#else" << dbgOnly << "#endif";
-        } else if (!relOnly.isEmpty()) {
-            out << "#ifdef NDEBUG" << relOnly << "#endif";
-        } else if (!dbgOnly.isEmpty()) {
-            out << "#ifndef NDEBUG" << dbgOnly << "#endif";
-        }
-        relOnly.clear();
-        dbgOnly.clear();
-    };
-    int i = 0;
-    int j = 0;
-    while (i < n || j < m) {
-        if (i < n && j < m && a[i] == b[j]) {
-            flush();
-            out << a[i];
-            ++i;
-            ++j;
-        } else if (j >= m || (i < n && at(i + 1, j) >= at(i, j + 1))) {
-            relOnly << a[i++];
-        } else {
-            dbgOnly << b[j++];
-        }
-    }
-    flush();
-    return out.join('\n');
-}
-
-GeneratedFiles generateCode(QTreeWidgetItem* rootItem, const QString& target, int quadrant,
-                             const QString& linkerPrefix, const QString& bssPrefix, const QString& dataPrefix,
-                             const QString& charmap, const QString& specialInclude, bool bssSeparate,
-                             const QString& bssSymbolPrefix, const QString& sceneName) {
-    auto gen = [&](const QString& build) {
-        g_exportBuild = build;
-        GeneratedFiles files = generateCodeForBuild(rootItem, target, quadrant, linkerPrefix, bssPrefix,
-                                                    dataPrefix, charmap, specialInclude, bssSeparate,
-                                                    bssSymbolPrefix, sceneName);
-        g_exportBuild.clear();
-        return files;
-    };
-    if (!usesBuildHiding(rootItem)) return gen(QString());
-
-    const GeneratedFiles rel = gen(kBuildRelease);
-    const GeneratedFiles dbg = gen(kBuildDebug);
-    GeneratedFiles out;
-    out.hpp = mergeBuilds(rel.hpp, dbg.hpp);
-    out.cpp = mergeBuilds(rel.cpp, dbg.cpp);
-    out.cppHasContent = rel.cppHasContent || dbg.cppHasContent;
-    out.bss = mergeBuilds(rel.bss, dbg.bss);
-    out.bssHasContent = rel.bssHasContent || dbg.bssHasContent;
-    return out;
-}
 
 class TileGridWidget : public QWidget {
     static constexpr double kGlyphSupersample = 4.0;
@@ -2540,7 +1003,6 @@ Sidebar createSidebar(UitkMainWindow* window, int maxTilesX, int maxTilesY, doub
     auto resolveAllPtr = std::make_shared<std::function<void()>>([] {});
 
     auto sceneName = [currentPath] {
-        if (!g_sceneNameOverride.isEmpty()) return g_sceneNameOverride;
         return currentPath->isEmpty() ? QStringLiteral("scene") : QFileInfo(*currentPath).completeBaseName();
     };
 
@@ -2691,57 +1153,23 @@ Sidebar createSidebar(UitkMainWindow* window, int maxTilesX, int maxTilesY, doub
         return false;
     };
 
-    auto writeIfChanged = [](const QString& path, const QString& content) -> bool {
-        QFile file(path);
-        const bool existedBefore = file.exists();
-        if (existedBefore && file.open(QIODevice::ReadOnly)) {
-            const bool unchanged = (QString::fromUtf8(file.readAll()) == content);
-            file.close();
-            if (unchanged) {
-                std::fprintf(stdout, "  unchanged  %s\n", qPrintable(path));
-                return true;
-            }
-        }
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            std::fprintf(stderr, "  FAILED     %s\n", qPrintable(path));
-            return false;
-        }
-        file.write(content.toUtf8());
-        std::fprintf(stdout, "  %s    %s\n", existedBefore ? "updated" : "created", qPrintable(path));
-        return true;
-    };
-
-    auto exportOneTarget = [window, rootItem, quadrantCombo, linkerPrefixEdit, bssPrefixEdit,
+    // Export goes through uitk-core, the same code the uitk CLI runs.
+    auto exportOneTarget = [rootItem, quadrantCombo, targetCombo, linkerPrefixEdit, bssPrefixEdit,
                              dataPrefixEdit, charmapEdit, specialIncludeEdit, bssSeparateCheck,
-                             bssSymbolPrefixEdit, sceneName,
-                             writeIfChanged](const QString& dir, const QString& target) -> bool {
-        const QString targetDir = dir + "/" + target.toLower();
-        if (!QDir().mkpath(targetDir)) return false;
-        const GeneratedFiles files = generateCode(rootItem, target,
-                                                    quadrantCombo->currentIndex(), linkerPrefixEdit->text(),
-                                                    bssPrefixEdit->text(), dataPrefixEdit->text(),
-                                                    charmapEdit->text(), specialIncludeEdit->text(),
-                                                    bssSeparateCheck->isChecked(),
-                                                    bssSymbolPrefixEdit->text(), sceneName());
-        const bool hppOk = writeIfChanged(targetDir + "/" + sceneName() + ".hpp", files.hpp);
-
-        const QString cppPath = targetDir + "/" + sceneName() + ".cpp";
-        bool cppOk = true;
-        if (files.cppHasContent) {
-            cppOk = writeIfChanged(cppPath, files.cpp);
-        } else if (QFile::exists(cppPath)) {
-            cppOk = QFile::remove(cppPath);
-            std::fprintf(stdout, cppOk ? "  removed    %s\n" : "  FAILED     %s\n", qPrintable(cppPath));
-        }
-        const QString bssPath = targetDir + "/bss.hpp";
-        bool bssOk = true;
-        if (files.bssHasContent) {
-            bssOk = writeIfChanged(bssPath, files.bss);
-        } else if (QFile::exists(bssPath)) {
-            bssOk = QFile::remove(bssPath);
-            std::fprintf(stdout, bssOk ? "  removed    %s\n" : "  FAILED     %s\n", qPrintable(bssPath));
-        }
-        return hppOk && cppOk && bssOk;
+                             bssSymbolPrefixEdit, sceneName](const QString& dir, const QString& target) -> bool {
+        uitk::Scene scene;
+        for (int i = 0; i < rootItem->childCount(); ++i) appendSceneNode(*scene.root, rootItem->child(i));
+        scene.quadrant = quadrantCombo->currentIndex();
+        scene.target = toStd(targetCombo->currentText());
+        scene.linkerPrefix = toStd(linkerPrefixEdit->text());
+        scene.bssPrefix = toStd(bssPrefixEdit->text());
+        scene.dataPrefix = toStd(dataPrefixEdit->text());
+        scene.charmap = toStd(charmapEdit->text());
+        scene.specialInclude = toStd(specialIncludeEdit->text());
+        scene.bssSeparate = bssSeparateCheck->isChecked();
+        scene.bssSymbolPrefix = toStd(bssSymbolPrefixEdit->text());
+        const uitk::EditorResolve editor = uitk::resolveForEditor(scene);
+        return uitk::exportTarget(scene, toStd(dir), toStd(target), toStd(sceneName()), editor.values);
     };
 
 
@@ -3425,7 +1853,7 @@ Sidebar createSidebar(UitkMainWindow* window, int maxTilesX, int maxTilesY, doub
         struct Pending {
             QTreeWidgetItem* item;
             int prop;
-            ExprPtr ast;
+            uitk::ExprPtr ast;
         };
 
         QVector<Pending> pending;
@@ -3436,11 +1864,10 @@ Sidebar createSidebar(UitkMainWindow* window, int maxTilesX, int maxTilesY, doub
             for (int prop = 0; prop < 4; ++prop) {
                 QString src = item->data(0, kGeomExprRoles[prop]).toString().trimmed();
                 if (src.isEmpty()) {
-                    src = QString::number(kGeomDefaults[prop]);
+                    src = QString::number(uitk::kGeomDefaults[prop]);
                 }
-                bool ok = false;
-                ExprPtr ast = ExprParser(src).parse(ok);
-                if (!ok) {
+                uitk::ExprPtr ast = uitk::parseExpr(src.toStdString());
+                if (!ast) {
                     errorMask[item] |= (1 << prop);
                     continue;
                 }
@@ -3487,7 +1914,8 @@ Sidebar createSidebar(UitkMainWindow* window, int maxTilesX, int maxTilesY, doub
 
         auto resolveIdentFor = [&resolveIdent](QTreeWidgetItem* self) {
             const QString selfName = self->text(0).mid(requiredPrefixFor(self).length());
-            return [&resolveIdent, selfName](const QString& name, int prop) {
+            return [&resolveIdent, selfName](const std::string& raw, int prop) {
+                const QString name = QString::fromStdString(raw);
                 return resolveIdent(name == QLatin1String("this") ? selfName : name, prop);
             };
         };
@@ -3496,7 +1924,7 @@ Sidebar createSidebar(UitkMainWindow* window, int maxTilesX, int maxTilesY, doub
         while (progress && !pending.isEmpty()) {
             progress = false;
             for (int i = pending.size() - 1; i >= 0; --i) {
-                const auto v = evalExpr(pending[i].ast, resolveIdentFor(pending[i].item));
+                const auto v = uitk::evalExpr(pending[i].ast, resolveIdentFor(pending[i].item));
                 if (v) {
                     resolved[{pending[i].item, pending[i].prop}] = *v;
                     pending.removeAt(i);
@@ -3518,7 +1946,7 @@ Sidebar createSidebar(UitkMainWindow* window, int maxTilesX, int maxTilesY, doub
             long long values[4];
             for (int prop = 0; prop < 4; ++prop) {
                 const auto it = resolved.find({item, prop});
-                long long value = (it != resolved.end()) ? it->second : kGeomDefaults[prop];
+                long long value = (it != resolved.end()) ? it->second : uitk::kGeomDefaults[prop];
                 value = (prop >= 2) ? std::max<long long>(1, value) : std::max<long long>(0, value);
                 values[prop] = value;
                 if (item->data(0, kGeomRoles[prop]).toLongLong() != value) {
@@ -3846,131 +2274,9 @@ void createFileMenu(UitkMainWindow* window, TabManager& tabManager) {
     QObject::connect(fileMenu->addAction("Export All..."), &QAction::triggered, doExportAll);
 }
 
-QString canonicalTargetName(const QString& target) {
-    for (const QString& t : kTargetNames) {
-        if (t.compare(target, Qt::CaseInsensitive) == 0) return t;
-    }
-    return QString();
-}
-
-int runCliExport(int argc, char** argv, bool exportAll, const QString& inputPath, const QString& outputPath,
-                  const QString& target) {
-    QApplication app(argc, argv);
-
-    UitkMainWindow window;
-    QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
-    if (!screen) {
-        screen = app.primaryScreen();
-    }
-    const double tilePx = tilePxForScreen(screen->geometry());
-    const int sidebarWidthPx = sidebarWidthForScreen(screen->geometry());
-    const QRect available = screen->availableGeometry();
-    const int maxTilesX = std::max(
-        1, static_cast<int>((available.width() - sidebarWidthPx - kWindowChromeMarginPx) / tilePx));
-    const int maxTilesY =
-        std::max(1, static_cast<int>((available.height() - kWindowChromeMarginPx) / tilePx));
-
-    const Sidebar sidebar = createSidebar(&window, maxTilesX, maxTilesY, tilePx, [] {});
-
-    if (!sidebar.loadScene(inputPath)) {
-        std::fprintf(stderr, "uitk: could not read scene file: %s\n", qPrintable(inputPath));
-        return 1;
-    }
-    if (sidebar.hasUnresolvedErrors()) {
-        std::fprintf(stderr,
-                      "uitk: cannot export %s: one or more components have unresolved properties\n",
-                      qPrintable(inputPath));
-        return 1;
-    }
-
-    std::fprintf(stdout, "uitk: exporting %s (scene \"%s\") to %s\n", qPrintable(inputPath),
-                 qPrintable(sidebar.sceneName()), qPrintable(outputPath));
-
-    if (exportAll) {
-        QStringList failed;
-        for (const QString& t : kTargetNames) {
-            std::fprintf(stdout, "%s:\n", qPrintable(t));
-            if (!sidebar.exportOneTarget(outputPath, t)) failed << t;
-        }
-        if (!failed.isEmpty()) {
-            std::fprintf(stderr, "uitk: could not write generated files for: %s\n",
-                          qPrintable(failed.join(", ")));
-            return 1;
-        }
-        std::fprintf(stdout, "uitk: exported %d target(s) successfully\n", static_cast<int>(kTargetNames.size()));
-        return 0;
-    }
-
-    const QString canonicalTarget = canonicalTargetName(target);
-    if (canonicalTarget.isEmpty()) {
-        std::fprintf(stderr, "uitk: unknown target \"%s\" -- expected one of: %s\n", qPrintable(target),
-                      qPrintable(kTargetNames.join(", ")));
-        return 1;
-    }
-    std::fprintf(stdout, "%s:\n", qPrintable(canonicalTarget));
-    if (!sidebar.exportOneTarget(outputPath, canonicalTarget)) {
-        std::fprintf(stderr, "uitk: could not write generated files to: %s\n", qPrintable(outputPath));
-        return 1;
-    }
-    std::fprintf(stdout, "uitk: export complete\n");
-    return 0;
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
-    bool cliExport = false;
-    bool cliExportAll = false;
-    QString cliInput;
-    QString cliOutput;
-    QString cliTarget;
-    for (int i = 1; i < argc; ++i) {
-        const QString arg = QString::fromLocal8Bit(argv[i]);
-        const bool wantsValue = (arg == "-i" || arg == "--input" || arg == "-o" || arg == "--output" ||
-                                  arg == "-t" || arg == "--target" || arg == "-n" || arg == "--name");
-        if (wantsValue && i + 1 >= argc) {
-            std::fprintf(stderr, "uitk: %s requires an argument\n", qPrintable(arg));
-            return 1;
-        }
-        if (arg == "-e" || arg == "--export") {
-            cliExport = true;
-        } else if (arg == "-E" || arg == "--export-all") {
-            cliExportAll = true;
-        } else if (arg == "-i" || arg == "--input") {
-            cliInput = QString::fromLocal8Bit(argv[++i]);
-        } else if (arg == "-o" || arg == "--output") {
-            cliOutput = QString::fromLocal8Bit(argv[++i]);
-        } else if (arg == "-t" || arg == "--target") {
-            cliTarget = QString::fromLocal8Bit(argv[++i]);
-        } else if (arg == "-n" || arg == "--name") {
-            g_sceneNameOverride = QString::fromLocal8Bit(argv[++i]);
-        }
-    }
-
-    if (cliExport || cliExportAll) {
-        if (cliExport && cliExportAll) {
-            std::fprintf(stderr, "uitk: -e/--export and -E/--export-all are mutually exclusive\n");
-            return 1;
-        }
-        if (cliInput.isEmpty()) {
-            std::fprintf(stderr, "uitk: -e/-E requires -i/--input <scene.uis>\n");
-            return 1;
-        }
-        if (cliOutput.isEmpty()) {
-            std::fprintf(stderr, "uitk: -e/-E requires -o/--output <output dir>\n");
-            return 1;
-        }
-        if (cliExport && cliTarget.isEmpty()) {
-            std::fprintf(stderr, "uitk: -e/--export requires -t/--target <target> "
-                                  "(use -E/--export-all to export every target instead)\n");
-            return 1;
-        }
-        if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
-            qputenv("QT_QPA_PLATFORM", "offscreen");
-        }
-        return runCliExport(argc, argv, cliExportAll, cliInput, cliOutput, cliTarget);
-    }
-
     QApplication app(argc, argv);
 
     UitkMainWindow window;
