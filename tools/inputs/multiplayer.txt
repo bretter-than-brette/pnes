@@ -1,0 +1,28 @@
+# Two players run, jump and turn through level 1. Format: tools/profile_headless.lua.
+# frames  P1    P2
+
+# Title: NEW GAME, then MULTIPLAYER
+130 .     .
+1   A     .
+40  .     .
+1   D     .
+40  .     .
+1   A     .
+150 .     .        # fade out, level setup, fade in
+
+# Out of step: jumps overlap and split, coins on both sides
+@repeat 14
+  20 RB    R
+  25 RBA   RA      # both jump, A held for height
+  30 RB    R
+  20 RB    RBA     # P2 jumps alone
+  10 L     RB      # P1 skids
+  15 RB    .       # P2 stands
+@end
+
+# Back left, then idle (the floor's cost)
+@repeat 4
+  40 LB    LB
+  20 LBA   L
+@end
+120 .     .

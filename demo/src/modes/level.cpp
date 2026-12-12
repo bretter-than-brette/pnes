@@ -622,20 +622,22 @@ namespace demo::level {
                 }
                 if (!fadeIn) resuming = false;
 
+                // Tints, top to bottom: 1 red UpdateActors, 2 green ColMapTrack, 3 blue Audio,
+                // 4 red FeedOAM, 5 green StreamFrame. Untinted = everything else.
                 if (!pauseFade && !resuming) {   // play holds still while the pause fades
-                    mmc3::Call<UpdateActors>();
-                    { debug::Zone zone{debug::colour::DARK};    profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
+                    { debug::Zone zone{debug::colour::RED};   profile(UpdateActors); mmc3::Call<UpdateActors>(); }
+                    { debug::Zone zone{debug::colour::GREEN}; profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
                 }
-                { debug::Zone zone{debug::colour::MAGENTA}; profile(Audio);
+                { debug::Zone zone{debug::colour::BLUE};  profile(Audio);
                   mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { AudioFrame(); }); }
-                { debug::Zone zone{debug::colour::BLUE};    profile(FeedOAM);
+                { debug::Zone zone{debug::colour::RED};   profile(FeedOAM);
                   mmc3::Call<FeedOAM>(); }
                 profile_end(Frame);   // the frame's own work is done: streaming fills what's left
 
                 // The unit, from this frame's camera and window, then the splits:
                 // a frame that overruns shows the last one whole, not this camera
                 // before its rows.
-                { debug::Zone zone{debug::colour::CYAN};    profile(StreamFrame); StreamBuild(); }
+                { debug::Zone zone{debug::colour::GREEN}; profile(StreamFrame); StreamBuild(); }
                 PrepareSplits();
                 WaitForVBlankWork();
             }

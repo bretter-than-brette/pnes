@@ -111,9 +111,21 @@ ACTORS static void PushCoinVRAM(const CoinPick& pick) {
     }
 }
 
-ACTORS static void CollectCoinsFor(const Actor* self, const u8 who) {
-    const u16 px = static_cast<u16>(ActorTX(self) + kPlayerBox.collisionInsetX);
-    if (CollectCoins(who, px, static_cast<u16>(ActorPY(self) + kPlayerBox.collisionInsetY), kPlayerBox.collisionShape)) PushCoinVRAM(coinPick);
+// One coin a frame across both players: a second waits a frame, halving the burst.
+static bool coinTaken;
+
+ACTORS static void CollectCoinsFor(const u8 who) {
+    if (coinTaken) return;
+    if (CollectCoinsInCells(who)) {
+        coinTaken = true;
+        PushCoinVRAM(coinPick);
+    }
+}
+
+// The player's collision box as cells, for EdgePush and coins alike.
+AI static void PlayerCells(const Actor* self) {
+    CellsFor(static_cast<u16>(ActorTX(self) + kPlayerBox.collisionInsetX),
+             static_cast<u16>(ActorPY(self) + kPlayerBox.collisionInsetY), kPlayerBox.collisionShape);
 }
 
 NI ACTORS static void ShiftX(Player* p, const i16 dx, const int rawX) {
@@ -154,14 +166,15 @@ ACTORS static void ProcessMovement(Player* p, const vec2<i8> &moveForce, const u
     Actor* self = &p->actor;
     {
         const int rawY = static_cast<int>(self->worldSpace.y) + moveForce.y;
-        if (const i16 dy   = static_cast<i16>(rawY >> 3) - static_cast<i16>(self->worldSpace.y >> 3)) {
-            if (const bool hit = dy == 1 ? blockedBelow : EntersSolidRow(tx, ActorPY(self), static_cast<i8>(dy)); !hit) {
-                const u16 oldPy = ActorPY(self);
+        // Whole px crossed, in 8 bits: |v| < 128, so the sub-px sum fits an i8.
+        if (const i8 dy = static_cast<i8>(static_cast<i8>((self->worldSpace.y & 7) + moveForce.y) >> 3)) {
+            const u16 py = ActorPY(self);
+            if (const bool hit = dy == 1 ? blockedBelow : EntersSolidRow(tx, py, dy); !hit) {
                 self->worldSpace.y = static_cast<u16>(rawY) & kWorldYMask;
-                if (dy > 0 && oldPy < VoidPx() && ActorPY(self) >= VoidPx()) playerDied = true;   // void out
+                // Falling never wraps here: the wrap is a band past the void line.
+                if (dy > 0 && py < VoidPx() && static_cast<u16>(py + dy) >= VoidPx()) playerDied = true;   // void out
             } else {
                 // Land or bonk flush against the block; a leftover gap keeps us airborne and eats jumps.
-                const u16 py   = ActorPY(self);
                 const u16 edge = static_cast<u16>(py + kPlayerBox.collisionInsetY + (dy > 0 ? kPlayerBox.collisionShape.y - 1 : 0));
                 const i16 snap = dy > 0 ? static_cast<i16>(15 - (edge & 15)) : static_cast<i16>(-(edge & 15));
                 self->worldSpace.y = static_cast<u16>((py + snap) << 3) & kWorldYMask;
@@ -175,7 +188,7 @@ ACTORS static void ProcessMovement(Player* p, const vec2<i8> &moveForce, const u
     if (!moveForce.x) return;
 
     const int rawX = static_cast<int>(self->worldSpace.x) + moveForce.x;
-    const i16 dx   = static_cast<i16>(rawX >> 3) - static_cast<i16>(self->worldSpace.x >> 3);
+    const i8  dx   = static_cast<i8>(static_cast<i8>((self->worldSpace.x & 7) + moveForce.x) >> 3);
     if (!dx) {
         if (rawX >= 0) self->worldSpace.x = static_cast<u16>(rawX);
         return;
@@ -197,14 +210,13 @@ NI ACTORS static bool SideSolid(const Actor* self, const u8 dx) {
                          {1, kPlayerBox.collisionShape.y}, false);
 }
 
-// Returns true when crushed: solid at both sides, or buried in one block with ground below.
-NI ACTORS static bool EdgePush(Player* p) {
+// The box overlaps a solid: returns true when crushed (solid at both sides, or
+// buried in one block with ground below), else pushes out. Rare, so kept apart.
+NI ACTORS static bool EdgePushOut(Player* p) {
     Actor* self = &p->actor;
     constexpr u8 w = kPlayerBox.collisionShape.x;
     const u16 tx = ActorTX(self);
     const u16 py = ActorPY(self);
-    if (!PlayerBlocked(static_cast<u16>(tx + kPlayerBox.collisionInsetX), static_cast<u16>(py + kPlayerBox.collisionInsetY),
-                       kPlayerBox.collisionShape, false)) return false;   // the usual case: one lookup
     const u8 lo = static_cast<u8>(static_cast<u8>(tx) + kPlayerBox.collisionInsetX) & 15;
     const bool left  = SideSolid(self, 0);
     const bool right = SideSolid(self, w - 1);
@@ -224,6 +236,14 @@ NI ACTORS static bool EdgePush(Player* p) {
     if ((self->moveForce.x < 0) != (push < 0)) self->moveForce.x = 0;   // stop driving into it
     ShiftX(p, push, static_cast<int>(self->worldSpace.x & ~7) + push * 8);
     return false;
+}
+
+// cells: the player's, now. The usual case is one lookup, clear.
+AI static bool EdgePush(Player* p) {
+#ifndef NDEBUG
+    if (debugNoclip) return false;
+#endif
+    return CellsSolid() && EdgePushOut(p);
 }
 
 AI static bool CanJump(const bool grounded) {
@@ -309,9 +329,12 @@ ACTORS void Player::Update() {
     // The ring's spare row: above while grounded (a jump launches fast), below
     // once falling, or once the rise left (A held: vy^2/16 px) cannot reach the row above.
     if (this == &player1) {
-        // Grounded vy reads +gravity, so grounded is tested first. Rise: v(v+1)/16 px.
+        // Grounded vy reads +gravity, so grounded is tested first. Rise: v(v+1)/16 px,
+        // from a table: margin <= 15, so any v >= 16 already reaches the row above.
+        static constexpr u8 kRisePx[16] = { 0, 0, 0, 0, 1, 1, 2, 3, 4, 5, 6, 8, 9, 11, 13, 15 };
         const u8 margin = static_cast<u8>(cameraY & 15);   // view top's depth into its row
-        ringSpareBelow = !grounded && (vy >= 0 || static_cast<i16>(vy * vy - vy) >> 4 < margin);
+        const u8 v      = static_cast<u8>(-vy);
+        ringSpareBelow = !grounded && (vy >= 0 || (v < 16 && kRisePx[v] < margin));
     }
 
     profile_end(PlayerPhysics);
@@ -320,8 +343,11 @@ ACTORS void Player::Update() {
 
     profile_end(PlayerMovement);
     profile_begin(PlayerCoins);
+    PlayerCells(self);
+    const u16 wx = self->worldSpace.x;
     if (EdgePush(this)) playerDied = true;
-    CollectCoinsFor(self, this == &player1 ? 0 : 1);
+    if (self->worldSpace.x != wx) PlayerCells(self);   // pushed out: new cells
+    CollectCoinsFor(this == &player1 ? 0 : 1);
 
     profile_end(PlayerCoins);
     profile_begin(PlayerAnimation);
@@ -405,6 +431,7 @@ NI ACTORS void PlacePlayers() {
 }
 
 ACTORS void UpdateActors() {
+    coinTaken = false;
     player1.Update();
 #ifdef PLAYER2_SUPPORTED
     if (multiplayer) {

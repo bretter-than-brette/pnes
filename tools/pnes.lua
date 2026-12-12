@@ -223,6 +223,14 @@ local PROFILE_HIST_BUCKET = 16 -- cycles per histogram bucket (~0.05% of a frame
 -- vblank that takes its scroll. nil: never.
 local PROFILE_BREAK_SHARE = 0.93
 
+-- A driver script (tools/profile_headless.lua) sets PNES_OPTIONS before dofile.
+local PNES_OPTS = rawget(_G, "PNES_OPTIONS") or {}
+if PNES_OPTS.hud ~= nil then PROFILE_HUD = PNES_OPTS.hud end
+if PNES_OPTS.breakShare ~= nil then PROFILE_BREAK_SHARE = PNES_OPTS.breakShare or nil end
+-- Leave IRQ/NMI handler time out of every scope, and report it as its own row.
+local PROFILE_EXCLUDE_INTERRUPTS = PNES_OPTS.excludeInterrupts or false
+local PROFILE_INTERRUPTS_NAME = "(interrupts)"
+
 local profileByLma = {}
 local profileNames = {}
 local profileStats = {}
@@ -282,6 +290,21 @@ local function framePercent(v)
     return 100 * v / profileFrameCycles
 end
 
+-- The longest main-loop pass so far, and its scopes' cycles in that pass.
+local worstPass = { cycles = 0, parts = {} }
+
+local function trackWorstPass(d)
+    if d <= worstPass.cycles then return end
+    worstPass.cycles = d
+    worstPass.parts = {}
+    for _, name in ipairs(profileNames) do
+        local st = profileStats[name]
+        if st.passSum > 0 and name ~= PROFILE_FRAME_MARKER then
+            worstPass.parts[#worstPass.parts + 1] = { name = name, cycles = st.passSum }
+        end
+    end
+end
+
 -- A pass of length d just ended: if over PROFILE_BREAK_SHARE, log its scopes and pause.
 local function breakOnLongPass(d)
     if not (PROFILE_BREAK_SHARE and profileFrameCycles) then return end
@@ -337,7 +360,7 @@ onProfileHit = function(marks)
                 local d = math.floor(now - st.callStart)   -- one call, frame splits ignored
                 if d > st.callMax then st.callMax = d end
                 st.passSum = st.passSum + d
-                if name == PROFILE_FRAME_MARKER then breakOnLongPass(d) end
+                if name == PROFILE_FRAME_MARKER then trackWorstPass(d); breakOnLongPass(d) end
             end
         end
     end
@@ -374,8 +397,42 @@ local function dumpProfile(reason)
     end
 end
 
+local function dumpWorstPass()
+    if worstPass.cycles == 0 then return end
+    emu.log(string.format("profile: worst pass, %d cycles = %.1f%% of a frame", worstPass.cycles,
+        framePercent(worstPass.cycles)))
+    for _, part in ipairs(worstPass.parts) do
+        emu.log(string.format("profile:   %-16s %7d (%5.1f%%)", part.name, part.cycles,
+            framePercent(part.cycles)))
+    end
+end
+
+-- For a driver script: the report, the worst pass, and a CSV of every scope.
+PNES_PROFILE = {
+    dump = function(reason) dumpProfile(reason); dumpWorstPass() end,
+    worstPassCycles = function() return worstPass.cycles end,
+    frameCycles = function() return profileFrameCycles end,
+    csv = function(path)
+        local f = io.open(path, "w")
+        if not f then return false end
+        f:write("name,frames,calls_per_frame,avg,p1,p01,worst,slowest_call,frame_cycles\n")
+        for _, name in ipairs(profileNames) do
+            local st = profileStats[name]
+            if st.frames > 0 then
+                local p1, p01 = worstShares(st, 0.01, 0.001)
+                f:write(string.format("%s,%d,%.2f,%d,%d,%d,%d,%d,%d\n", name, st.frames,
+                    st.totalCalls / st.frames, math.floor(st.total / st.frames + 0.5),
+                    p1, p01, st.max, st.callMax, profileFrameCycles or 0))
+            end
+        end
+        f:close()
+        return true
+    end,
+}
+
 local function resetProfileSamples()
     for _, name in ipairs(profileNames) do profileStats[name] = newProfileStat() end
+    worstPass = { cycles = 0, parts = {} }
 end
 
 -- An open scope means nothing after a state load or reset jumps time.
@@ -386,13 +443,67 @@ local function dropOpenProfileScopes()
     end
 end
 
+-- Interrupt time: an IRQ/NMI event fires with the handler about to run and its
+-- return address stacked; the handler ends when the CPU executes that address
+-- again with the stack back where it was. Nested interrupts stack up.
+local interruptCycles = 0   -- handler cycles so far, outermost interrupts only
+local openInterrupts = {}
+local INTERRUPT_ENTRY_CYCLES = 7
+
+local function startInterruptTracking(rawCycles)
+    local function onInterrupt()
+        local state = emu.getState()
+        local sp = state["cpu.sp"]
+        local lo = emu.read(0x100 + ((sp + 2) & 0xFF), emu.memType.nesMemory, false)
+        local hi = emu.read(0x100 + ((sp + 3) & 0xFF), emu.memType.nesMemory, false)
+        local entry = { start = rawCycles() - INTERRUPT_ENTRY_CYCLES, ret = hi * 256 + lo,
+                        sp = (sp + 3) & 0xFF }
+        local function onReturn()
+            local top = openInterrupts[#openInterrupts]
+            if top ~= entry or emu.getState()["cpu.sp"] ~= entry.sp then return end
+            emu.removeMemoryCallback(entry.ref, emu.callbackType.exec, entry.ret, entry.ret,
+                emu.cpuType.nes, emu.memType.nesMemory)
+            openInterrupts[#openInterrupts] = nil
+            if #openInterrupts == 0 then
+                local d = math.floor(rawCycles() - entry.start)
+                interruptCycles = interruptCycles + d
+                local st = profileStats[PROFILE_INTERRUPTS_NAME]
+                st.sum = st.sum + d
+                st.calls = st.calls + 1
+                st.passSum = st.passSum + d
+                if d > st.callMax then st.callMax = d end
+            end
+        end
+        entry.ref = emu.addMemoryCallback(onReturn, emu.callbackType.exec, entry.ret, entry.ret,
+            emu.cpuType.nes, emu.memType.nesMemory)
+        openInterrupts[#openInterrupts + 1] = entry
+    end
+    emu.addEventCallback(onInterrupt, emu.eventType.irq)
+    emu.addEventCallback(onInterrupt, emu.eventType.nmi)
+    emu.addEventCallback(function() openInterrupts = {} end, emu.eventType.reset)
+    emu.addEventCallback(function() openInterrupts = {} end, emu.eventType.stateLoaded)
+
+    -- Main-thread cycles: interrupt time so far, and any still running, left out.
+    return function()
+        local now = rawCycles()
+        local open = openInterrupts[1]
+        return now - interruptCycles - (open and (now - open.start) or 0)
+    end
+end
+
 local function startProfiling(profiles)
     local cycleSource
-    readCycles, cycleSource = pickCycleReader()
-    if not readCycles then
+    local rawCycles
+    rawCycles, cycleSource = pickCycleReader()
+    if not rawCycles then
         emu.log("profile: no getCpuCycleCount(), and getState() has none of "
             .. table.concat(PROFILE_CYCLE_KEYS, ", ") .. " -- profiling disabled")
         return nil
+    end
+    readCycles = rawCycles
+    if PROFILE_EXCLUDE_INTERRUPTS then
+        readCycles = startInterruptTracking(rawCycles)
+        cycleSource = cycleSource .. ", interrupts excluded"
     end
 
     local seen = {}
@@ -416,6 +527,10 @@ local function startProfiling(profiles)
         end
         return a < b
     end)
+    if PROFILE_EXCLUDE_INTERRUPTS then
+        profileNames[#profileNames + 1] = PROFILE_INTERRUPTS_NAME
+        profileStats[PROFILE_INTERRUPTS_NAME] = newProfileStat()
+    end
     emu.log("profile: " .. #profileNames .. " scope(s) via " .. cycleSource
         .. (profileHasFrameMarker and "" or
         " -- no " .. PROFILE_FRAME_MARKER .. " marker, so every video frame is recorded"))
@@ -448,7 +563,7 @@ local function startProfiling(profiles)
     end
 
     emu.addEventCallback(function()
-        local now = readCycles()
+        local now = rawCycles()
         if lastFrameStart then
             local delta = math.floor(now - lastFrameStart)
             if lastFrameDelta and math.abs(delta - lastFrameDelta) <= 2 then
@@ -458,7 +573,7 @@ local function startProfiling(profiles)
         end
         lastFrameStart = now
 
-        closeProfileFrame(now)
+        closeProfileFrame(readCycles())
         if keyPressed(PROFILE_DUMP_KEY) then dumpProfile("hotkey") end
         if keyPressed(PROFILE_RESET_KEY) then
             resetProfileSamples()

@@ -68,4 +68,13 @@ extern CoinPick coinPick;
 
 bool CollectCoins(u8 who, u16 px, u16 py, vec2<u8> dimensions);   // who: 0 or 1, the player
 
+// The cells an AABB covers, worked out once for several queries. a, b: left and
+// right slots (b == a for one column); off: entirely off-field, every query clear.
+// One global, not a parameter: absolute loads are far cheaper than a pointer's.
+struct CellBox { u8 a, b, rowT, rowB; bool off; };
+extern CellBox cells;
+void CellsFor(u16 px, u16 py, vec2<u8> dimensions);   // sets cells
+bool CellsSolid();                        // Blocked(..., false) for cells' AABB
+bool CollectCoinsInCells(u8 who);         // CollectCoins for cells' AABB
+
 }   // namespace demo::level

@@ -47,8 +47,11 @@ namespace {
 colmap_cold CoinPick coinPick;
 
 // Per player: the cells last scanned held no coin, so skip until they change.
-struct CoinGate { u8 a, b, rowT, rowB; bool dry; };   // keyed by slot: reset on slides
-colmap_cold static CoinGate coinGate[2];
+// Arrays per field, not per player: who indexes them directly.
+colmap_cold static u8   gateA[2], gateB[2], gateT[2], gateBot[2];   // keyed by slot: reset on slides
+colmap_cold static bool gateDry[2];
+
+colmap_cold CellBox cells;
 
 // A run at a time: a coin is a run of one and air merges into long runs, so the
 // run bookkeeping is paid a few times per column, not per cell.
@@ -106,7 +109,7 @@ NI LEVEL_CODE void ColMapSeed(const u16 leftCol, Cursor stat, DynamicCursor dyn)
     colLeftStat   = stat;          // leftmost held column (base), row 0
     colLeftDyn    = dyn;
     ColMapBasePx  = static_cast<u16>(leftCol << 4);
-    coinGate[0].dry = coinGate[1].dry = false;
+    gateDry[0] = gateDry[1] = false;
     cexpr(PNES_FIXED_VIEWPORT) auto width = ColMapWidth();
     #pragma clang loop unroll(disable)   // unrolled, this was 4.6KB of level-code bank
     for (u8 i = 0; i < width; i++) {
@@ -173,7 +176,7 @@ LEVEL_CODE void ColMapSlideRight(Cursor& newRightStat, DynamicCursor& newRightDy
     ColMapBaseCol++;
     ColMapBasePx = static_cast<u16>(ColMapBasePx + 16);
     if (++ColMapOrigin >= ColMapWidth()) ColMapOrigin = 0;
-    coinGate[0].dry = coinGate[1].dry = false;   // gates are keyed by slot
+    gateDry[0] = gateDry[1] = false;   // gates are keyed by slot
 }
 
 LEVEL_CODE void ColMapSlideLeft(Cursor newLeftStat, DynamicCursor newLeftDyn) {
@@ -182,7 +185,7 @@ LEVEL_CODE void ColMapSlideLeft(Cursor newLeftStat, DynamicCursor newLeftDyn) {
     if (ColMapOrigin == 0) ColMapOrigin = ColMapWidth() - 1;
     else                   ColMapOrigin--;
     ColMapStamp(ColMapOrigin, newLeftStat, newLeftDyn);
-    coinGate[0].dry = coinGate[1].dry = false;
+    gateDry[0] = gateDry[1] = false;
 }
 
 AI static u8 ColMapSlot(const u16 col) {
@@ -218,8 +221,6 @@ AI static u8 SlotOfPx(const u16 dpx) {
 
 // The cells an AABB covers, in 8-bit maths: 16-bit shifts cost ~40 cycles each
 // here. w, h <= 17 (two cells). False when entirely off-field.
-struct CellBox { u8 a, b, rowT, rowB; };   // a, b: left/right slots, b == a for one column
-
 AI static bool BoxFor(const u16 px, const u16 py, const vec2<u8> &d, CellBox& box) {
     const u8 hi = static_cast<u8>(py >> 8);
     if (hi >= 16) return false;                                    // past 4096px: no level reaches it (255 rows)
@@ -232,9 +233,24 @@ AI static bool BoxFor(const u16 px, const u16 py, const vec2<u8> &d, CellBox& bo
                                             : static_cast<u8>(tb - kHudRows);
 
     const u16 dpx = static_cast<u16>(px - ColMapBasePx);
-    box.a = SlotOfPx(dpx);
-    const u8 xr = static_cast<u8>((static_cast<u8>(px) & 15) + d.x - 1);
-    box.b = xr < 16 ? box.a : SlotOfPx(static_cast<u16>(dpx + 16));
+    const bool two = static_cast<u8>((static_cast<u8>(px) & 15) + d.x - 1) >= 16;
+    if (dpx >= static_cast<u16>(ColMapWidth() * 16)) {   // left edge off the window
+        box.a = kNoSlot;
+        box.b = two ? SlotOfPx(static_cast<u16>(dpx + 16)) : kNoSlot;
+        return true;
+    }
+#ifdef TARGET_NES
+    const u8 dc = static_cast<u8>(static_cast<u8>(dpx >> 1) >> 3);   // dpx < 384: one 16-bit shift
+#else
+    const u8 dc = static_cast<u8>(dpx >> 4);
+#endif
+    u8 slot = static_cast<u8>(ColMapOrigin + dc);
+    if (slot >= ColMapWidth()) slot = static_cast<u8>(slot - ColMapWidth());
+    box.a = slot;
+    if (!two) { box.b = slot; return true; }
+    // The next column: a slot on, unless that leaves the window.
+    if (static_cast<u8>(dc + 1) >= ColMapWidth()) { box.b = kNoSlot; return true; }
+    box.b = static_cast<u8>(slot + 1) >= ColMapWidth() ? u8{0} : static_cast<u8>(slot + 1);
     return true;
 }
 
@@ -257,6 +273,16 @@ NI bool Blocked(const u16 px, const u16 py, const vec2<u8> dimensions, const boo
     const u8 want = collectBlocks ? 0x0C : 0x04;
     if (ColumnHits(box.a, box.rowT, box.rowB, want)) return true;
     return box.b != box.a && ColumnHits(box.b, box.rowT, box.rowB, want);
+}
+
+NI void CellsFor(const u16 px, const u16 py, const vec2<u8> dimensions) {
+    cells.off = !BoxFor(px, py, dimensions, cells);
+}
+
+NI bool CellsSolid() {
+    if (cells.off) return false;
+    if (ColumnHits(cells.a, cells.rowT, cells.rowB, 0x04)) return true;
+    return cells.b != cells.a && ColumnHits(cells.b, cells.rowT, cells.rowB, 0x04);
 }
 
 // Takes the coin at (slot, r) if the dynamic plane still holds one there.
@@ -282,18 +308,29 @@ AI static bool TakeFromColumn(const u8 slot, const u8 rowT, const u8 rowB) {
 
 // At most one coin per call, which bounds the VRAM-queue burst.
 NI bool CollectCoins(const u8 who, const u16 px, const u16 py, const vec2<u8> dimensions) {
-    profile(CollectCoins);
-    CellBox box;
-    if (!BoxFor(px, py, dimensions, box)) return false;
-    CoinGate& g = coinGate[who];
-    if (g.dry && g.a == box.a && g.b == box.b && g.rowT == box.rowT && g.rowB == box.rowB) return false;
-    if (TakeFromColumn(box.a, box.rowT, box.rowB)
-        || (box.b != box.a && TakeFromColumn(box.b, box.rowT, box.rowB))) {
-        g.dry = false;
+    CellsFor(px, py, dimensions);
+    return CollectCoinsInCells(who);
+}
+
+// The cells changed since they last held no coin: look, and take one.
+NI static bool CollectCoinsLook(const u8 who) {
+    const u8 a = cells.a, b = cells.b, rowT = cells.rowT, rowB = cells.rowB;
+    if (TakeFromColumn(a, rowT, rowB) || (b != a && TakeFromColumn(b, rowT, rowB))) {
+        gateDry[who] = false;
         return true;
     }
-    g = { box.a, box.b, box.rowT, box.rowB, true };
+    gateA[who] = a; gateB[who] = b; gateT[who] = rowT; gateBot[who] = rowB;
+    gateDry[who] = true;
     return false;
+}
+
+// Usually the gate: the same cells as last time, which held no coin.
+NI bool CollectCoinsInCells(const u8 who) {
+    profile(CollectCoins);
+    if (cells.off) return false;
+    if (gateDry[who] && gateA[who] == cells.a && gateB[who] == cells.b
+        && gateT[who] == cells.rowT && gateBot[who] == cells.rowB) return false;
+    return CollectCoinsLook(who);
 }
 
 }   // namespace demo::level
