@@ -1,9 +1,9 @@
 {
     "activeFile": "tilemaps/1-1.tmx",
     "expandedProjectPaths": [
-        "tilesheets",
-        "spritesheets",
         "tilemaps",
+        "spritesheets",
+        "tilesheets",
         "."
     ],
     "fileStates": {
@@ -21,10 +21,10 @@
         },
         "tilemaps/1-1.tmx": {
             "scale": 0.75,
-            "selectedLayer": 0,
+            "selectedLayer": 1,
             "viewCenter": {
-                "x": 521.3333333333333,
-                "y": 1010
+                "x": 514,
+                "y": 1010.6666666666665
             }
         },
         "tilesheets/actors.tsx": {
@@ -48,8 +48,8 @@
     ],
     "project": "untitled.tiled-project",
     "recentFiles": [
-        "tilemaps/1-1.tmx",
         "tilesheets/metatiles.tsx",
+        "tilemaps/1-1.tmx",
         "metatiles.tsx",
         "1-1.tmx"
     ],
