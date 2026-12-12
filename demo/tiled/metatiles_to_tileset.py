@@ -20,7 +20,11 @@ WHERE THE DATA COMES FROM
         Metatiles_UL/UR/BL/BR  four 256-byte planes: the corner CHR-tile ids
         Metatiles_ATTR         256-byte plane: 2-bit BG sub-palette per id
         BGColours              16 bytes: 4 sub-palettes x 4 NES colour indices
-        chr_rom_image          8 KB: the cartridge CHR (two 4 KB pattern tables)
+        chr_rom_image          the cartridge CHR, MMC3-banked
+    On NES the Metatiles_* planes are .bss copies; their kMetatiles_*_rom
+    sources are read instead.  The BG pattern table is assembled the way
+    BankLevelChr banks it, from demo/chr/config.toml: dynamicLevelTiles at
+    $0000, staticLevelTiles at $0400, ui's second KiB at $0800.
     The NES colour-index -> RGB master palette is parsed from the desktop
     renderer (src/SDL3/video.cpp, `nes_rgb[64]`) so the PNG matches exactly what
     the SDL build paints on screen.  (Both have an embedded fallback.)
@@ -50,6 +54,11 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[1]
 
 METATILE_PLANES = ("Metatiles_UL", "Metatiles_BL", "Metatiles_UR", "Metatiles_BR")
+CHR_CONFIG = REPO_ROOT / "demo" / "chr" / "config.toml"
+# (blob, offset into blob, PPU address): the level's BG banking (level.cpp BankLevelChr).
+BG_BANKS = (("dynamicLevelTiles", 0x000, 0x000),
+            ("staticLevelTiles", 0x000, 0x400),
+            ("ui", 0x400, 0x800))
 ATTR_PLANE = "Metatiles_ATTR"
 BGCOLOURS_SYM = "BGColours"
 CHR_SYM = "chr_rom_image"
@@ -141,6 +150,8 @@ class Elf:
             )
         if sec is None:
             raise ValueError(f"{self.path}: no section contains symbol '{name}'")
+        if sec[1] == 8:  # SHT_NOBITS: zero-filled at runtime, no bytes in the file
+            raise ValueError(f"{self.path}: '{name}' is in {sec[0]} (no file data)")
         file_off = sec[3] + (value - sec[2])
         data = self.data[file_off : file_off + size]
         if expected is not None and len(data) != expected:
@@ -148,6 +159,23 @@ class Elf:
                 f"{self.path}: '{name}' is {len(data)} bytes, expected {expected}"
             )
         return data
+
+    def plane_bytes(self, name: str) -> bytes:
+        """The ROM source of a metatile plane if there is one, else the plane itself."""
+        rom = next((s for s in self.symbols if s.endswith(f"k{name}_romE")), None)
+        return self.symbol_bytes(rom or name, 256)
+
+
+def bg_pattern_table(chr_rom: bytes) -> bytes:
+    """Assemble the 4 KB BG pattern table the level banks in."""
+    import tomllib
+    cfg = tomllib.loads(CHR_CONFIG.read_text())
+    table = bytearray(0x1000)
+    for blob, off, ppu in BG_BANKS:
+        lma = cfg[blob]["LMA"] + off
+        size = min(0x400, cfg[blob]["size"] - off)
+        table[ppu : ppu + size] = chr_rom[lma : lma + size]
+    return bytes(table)
 
 
 def parse_nes_rgb(video_cpp: Path) -> list[int]:
@@ -177,9 +205,11 @@ def discover_elf() -> Path | None:
     unstripped regardless of config.
     """
     candidates = [
-        REPO_ROOT / "cmake-build-nes-debug" / "demo_pass1.elf",
-        REPO_ROOT / "cmake-build-nes-release" / "demo_pass1.elf",
-        REPO_ROOT / "cmake-build-linux-debug" / "demo",
+        REPO_ROOT / d / b
+        for d in ("builds", ".")
+        for b in ("cmake-build-nes-debug/demo_pass1.elf",
+                  "cmake-build-nes-release/demo_pass1.elf",
+                  "cmake-build-linux-debug/demo")
     ]
     existing = [c for c in candidates if c.is_file()]
     if existing:
@@ -212,45 +242,22 @@ def tile_is_empty(chr_bytes: bytes, base: int, tile_id: int) -> bool:
     return not any(chr_bytes[off : off + 16])
 
 
-def choose_bg_base(chr_bytes: bytes, planes: list[bytes]) -> tuple[int, dict]:
-    """Pick the pattern-table half ($0000 or $1000) the metatiles actually use.
-
-    Counts, for each candidate base, how many *referenced* corner tile ids land
-    on non-empty CHR.  The demo sets PPUCTRL BG_ADDR ($1000), but if the CHR was
-    authored into the low half this auto-detect keeps the tool honest.  Override
-    with --bg-base.
-
-    Tie-break to the HIGH half ($1000): that is the demo's actual BG_ADDR, and a
-    tie only happens when the referenced tiles are sparse/blank (so the heuristic
-    has nothing to go on) -- in which case matching the hardware is the safe call.
-    Without this, sparse metatile data flips the export onto $0000, where tile 0
-    is sprite0 and every blank metatile renders garbage.
-    """
-    referenced = {planes[c][i] for i in range(256) for c in range(4)}
-    referenced.discard(0)  # tile 0 is the shared air/blank tile
-    stats = {}
-    for base in (0x0000, 0x1000):
-        hit = sum(1 for t in referenced if not tile_is_empty(chr_bytes, base, t))
-        stats[base] = hit
-    best = max(stats, key=lambda b: (stats[b], b))  # ties -> high half ($1000)
-    return best, {"referenced": len(referenced), "coverage": stats}
+def coverage(chr_bytes: bytes, planes: list[bytes]) -> tuple[int, int]:
+    """How many referenced (non-zero) tile ids land on non-empty CHR."""
+    referenced = {planes[c][i] for i in range(256) for c in range(4)} - {0}
+    hit = sum(1 for t in referenced if not tile_is_empty(chr_bytes, 0, t))
+    return hit, len(referenced)
 
 
-def build_image(elf: Elf, nes_rgb: list[int], bg_base: int, transparent: bool):
+def build_image(elf: Elf, nes_rgb: list[int], transparent: bool):
     from PIL import Image
 
-    planes = [elf.symbol_bytes(p, 256) for p in METATILE_PLANES]
-    attr = elf.symbol_bytes(ATTR_PLANE, 256)
+    planes = [elf.plane_bytes(p) for p in METATILE_PLANES]
+    attr = elf.plane_bytes(ATTR_PLANE)
     bgcolours = elf.symbol_bytes(BGCOLOURS_SYM, 16)
-    # CHR can exceed 8KB; the first two pattern tables are all the BG reads.
-    chr_bytes = elf.symbol_bytes(CHR_SYM)[:0x2000]
-    if len(chr_bytes) != 0x2000:
-        raise ValueError(f"'{CHR_SYM}' is {len(chr_bytes)} bytes, need at least 8192")
-
-    if bg_base is None:
-        bg_base, stats = choose_bg_base(chr_bytes, planes)
-    else:
-        _, stats = choose_bg_base(chr_bytes, planes)
+    chr_bytes = bg_pattern_table(elf.symbol_bytes(CHR_SYM))
+    bg_base = 0
+    stats = coverage(chr_bytes, planes)
 
     img = Image.new("RGBA", (16 * 16, 16 * 16), (0, 0, 0, 0))
     px = img.load()
@@ -285,7 +292,7 @@ def build_image(elf: Elf, nes_rgb: list[int], bg_base: int, transparent: bool):
         if any_opaque:
             nonblank += 1
 
-    return img, bg_base, stats, nonblank
+    return img, stats, nonblank
 
 
 def write_tsx(path: Path, png_name: str, scale: int) -> None:
@@ -311,8 +318,6 @@ def main() -> int:
     ap.add_argument("--out-png", type=Path, default=SCRIPT_DIR / "tilesheets" / "metatiles.png")
     ap.add_argument("--out-tsx", type=Path, default=SCRIPT_DIR / "tilesheets" / "metatiles.tsx")
     ap.add_argument("--no-tsx", action="store_true", help="skip the .tsx companion")
-    ap.add_argument("--bg-base", choices=("auto", "0", "0x1000"), default="auto",
-                    help="CHR pattern-table half for BG tiles (default: auto-detect)")
     ap.add_argument("--transparent", action="store_true",
                     help="render backdrop (colour index 0) as transparent")
     ap.add_argument("--scale", type=int, default=1,
@@ -340,13 +345,9 @@ def main() -> int:
         return 2
 
     nes_rgb = parse_nes_rgb(args.video_cpp)
-    bg_base = None if args.bg_base == "auto" else int(args.bg_base, 16)
-
     try:
-        img, bg_base, stats, nonblank = build_image(
-            elf, nes_rgb, bg_base, args.transparent
-        )
-    except (KeyError, ValueError) as e:
+        img, stats, nonblank = build_image(elf, nes_rgb, args.transparent)
+    except (KeyError, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 
@@ -362,10 +363,8 @@ def main() -> int:
 
     print(f"elf          : {elf_path}")
     print(f"palette      : {'nes_rgb[] from ' + str(args.video_cpp) if nes_rgb is not FALLBACK_NES_RGB else 'embedded fallback'}")
-    cov = stats["coverage"]
-    print(f"bg pattern   : ${bg_base:04x}  "
-          f"(coverage  $0000:{cov[0x0000]}  $1000:{cov[0x1000]}  "
-          f"of {stats['referenced']} referenced tile ids)")
+    print(f"bg pattern   : banked from {CHR_CONFIG.name}  "
+          f"({stats[0]} of {stats[1]} referenced tile ids have art)")
     print(f"metatiles    : {nonblank}/256 render with art "
           f"({256 - nonblank} blank -- air or ids pointing at empty CHR)")
     print(f"wrote        : {args.out_png}  ({img.width}x{img.height})")
