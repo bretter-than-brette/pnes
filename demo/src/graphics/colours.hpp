@@ -3,6 +3,13 @@
 #include <intsh>
 using namespace br0::intsh;
 
+// A palette entry that turns white ($30) on nes-debug, `c` everywhere else.
+#if defined(TARGET_NES) && !defined(NDEBUG)
+#define DW_COLOUR(c) 0x30
+#else
+#define DW_COLOUR(c) (c)
+#endif
+
 // All demo palettes live here.
 //
 // Background palette: 4 sub-palettes x 4 colours (16 bytes), uploaded to BG_0.

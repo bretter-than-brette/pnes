@@ -25,6 +25,7 @@
 
 #include "level/collision_map.hpp"
 #include "level/levels.hpp"
+#include "pnes/extras/debug/emphasis.hpp"
 #include "pnes/logger.hpp"
 
 #include "../../animations/gen/mary_standing.hpp"
@@ -623,18 +624,18 @@ namespace demo::level {
 
                 if (!pauseFade && !resuming) {   // play holds still while the pause fades
                     mmc3::Call<UpdateActors>();
-                    { profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
+                    { debug::Zone zone{debug::colour::DARK};    profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
                 }
-                { profile(Audio);
+                { debug::Zone zone{debug::colour::MAGENTA}; profile(Audio);
                   mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { AudioFrame(); }); }
-                { profile(FeedOAM);
+                { debug::Zone zone{debug::colour::BLUE};    profile(FeedOAM);
                   mmc3::Call<FeedOAM>(); }
                 profile_end(Frame);   // the frame's own work is done: streaming fills what's left
 
                 // The unit, from this frame's camera and window, then the splits:
                 // a frame that overruns shows the last one whole, not this camera
                 // before its rows.
-                { profile(StreamFrame); StreamBuild(); }
+                { debug::Zone zone{debug::colour::CYAN};    profile(StreamFrame); StreamBuild(); }
                 PrepareSplits();
                 WaitForVBlankWork();
             }

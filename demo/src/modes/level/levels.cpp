@@ -578,7 +578,12 @@ namespace demo::level {
         u8 dist;
         const u8 e = PickRow(dist);
         const bool needR = drawnR < dr, needL = drawnL > dl;
-        if (e != kNoEntry && (dist <= 2 || (!needR && !needL))) BuildRow(e);
+        // A column about to enter the view beats an off-screen row: a row the
+        // ring keeps re-marking (rocking spare slot) would starve it otherwise.
+        const u16 cm = static_cast<u16>(cameraX >> 4);
+        const bool urgent = (needR && drawnR <= static_cast<u16>(((cameraX + video::viewport_px() - 1) >> 4) + 1))
+                         || (needL && drawnL >= cm);
+        if (e != kNoEntry && (dist == 0 || (!urgent && dist <= 2) || (!needR && !needL))) BuildRow(e);
         else if (needR || needL) BuildCol(needR && (scrollRight || !needL) ? drawnR : static_cast<u16>(drawnL - 1));
         else return;   // nothing to write
         unitReady = true;

@@ -6,7 +6,7 @@
 using namespace br0::consh;
 
 // Colour-priority profiler: tints scanlines while a phase runs. Only active on
-// NES; elsewhere every call compiles to nothing.
+// nes-debug (NES without NDEBUG); elsewhere every call compiles to nothing.
 namespace debug {
     namespace colour {
         enum : u8 {
@@ -24,7 +24,7 @@ namespace debug {
     }
 
     AI inline void SetColour(const u8 c) {
-#ifdef TARGET_NES
+#if defined(TARGET_NES) && !defined(NDEBUG)
         ppu::PPUMASK = ppu::PPUMASK & ~colour::kBits | c & colour::kBits;
 #else
         (void)c;
@@ -33,7 +33,7 @@ namespace debug {
 
     // Tints for its lifetime, then restores the enclosing zone's colour.
     struct Zone {
-#ifdef TARGET_NES
+#if defined(TARGET_NES) && !defined(NDEBUG)
         u8 saved;
         AI explicit Zone(const u8 c) : saved(ppu::PPUMASK & colour::kBits) { SetColour(c); }
         AI ~Zone() { SetColour(saved); }
