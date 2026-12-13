@@ -16,12 +16,12 @@ namespace {
 constexpr u8 air     = windows::staticLevelTiles  + blob::staticLevelTiles::air;
 constexpr u8 terrain = windows::staticLevelTiles  + blob::staticLevelTiles::terrain;
 constexpr u8 stoneWall = windows::staticLevelTiles + blob::staticLevelTiles::stone_wall;
-constexpr u8 coin    = windows::dynamicLevelTiles + blob::dynamicLevelTiles::coin;
+constexpr u8 coin    = windows::dynamicLevelTiles + blob::dynamicLevelTiles::coin_1;
 // tree.chr: leaves are tiles 0-3, trunk 4-7.
 constexpr u8 treeLeaves = windows::staticLevelTiles + blob::staticLevelTiles::tree;
 constexpr u8 treeTrunk  = treeLeaves + 4;
-constexpr u8 bush         = windows::staticLevelTiles + blob::staticLevelTiles::bush;
-constexpr u8 flowers      = windows::staticLevelTiles + blob::staticLevelTiles::flowers;
+constexpr u8 bush         = windows::dynamicLevelTiles + blob::dynamicLevelTiles::bush;
+constexpr u8 flowers      = windows::dynamicLevelTiles + blob::dynamicLevelTiles::flowers;
 constexpr u8 mud          = windows::staticLevelTiles + blob::staticLevelTiles::mud;
 constexpr u8 mudTop       = windows::staticLevelTiles + blob::staticLevelTiles::mud_top;
 constexpr u8 templeGround = windows::staticLevelTiles + blob::staticLevelTiles::temple_ground;

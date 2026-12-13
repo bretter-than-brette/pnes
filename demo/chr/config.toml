@@ -18,9 +18,11 @@ includes        = [
 LMA             = 0x1000    # dynamic tiles begin
 size            = 0x0400    # 1KiB tile hunk
 includes        = [
-    "./assets/tiles/dynamic/box.chr",
-    "./assets/tiles/dynamic/coin.chr",
-    "./assets/tiles/dynamic/powerbox.chr"
+    # only these: R2 is to be cycled on a frame counter to animate them
+    "./assets/tiles/dynamic/coin/coin_1.chr",
+    "./assets/tiles/static/bush.chr",
+    "./assets/tiles/static/flowers.chr",
+    "./assets/tiles/static/liquid.chr"
 ]
 
 [staticLevelTiles]
@@ -29,12 +31,11 @@ size            = 0x0400    # 1KiB tile hunk
 includes        = [
     "./assets/tiles/static/air.chr",
     "./assets/tiles/static/bridge.chr",
-    "./assets/tiles/static/bush.chr",
-    "./assets/tiles/static/flowers.chr",
-    "./assets/tiles/static/liquid.chr",
+    "./assets/tiles/dynamic/box.chr",
     "./assets/tiles/static/mud.chr",
     "./assets/tiles/static/mud_top.chr",
     "./assets/tiles/static/pipe.chr",
+    "./assets/tiles/dynamic/powerbox.chr",
     "./assets/tiles/static/stone_wall.chr",
     "./assets/tiles/static/temple_ground.chr",
     "./assets/tiles/static/terrain.chr",

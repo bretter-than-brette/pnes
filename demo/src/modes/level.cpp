@@ -589,7 +589,7 @@ namespace demo::level {
         for (;;) {
             InColdBank(EnterLevelSetup);
             StartChain();
-            while (!quit && !playerDied) {
+            while (!quit) {
                 profile_begin(Frame);   // pnes.lua's per-frame sample boundary
                 input::PollControllers(&port1, &port2);
                 if (port1 & input::START && (port1 ^ lastPort1) & input::START && !pauseFade && !resuming) {
@@ -598,10 +598,19 @@ namespace demo::level {
                     ui::impl::PostSfx(sfx::select);
                 }
 
+                if (playerDied && !pauseFade) {   // death: the pause's fade out, then rerun
+                    pauseFade = 1;
+                    fadeIn = 0;
+                }
+
                 if (pauseFade) {
                     if (!(++fadeTick & 1)) {
                         if (pauseFade > palette::kFadeSteps) {   // black has been shown
                             profile_end(Frame);
+                            if (playerDied) {
+                                pauseFade = 0;
+                                break;
+                            }
                             StopChain();
                             InColdBank(PauseScreen);
                             pauseFade = 0;
