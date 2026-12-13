@@ -256,7 +256,8 @@ AI static bool BoxFor(const u16 px, const u16 py, const vec2<u8> &d, CellBox& bo
 
 // Classes are single bits, so one AND tests any set of them.
 static_assert(static_cast<u8>(MetatileCollision::Solid) == 0x04
-           && static_cast<u8>(MetatileCollision::Collect) == 0x08);
+           && static_cast<u8>(MetatileCollision::Collect) == 0x08
+           && static_cast<u8>(MetatileCollision::Platform) == 0x10);
 
 AI static bool ColumnHits(const u8 slot, const u8 rowT, const u8 rowB, const u8 want) {
     if (slot == kNoSlot) return false;             // outside window = air
@@ -265,12 +266,11 @@ AI static bool ColumnHits(const u8 slot, const u8 rowT, const u8 rowB, const u8 
     return rowB != rowT && (Metatiles_ATTR[col[rowB]] & want);   // h <= 17: two rows at most
 }
 
-// AABB test against the window's cells. `collectBlocks` makes coins solid too.
-NI bool Blocked(const u16 px, const u16 py, const vec2<u8> dimensions, const bool collectBlocks) {
+// AABB test against the window's cells. want: the classes that block (kHit*).
+NI bool Blocked(const u16 px, const u16 py, const vec2<u8> dimensions, const u8 want) {
     profile(Blocked);
     CellBox box;
     if (!BoxFor(px, py, dimensions, box)) return false;
-    const u8 want = collectBlocks ? 0x0C : 0x04;
     if (ColumnHits(box.a, box.rowT, box.rowB, want)) return true;
     return box.b != box.a && ColumnHits(box.b, box.rowT, box.rowB, want);
 }

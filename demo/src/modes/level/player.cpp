@@ -61,23 +61,24 @@ constexpr auto kPlayerBox = Actor::ActorTypeMetadata[static_cast<size_t>(Actor::
 constexpr u8 kSlack = 2;
 
 // Every tile collision query the player makes; noclip answers them all "clear".
-AI static bool PlayerBlocked(const u16 px, const u16 py, const vec2<u8> dimensions, const bool collectBlocks) {
+AI static bool PlayerBlocked(const u16 px, const u16 py, const vec2<u8> dimensions, const u8 want = kHitSolid) {
 #ifndef NDEBUG
     if (debugNoclip) return false;
 #endif
-    return level::Blocked(px, py, dimensions, collectBlocks);
+    return level::Blocked(px, py, dimensions, want);
 }
 
 // Only cells the hitbox newly enters count, so a wedged player can fall or walk out.
+// Feet entering a row from above also land on platforms.
 ACTORS static bool EntersSolidRow(const u16 tx, const u16 py, const i8 dy) {
     const u16 top = static_cast<u16>(py + kPlayerBox.collisionInsetY);
     const u16 e0  = dy > 0 ? static_cast<u16>(top + kPlayerBox.collisionShape.y - 1) : top;
     const u16 e1  = static_cast<u16>(e0 + dy);
     if (!((e0 ^ e1) >> 4)) return false;
     const u16 left = static_cast<u16>(tx + kPlayerBox.collisionInsetX);
-    if (dy > 0) return PlayerBlocked(left, e1, {kPlayerBox.collisionShape.x, 1}, false);   // landing: full width
+    if (dy > 0) return PlayerBlocked(left, e1, {kPlayerBox.collisionShape.x, 1}, kHitLanding);   // landing: full width
     return PlayerBlocked(static_cast<u16>(left + kSlack), e1,
-                         {static_cast<u8>(kPlayerBox.collisionShape.x - 2 * kSlack), 1}, false);
+                         {static_cast<u8>(kPlayerBox.collisionShape.x - 2 * kSlack), 1});
 }
 
 ACTORS static bool EntersSolidCol(const u16 tx, const u16 py, const i8 dx) {
@@ -86,7 +87,7 @@ ACTORS static bool EntersSolidCol(const u16 tx, const u16 py, const i8 dx) {
                             : static_cast<u16>(left + kSlack);
     const u16 e1   = static_cast<u16>(e0 + dx);
     if (!((e0 ^ e1) >> 4)) return false;
-    return PlayerBlocked(e1, static_cast<u16>(py + kPlayerBox.collisionInsetY), {1, kPlayerBox.collisionShape.y}, false);
+    return PlayerBlocked(e1, static_cast<u16>(py + kPlayerBox.collisionInsetY), {1, kPlayerBox.collisionShape.y});
 }
 
 ACTORS static void PushCoinVRAM(const CoinPick& pick) {
@@ -207,7 +208,7 @@ ACTORS static void ProcessMovement(Player* p, const vec2<i8> &moveForce, const u
 NI ACTORS static bool SideSolid(const Actor* self, const u8 dx) {
     return PlayerBlocked(static_cast<u16>(ActorTX(self) + (kPlayerBox.collisionInsetX + dx)),
                          static_cast<u16>(ActorPY(self) + kPlayerBox.collisionInsetY),
-                         {1, kPlayerBox.collisionShape.y}, false);
+                         {1, kPlayerBox.collisionShape.y});
 }
 
 // The box overlaps a solid: returns true when crushed (solid at both sides, or

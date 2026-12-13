@@ -25,6 +25,7 @@ constexpr u8 flowers      = windows::staticLevelTiles + blob::staticLevelTiles::
 constexpr u8 mud          = windows::staticLevelTiles + blob::staticLevelTiles::mud;
 constexpr u8 mudTop       = windows::staticLevelTiles + blob::staticLevelTiles::mud_top;
 constexpr u8 templeGround = windows::staticLevelTiles + blob::staticLevelTiles::temple_ground;
+constexpr u8 bridge       = windows::staticLevelTiles + blob::staticLevelTiles::bridge;
 
 constexpr u8 MetatilesSrc[256 * 5] = {
     air, air, air, air,        (MetatileCollision::None    | 0b00),   // $00 (air)
@@ -38,7 +39,7 @@ constexpr u8 MetatilesSrc[256 * 5] = {
     MT_SPLIT(mudTop),          (MetatileCollision::Solid   | 0b00),   // $08 (mud top)
     MT_SPLIT(templeGround),    (MetatileCollision::Solid   | 0b00),   // $09 (temple ground)
     MT_SPLIT(mud),             (MetatileCollision::Solid   | 0b00),   // $0a (mud)
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $0b
+    MT_SPLIT(bridge),          (MetatileCollision::Platform | 0b00),  // $0b (bridge, one-way)
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $0c
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $0d
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $0e

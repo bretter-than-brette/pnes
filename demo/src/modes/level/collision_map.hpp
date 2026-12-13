@@ -60,7 +60,7 @@ void ColMapTrack(u16 camLeftCol);
 void ColMapSlideRight(Cursor& newRightStat, DynamicCursor& newRightDyn);
 void ColMapSlideLeft(Cursor newLeftStat, DynamicCursor newLeftDyn);
 
-bool Blocked(u16 px, u16 py, vec2<u8> dimensions, bool collectBlocks);
+bool Blocked(u16 px, u16 py, vec2<u8> dimensions, u8 want);   // want: kHit* class mask
 
 struct CoinPick { u16 col; u8 row; u8 reveal; };
 

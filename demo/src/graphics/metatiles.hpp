@@ -29,8 +29,14 @@ inline constexpr u8 MetatilePaletteMask   = 0b0000'0011;
 enum class MetatileCollision : u8 {
     None    = 0x00,   // no collision
     Solid   = 0x04,   // blocks the actor
-    Collect = 0x08,   // collectable
+    Collect  = 0x08,  // collectable
+    Platform = 0x10,  // one-way: solid only to feet landing from above
 };
+
+// Class sets for collision queries: one AND tests them all.
+inline constexpr u8 kHitSolid   = static_cast<u8>(MetatileCollision::Solid);
+inline constexpr u8 kHitCollect = kHitSolid | static_cast<u8>(MetatileCollision::Collect);
+inline constexpr u8 kHitLanding = kHitSolid | static_cast<u8>(MetatileCollision::Platform);
 
 constexpr u8 operator|(MetatileCollision c, u8 palette) {
     return static_cast<u8>(c) | (palette & MetatilePaletteMask);

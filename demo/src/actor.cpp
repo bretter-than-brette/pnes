@@ -1,6 +1,7 @@
 #include "actor.hpp"
 #include "modes/level/levels.hpp"
 #include "modes/level/collision_map.hpp"
+#include "graphics/metatiles.hpp"   // kHitSolid
 #include "banks.hpp"   // ACTORS
 
 #include "../animations/gen/mary_standing.hpp"
@@ -17,7 +18,7 @@ ACTORS void Actor::Move(const vec2<i8> &delta /* sub px */) {
 
     if (inField) {
         const bool solid = demo::level::Blocked(static_cast<u16>((worldSpace.x >> 3) + GetInsetX()), static_cast<u16>((worldSpace.y >> 3) + GetInsetY()),
-                                                GetSize(), /*collectBlocks=*/false);
+                                                GetSize(), kHitSolid);
         (void)solid;   // TODO: collision response
     }
 }

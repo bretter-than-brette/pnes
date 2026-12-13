@@ -1,10 +1,10 @@
 {
     "activeFile": "tilemaps/1-1.tmx",
     "expandedProjectPaths": [
-        "tilemaps",
         "spritesheets",
+        ".",
         "tilesheets",
-        "."
+        "tilemaps"
     ],
     "fileStates": {
         "1-1.tmx": {
@@ -20,11 +20,11 @@
             "scaleInEditor": 1
         },
         "tilemaps/1-1.tmx": {
-            "scale": 0.75,
-            "selectedLayer": 1,
+            "scale": 4,
+            "selectedLayer": 0,
             "viewCenter": {
-                "x": 514,
-                "y": 1010.6666666666665
+                "x": 1509.25,
+                "y": 264.375
             }
         },
         "tilesheets/actors.tsx": {
