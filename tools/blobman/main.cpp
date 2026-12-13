@@ -1,6 +1,9 @@
 // blobman -- packs the CHR blob from a manifest (demo/chr/config.toml) and emits
 // a header of symbolic tile ids beside it, so tile ids are never hand-assigned
 // and are usable in constexpr tables. tools/animator reads the same manifest.
+// An entry with `frames = N` splits its size into N same-layout slices: each
+// include names its `_1` file, and `_2`..`_N` beside it fill the later slices
+// (a missing one repeats the frame before it).
 
 #include <algorithm>
 #include <cctype>
@@ -36,7 +39,8 @@ namespace {
     struct entry {
         std::string_view            name;         // must be a real string
         int                         LMA{};        // pos in chr rom
-        int                         size{};       // size of entry
+        int                         size{};       // size of entry, every frame
+        int                         frames{1};    // equal slices of size, each one bank
         char*                       data{};       // temp of buffer data
         std::string_view*           includes{};   // includes for tile naming
         std::vector<blobInclude>    files{};      // resolved includes, in pack order
@@ -368,6 +372,15 @@ bool ProcessConfig() {
         entries[i].size = size;
         entries[i].data = new char[size]{};   // ready buffer
 
+        const int frames = (*entry)["frames"].value_or(1);
+        if (frames <= 0 || size % frames || (size / frames) % tileSize) {
+            std::cout << "'frames' must be a positive integer splitting 'size' into whole tiles, in entry: "
+                      << key.str() << '\n';
+            return false;
+        }
+        entries[i].frames = frames;
+        const size_t frameSize = static_cast<size_t>(size / frames);
+
         if (const auto includes = (*entry)["includes"].as_array()) {
             size_t blobProgress = 0;
             for (const auto& include : *includes) {
@@ -376,34 +389,64 @@ bool ProcessConfig() {
                     std::cout << "all includes must be a filepath, in entry: " << key.str() << '\n';
                     return false;
                 }
-                auto includeFile = std::ifstream(*path, std::ios::binary);
-                if (!includeFile) {
-                    std::cout << "include file not found: " << *path << '\n';
-                    return false;
-                }
 
-                includeFile.seekg(0, std::ios::end);
-                const std::streamoff includeSize = includeFile.tellg();
-                if (includeSize < 0) {
-                    std::cout << "could not measure include file: " << *path << '\n';
-                    return false;
+                const std::filesystem::path first = *path;
+                std::string symbol = first.stem().string();
+                if (frames > 1) {
+                    if (symbol.size() < 3 || !symbol.ends_with("_1")) {
+                        std::cout << "include " << *path << " in framed entry: " << key.str()
+                                  << " must name its first frame, <name>_1\n";
+                        return false;
+                    }
+                    symbol.resize(symbol.size() - 2);
                 }
 
                 const size_t begin = blobProgress;
-                if (begin + static_cast<size_t>(includeSize) > static_cast<size_t>(size)) {
-                    std::cout << "overflowed blob: " << entries[i].name << " at include " << *path << '\n';
-                    return false;
-                }
+                std::streamoff includeSize = -1;
+                for (int f = 0; f < frames; f++) {
+                    const std::filesystem::path framePath = f == 0 ? first :
+                        first.parent_path() / (symbol + '_' + std::to_string(f + 1) + first.extension().string());
+                    char* const dest = entries[i].data + static_cast<size_t>(f) * frameSize + begin;
 
-                includeFile.seekg(0, std::ios::beg);
-                includeFile.read(entries[i].data + begin, includeSize);
-                if (includeFile.gcount() != includeSize) {
-                    std::cout << "failed reading include file: " << *path << '\n';
-                    return false;
+                    auto includeFile = std::ifstream(framePath, std::ios::binary);
+                    if (!includeFile) {
+                        if (f == 0) {
+                            std::cout << "include file not found: " << *path << '\n';
+                            return false;
+                        }
+                        memcpy(dest, dest - frameSize, static_cast<size_t>(includeSize));   // holds the last frame
+                        continue;
+                    }
+
+                    includeFile.seekg(0, std::ios::end);
+                    const std::streamoff frameBytes = includeFile.tellg();
+                    if (frameBytes < 0) {
+                        std::cout << "could not measure include file: " << framePath.string() << '\n';
+                        return false;
+                    }
+
+                    if (f == 0) {
+                        includeSize = frameBytes;
+                        if (begin + static_cast<size_t>(includeSize) > frameSize) {
+                            std::cout << "overflowed blob: " << entries[i].name << " at include " << *path << '\n';
+                            return false;
+                        }
+                    } else if (frameBytes != includeSize) {
+                        std::cout << "frame " << framePath.string() << " is " << frameBytes
+                                  << " bytes, but its first frame is " << includeSize << '\n';
+                        return false;
+                    }
+
+                    includeFile.seekg(0, std::ios::beg);
+                    includeFile.read(dest, frameBytes);
+                    if (includeFile.gcount() != frameBytes) {
+                        std::cout << "failed reading include file: " << framePath.string() << '\n';
+                        return false;
+                    }
                 }
 
                 entries[i].files.push_back({
-                    std::filesystem::path(*path).stem().string(),
+                    symbol,
                     *path,
                     static_cast<int>(begin),
                     static_cast<int>(includeSize)
@@ -414,7 +457,9 @@ bool ProcessConfig() {
 
             if (verbose) {
                 std::cout << "entry: " << entries[i].name << " filled " << blobProgress
-                          << " of " << size << " bytes\n";
+                          << " of " << frameSize << " bytes";
+                if (frames > 1) std::cout << " in each of " << frames << " frames";
+                std::cout << '\n';
             }
         } else if (verbose) {
             std::cout << "No includes for entry: " << key.str() << '\n';

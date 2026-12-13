@@ -16,17 +16,18 @@ includes        = [
 
 [dynamicLevelTiles]
 LMA             = 0x1000    # dynamic tiles begin
-size            = 0x0400    # 1KiB tile hunk
+size            = 0x2000    # 8KiB: 8 frames of 1KiB, R2 steps through them
+frames          = 8
 includes        = [
-    # only these: R2 is to be cycled on a frame counter to animate them
+    # only these: each names frame 1, <name>_2..8 sit beside it
     "./assets/tiles/dynamic/coin/coin_1.chr",
-    "./assets/tiles/static/bush.chr",
-    "./assets/tiles/static/flowers.chr",
-    "./assets/tiles/static/liquid.chr"
+    "./assets/tiles/dynamic/bush/bush_1.chr",
+    "./assets/tiles/dynamic/flowers/flowers_1.chr",
+    "./assets/tiles/dynamic/liquid/liquid_1.chr"
 ]
 
 [staticLevelTiles]
-LMA             = 0x1400    # static tiles begin
+LMA             = 0x3000    # static tiles begin
 size            = 0x0400    # 1KiB tile hunk
 includes        = [
     "./assets/tiles/static/air.chr",
@@ -43,7 +44,7 @@ includes        = [
 ]
 
 [ui]
-LMA             = 0x1800    # ui begin
+LMA             = 0x3800    # ui begin
 size            = 0x0800    # 2KiB: R3 ($0400) + R4 ($0800) as one 128-tile BG window, R1 as sprites
 includes        = [
     # first KiB: everything the level HUD and pregame use, since R3 holds it alone there too
