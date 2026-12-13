@@ -24,6 +24,10 @@ constexpr u8 bush         = windows::dynamicLevelTiles + blob::dynamicLevelTiles
 constexpr u8 flowers      = windows::dynamicLevelTiles + blob::dynamicLevelTiles::flowers;
 constexpr u8 mud          = windows::staticLevelTiles + blob::staticLevelTiles::mud;
 constexpr u8 mudTop       = windows::staticLevelTiles + blob::staticLevelTiles::mud_top;
+constexpr u8 mudLeft      = windows::staticLevelTiles + blob::staticLevelTiles::mud_left;
+constexpr u8 mudRight     = windows::staticLevelTiles + blob::staticLevelTiles::mud_right;
+constexpr u8 mudUL        = windows::staticLevelTiles + blob::staticLevelTiles::mud_UL;
+constexpr u8 mudUR        = windows::staticLevelTiles + blob::staticLevelTiles::mud_UR;
 constexpr u8 templeGround = windows::staticLevelTiles + blob::staticLevelTiles::temple_ground;
 constexpr u8 bridge       = windows::staticLevelTiles + blob::staticLevelTiles::bridge;
 
@@ -39,11 +43,11 @@ constexpr u8 MetatilesSrc[256 * 5] = {
     MT_SPLIT(mudTop),          (MetatileCollision::Solid   | 0b00),   // $08 (mud top)
     MT_SPLIT(templeGround),    (MetatileCollision::Solid   | 0b00),   // $09 (temple ground)
     MT_SPLIT(mud),             (MetatileCollision::Solid   | 0b00),   // $0a (mud)
-    MT_SPLIT(bridge),          (MetatileCollision::Platform | 0b00),  // $0b (bridge, one-way)
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $0c
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $0d
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $0e
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $0f
+    bridge, bridge + 1, air, air, (MetatileCollision::Platform | 0b00), // $0b (bridge, one-way)
+    mudLeft, mud + 1, mudLeft + 1, mud + 3, (MetatileCollision::Solid | 0b00), // $0c (mud left)
+    mud, mudRight, mud + 2, mudRight + 1, (MetatileCollision::Solid | 0b00), // $0d (mud right)
+    MT_SPLIT(mudUL),           (MetatileCollision::Solid   | 0b00),   // $0e (mud UL)
+    MT_SPLIT(mudUR),           (MetatileCollision::Solid   | 0b00),   // $0f (mud UR)
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $10
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $11
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $12

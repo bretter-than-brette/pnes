@@ -19,6 +19,7 @@
 #include "../graphics/strings.hpp"
 #include "../../chr/chr.h"
 #include "../graphics/windows.hpp"
+#include "../graphics/animation.hpp"
 #include "../../animations/gen/mary_standing.hpp"
 #include "level.hpp"
 #include "level/levels.hpp"
@@ -157,6 +158,7 @@ namespace title {
 #endif
 
     static void NmiStub() {
+        animation::BankFrame(frameCounter);   // R2, PPU $0000: the preview's coins
         if (const u8 s = nmiState; s < kFirstOptionsNmi) mmc3::CallInBlock<title_tag>([s] { kTitleNmi[s](); });
         else                      mmc3::CallInBlock<options_tag>([s] { kOptionsNmi[s - kFirstOptionsNmi](); });
     }

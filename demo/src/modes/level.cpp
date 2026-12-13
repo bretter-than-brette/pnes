@@ -22,6 +22,7 @@
 #include "../graphics/metatiles.hpp"
 #include "../graphics/strings.hpp"
 #include "../graphics/windows.hpp"
+#include "../graphics/animation.hpp"
 
 #include "level/collision_map.hpp"
 #include "level/levels.hpp"
@@ -274,10 +275,6 @@ namespace demo::level {
         pNMI = handler;
         ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
     }
-
-    // R2 animates: one 1 KiB bank per frame, stored contiguously from __lma.
-    constexpr u8 kAnimBank0     = mmc3::BankOf<blob::dynamicLevelTiles::__lma>();
-    constexpr u8 kAnimFrameMask = 8 - 1;   // 8 frames
 
     static COLD void BankLevelChr() {
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::dynamicLevelTiles::__lma>()>(mmc3::chr2Control); // R2, PPU $0000
@@ -787,8 +784,7 @@ namespace demo::level {
         if (!suppressNmiScroll) ppu::SetScroll({.x = 0, .y = HudScrollY()});
         ppu::EnableLayers(1);   // the HUD band: its UI bank would show the coin layer's air as UI tiles
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
-        mmc3::SwitchCHRBank(mmc3::chr2Control,   // R2, PPU $0000: a new frame every 4
-                            static_cast<u8>(kAnimBank0 + ((static_cast<u8>(frameCounter) >> 2) & kAnimFrameMask)));
+        animation::BankFrame(frameCounter);   // R2, PPU $0000
     }
 
     static FIXED void VBlankIrqHandler() {
