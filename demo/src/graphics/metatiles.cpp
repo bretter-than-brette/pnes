@@ -17,19 +17,27 @@ constexpr u8 air     = windows::staticLevelTiles  + blob::staticLevelTiles::air;
 constexpr u8 terrain = windows::staticLevelTiles  + blob::staticLevelTiles::terrain;
 constexpr u8 stoneWall = windows::staticLevelTiles + blob::staticLevelTiles::stone_wall;
 constexpr u8 coin    = windows::dynamicLevelTiles + blob::dynamicLevelTiles::coin;
+// tree.chr: leaves are tiles 0-3, trunk 4-7.
+constexpr u8 treeLeaves = windows::staticLevelTiles + blob::staticLevelTiles::tree;
+constexpr u8 treeTrunk  = treeLeaves + 4;
+constexpr u8 bush         = windows::staticLevelTiles + blob::staticLevelTiles::bush;
+constexpr u8 flowers      = windows::staticLevelTiles + blob::staticLevelTiles::flowers;
+constexpr u8 mud          = windows::staticLevelTiles + blob::staticLevelTiles::mud;
+constexpr u8 mudTop       = windows::staticLevelTiles + blob::staticLevelTiles::mud_top;
+constexpr u8 templeGround = windows::staticLevelTiles + blob::staticLevelTiles::temple_ground;
 
 constexpr u8 MetatilesSrc[256 * 5] = {
     air, air, air, air,        (MetatileCollision::None    | 0b00),   // $00 (air)
     MT_SPLIT(terrain),         (MetatileCollision::Solid   | 0b00),   // $01 (terrain)
     MT_SPLIT(coin),            (MetatileCollision::Collect | 0b01),   // $02 (coin)
     MT_SPLIT(stoneWall),       (MetatileCollision::None    | 0b00),   // $03 (stone wall, decal)
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $04
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $05
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $06
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $07
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $08
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $09
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $0a
+    MT_SPLIT(treeTrunk),       (MetatileCollision::None    | 0b00),   // $04 (tree trunk, decal)
+    MT_SPLIT(treeLeaves),      (MetatileCollision::None    | 0b00),   // $05 (tree leaves, decal)
+    MT_SPLIT(bush),            (MetatileCollision::None    | 0b00),   // $06 (bush, decal)
+    MT_SPLIT(flowers),         (MetatileCollision::None    | 0b00),   // $07 (flowers, decal)
+    MT_SPLIT(mudTop),          (MetatileCollision::Solid   | 0b00),   // $08 (mud top)
+    MT_SPLIT(templeGround),    (MetatileCollision::Solid   | 0b00),   // $09 (temple ground)
+    MT_SPLIT(mud),             (MetatileCollision::Solid   | 0b00),   // $0a (mud)
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $0b
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $0c
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $0d

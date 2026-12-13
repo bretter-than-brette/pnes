@@ -29,11 +29,15 @@ size            = 0x0400    # 1KiB tile hunk
 includes        = [
     "./assets/tiles/static/air.chr",
     "./assets/tiles/static/bush.chr",
-    "./assets/tiles/static/cloud.chr",
+    "./assets/tiles/static/flowers.chr",
     "./assets/tiles/static/liquid.chr",
+    "./assets/tiles/static/mud.chr",
+    "./assets/tiles/static/mud_top.chr",
     "./assets/tiles/static/pipe.chr",
     "./assets/tiles/static/stone_wall.chr",
-    "./assets/tiles/static/terrain.chr"
+    "./assets/tiles/static/temple_ground.chr",
+    "./assets/tiles/static/terrain.chr",
+    "./assets/tiles/static/tree.chr"
 ]
 
 [ui]
