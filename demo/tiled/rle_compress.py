@@ -43,6 +43,112 @@ def column_major(raw_data: list[int], height: int) -> list[int]:
     return out
 
 
+def column_dictionary(tile_data: list[int], height: int) -> tuple[list[tuple[int, ...]], list[int]]:
+    """Split a column-major plane into its distinct columns (first-seen order)
+    and, per column, the index of its entry."""
+    entries : dict[tuple[int, ...], int] = {}
+    index   : list[int] = []
+    for x in range(0, len(tile_data), height):
+        col = tuple(tile_data[x:x + height])
+        index.append(entries.setdefault(col, len(entries)))
+    return list(entries), index
+
+
+# Static column tokens, one byte PPPP LLLL:
+#   P = 0:    a run of L + 1 (L = 15: the next byte is the length), then its tile.
+#   P = 1-15: pattern P - 1 of the level's table, its stretch run L + 1 long.
+# A pattern is up to 4 (tile, length) pairs, 8 bytes; length 0xFF marks the
+# stretch run, 0 ends a short pattern.
+PAT_MAX       = 15
+PAT_PAIRS     = 4
+PAT_STRETCH   = 0xFF
+STRETCH_MAX   = 16
+
+
+def runs_of(col: tuple[int, ...]) -> list[tuple[int, int]]:
+    out : list[list[int]] = []
+    for v in col:
+        if out and out[-1][0] == v:
+            out[-1][1] += 1
+        else:
+            out.append([v, 1])
+    return [(t, n) for t, n in out]
+
+
+Pattern = tuple[tuple[int, int | None], ...]   # (tile, length); None is the stretch
+
+
+def pattern_fits(p: Pattern, rr: list[tuple[int, int]], i: int) -> bool:
+    if i + len(p) > len(rr):
+        return False
+    for (pt, pn), (rt, rn) in zip(p, rr[i:i + len(p)]):
+        if pt != rt or (rn > STRETCH_MAX if pn is None else pn != rn):
+            return False
+    return True
+
+
+def tokenise(rr: list[tuple[int, int]], pats: list[Pattern]) -> list[int]:
+    """Greedy: the longest pattern that fits, else a plain run."""
+    out : list[int] = []
+    i = 0
+    while i < len(rr):
+        best = max((k for k, p in enumerate(pats) if pattern_fits(p, rr, i)),
+                   key=lambda k: len(pats[k]), default=None)
+        if best is not None:
+            p = pats[best]
+            out.append((best + 1) << 4 | (rr[i + [n for _, n in p].index(None)][1] - 1))
+            i += len(p)
+            continue
+        t, n = rr[i]
+        out += [n - 1, t] if n <= 15 else [0x0F, n, t]
+        i += 1
+    return out
+
+
+def pick_patterns(entries: list[list[tuple[int, int]]]) -> list[Pattern]:
+    """Up to 15 patterns, each the one that saves the most bytes at the time."""
+    seen : dict[Pattern, int] = {}
+    for rr in entries:
+        for k in range(2, PAT_PAIRS + 1):
+            for i in range(len(rr) - k + 1):
+                seq = rr[i:i + k]
+                for s in range(k):
+                    if seq[s][1] <= STRETCH_MAX and all(n < PAT_STRETCH for j, (_, n) in enumerate(seq) if j != s):
+                        p = tuple((t, None if j == s else n) for j, (t, n) in enumerate(seq))
+                        seen[p] = seen.get(p, 0) + 1
+    cands = sorted((p for p, c in seen.items() if c > 1), key=lambda p: -seen[p])[:300]
+    size  = lambda ps: sum(len(tokenise(rr, ps)) for rr in entries) + 8 * len(ps)
+    pats : list[Pattern] = []
+    cost = size(pats)
+    while len(pats) < PAT_MAX:
+        best, best_cost = None, cost
+        for p in cands:
+            if p not in pats and (c := size(pats + [p])) < best_cost:
+                best, best_cost = p, c
+        if best is None:
+            break
+        pats.append(best)
+        cost = best_cost
+    return pats
+
+
+def detokenise(tok: list[int], pats: list[Pattern]) -> list[int]:
+    """The engine's decode, to check the export round-trips."""
+    out : list[int] = []
+    i = 0
+    while i < len(tok):
+        b = tok[i]; i += 1
+        if b >> 4:
+            for t, n in pats[(b >> 4) - 1]:
+                out += [t] * ((b & 15) + 1 if n is None else n)
+        else:
+            n = (b & 15) + 1
+            if n == 16:
+                n = tok[i]; i += 1
+            out += [tok[i]] * n; i += 1
+    return out
+
+
 def rle(tile_data: list[int]) -> tuple[str, str]:
     """Run-length encode into parallel (tiles, lengths) streams.  A run is
     capped at 0xff so each length fits one byte; returns comma-joined hex."""
@@ -212,9 +318,32 @@ def __main__() -> None:
         st = column_major(decode_gids(static["data"], firstgids), height)
         dt = column_major(decode_gids(dynamic["data"], firstgids), height)
 
-        # Static plane: flat column-major dump, no compression.  The engine
-        # streams directly from ROM; no lengths array, no run tracking.
-        st_flat = ", ".join(f"0x{v:02x}" for v in st)
+        # Static plane: a column dictionary.  Each distinct column is stored
+        # once, as tokens, and the level is one u8 index per column.
+        st_dict, st_cols = column_dictionary(st, height)
+        if len(st_dict) > 256:
+            print(f"error: {tmj.name}: {len(st_dict)} distinct columns, over the "
+                  f"256 a u8 index can name", file=sys.stderr)
+            over_cap.append(tmj.name)
+            continue
+        entry_runs = [runs_of(c) for c in st_dict]
+        pats       = pick_patterns(entry_runs)
+        st_tokens : list[int] = []
+        st_offs   : list[int] = []
+        for col, rr in zip(st_dict, entry_runs):
+            tok = tokenise(rr, pats)
+            assert detokenise(tok, pats) == list(col), f"{tmj.name}: static tokens do not round-trip"
+            st_offs.append(len(st_tokens))
+            st_tokens += tok
+        pat_bytes : list[int] = []
+        for p in pats:
+            pairs = [(t, PAT_STRETCH if n is None else n) for t, n in p]
+            pairs += [(0, 0)] * (PAT_PAIRS - len(pairs))
+            pat_bytes += [v for pair in pairs for v in pair]
+        st_flat = ", ".join(f"0x{v:02x}" for v in st_tokens)
+        st_idx  = ", ".join(f"0x{i:02x}" for i in st_cols)
+        st_off  = ", ".join(str(o) for o in st_offs)
+        st_pat  = ", ".join(f"0x{v:02x}" for v in pat_bytes) or "0x00"   # no empty arrays
 
         # Dynamic plane: air-only RLE so each consumable tile is its own run.
         dt_c, dt_s, dyn_runs = rle_dynamic(dt)
@@ -227,11 +356,16 @@ def __main__() -> None:
                   f"DYN_RUN_CAPACITY", file=sys.stderr)
             over_cap.append(tmj.name)
             continue
-        print(f"  {tmj.stem}: {dyn_runs} dynamic runs "
-              f"(cap {opts.dyn_capacity}), static {width*height} bytes flat")
+        st_bytes = len(st_tokens) + 2 * len(st_offs) + width + max(len(pat_bytes), 1)
+        print(f"  {tmj.stem}: {dyn_runs} dynamic runs (cap {opts.dyn_capacity}), "
+              f"static {len(st_dict)} distinct columns, {len(pats)} patterns: "
+              f"{st_bytes} bytes of {width*height} flat")
 
         outputs = {
-            f"{tmj.stem}_st": st_flat, # static: flat column-major, no compression
+            f"{tmj.stem}_st": st_flat, # static: distinct columns, as tokens
+            f"{tmj.stem}_so": st_off,  # static: each column's token offset
+            f"{tmj.stem}_sc": st_idx,  # static: per level column, its dictionary index
+            f"{tmj.stem}_sp": st_pat,  # static: pattern table, 8 bytes a pattern
             f"{tmj.stem}_dt": dt_c,    # dynamic tiles (air-only RLE)
             f"{tmj.stem}_dl": dt_s,    # dynamic lengths
             f"{tmj.stem}_h":  str(height),   # rows per column: the level's height

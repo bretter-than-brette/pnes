@@ -1,6 +1,7 @@
 #include "levels.hpp"
 #include "collision_map.hpp"   // SlotCol: read the composited columns the window already built
 #include "../../graphics/metatiles.hpp"
+#include "../../graphics/animation.hpp"
 #include "../../banks.hpp"     // ACTORS, LEVEL_CODE
 #include <pnes/mappers/mmc3.hpp>  // mmc3::CallInBlock
 #include <pnes/video.hpp>
@@ -20,41 +21,71 @@ namespace demo::level {
     vec2<u16> levelSpawn[2];
     u8 levelSpawnFlags[2];
 
-    const u8* TileData;   // static plane: flat column-major ROM array, see types.hpp
+    const u8*  ColDict;   // static plane: the loaded level's, see types.hpp
+    const u16* ColOff;
+    const u8*  ColIndex;
+    const u8*  ColPatterns;
 
 // Level data and the bank each one lives in. Window 2 is pinned to the current
 // level bank for the whole session, so a level read costs what a RAM read costs.
-    LEVEL_DATA const u8 TileData_1_1[] = {
-        #include "../../../tiled/include/1-1_st"
+    LEVEL_DATA const u8 ColDict_map_1[] = {
+        #include "../../../levels/gen/map_1_st"
     };
 
-    LEVEL_DYNAMIC const u8 DynData_1_1[] = {
-        #include "../../../tiled/include/1-1_dt"
+    LEVEL_DATA const u16 ColOff_map_1[] = {
+        #include "../../../levels/gen/map_1_so"
     };
 
-    LEVEL_DATA const u8 DynLengths_1_1[] = {
-        #include "../../../tiled/include/1-1_dl"
+    LEVEL_DATA const u8 ColIndex_map_1[] = {
+        #include "../../../levels/gen/map_1_sc"
     };
 
-    LEVEL_DATA const u16 Spawns_1_1[] = {
-        #include "1-1_spawn"   // build dir when two-player, else tiled/include
+    LEVEL_DATA const u8 ColPatterns_map_1[] = {
+        #include "../../../levels/gen/map_1_sp"
     };
 
-    static_assert(sizeof(TileData_1_1) % kHeight_1_1 == 0, "1-1's static plane is not whole columns");
-    static_assert(sizeof(DynLengths_1_1) <= DynRunCapacity,
-                  "1-1's dynamic plane has more runs than DYN_RUN_CAPACITY: thin its coins or raise it");
+    LEVEL_DYNAMIC const u8 DynData_map_1[] = {
+        #include "../../../levels/gen/map_1_dt"
+    };
+
+    LEVEL_DATA const u8 DynLengths_map_1[] = {
+        #include "../../../levels/gen/map_1_dl"
+    };
+
+    // Read while LoadLevel runs from the level-code bank.
+    LEVEL_GRAPHICS const u8 Metatiles_map_1[] = {
+        #include "../../../levels/gen/map_1_mt"
+    };
+
+    LEVEL_GRAPHICS const u8 Chr_map_1[] = {
+        #include "../../../levels/gen/map_1_chr"
+    };
+
+    LEVEL_DATA const u16 Spawns_map_1[] = {
+        #include "map_1_spawn"   // build dir when two-player, else levels/gen
+    };
+
+    static_assert(sizeof(ColOff_map_1) / sizeof(u16) <= 256, "map_1 has more distinct columns than a u8 index names");
+    static_assert(sizeof(Chr_map_1) == 4 * animation::kWindows, "map_1's CHR table isn't four windows");
+    static_assert(sizeof(Metatiles_map_1) % 5 == 0, "map_1's metatile table isn't five whole planes");
+    static_assert(sizeof(DynLengths_map_1) <= DynRunCapacity,
+                  "map_1's dynamic plane has more runs than DYN_RUN_CAPACITY: thin its coins or raise it");
 
     constexpr Level Levels[] = {
-        {TileData_1_1, sizeof(TileData_1_1) / kHeight_1_1, kHeight_1_1,
-         DynData_1_1, DynLengths_1_1, sizeof(DynLengths_1_1),
-         Spawns_1_1, sizeof(Spawns_1_1) / (3 * sizeof(u16))}
+        {ColDict_map_1, ColOff_map_1, ColIndex_map_1, ColPatterns_map_1, sizeof(ColIndex_map_1), kHeight_map_1,
+         DynData_map_1, DynLengths_map_1, sizeof(DynLengths_map_1),
+         Spawns_map_1, sizeof(Spawns_map_1) / (3 * sizeof(u16)),
+         Metatiles_map_1, sizeof(Metatiles_map_1) / 5, Chr_map_1}
     };
 
     u8 levelHeight = kMaxLevelHeight;   // LoadLevel's; these only cover reads before it
     u8 ringSlots   = kRingSlotsMax < kMaxLevelHeight ? kRingSlotsMax : kMaxLevelHeight;
 
     NI LEVEL_CODE bool LoadLevel(const u16 n) {
-        TileData = Levels[n].TileData;
+        ColDict  = Levels[n].ColDict;
+        ColOff   = Levels[n].ColOff;
+        ColPatterns = Levels[n].ColPatterns;
+        ColIndex = Levels[n].ColIndex;
         nColumns = Levels[n].nColumns;
         levelHeight = Levels[n].height;
         ringSlots   = kRingSlotsMax < levelHeight ? kRingSlotsMax : levelHeight;
@@ -64,7 +95,8 @@ namespace demo::level {
         mmc3::SwitchBank(mmc3::window2Control, LevelDynamicBank(n));
         LoadDynamicLayer(Levels[n].DynLengths, Levels[n].DynData, Levels[n].DynRuns);
 
-        LoadMetatilePlanes();   // LEVEL_GRAPHICS: this bank
+        LoadMetatilePlanes(Levels[n].Metatiles, Levels[n].nMetatiles);   // LEVEL_GRAPHICS: this bank
+        animation::Load(Levels[n].Chr);
 
         mmc3::SwitchBank(mmc3::window2Control, LevelDataBank(n));
         const u16* sp = Levels[n].Spawns;   // LEVEL_DATA: readable now window 2 holds it
@@ -142,18 +174,21 @@ namespace demo::level {
         u8* col  = colB;
         u8 tiles[kRingSlotsMax * 2];
         DynamicCursor dyn{ DynLengths, DynData, 0 };
-        const u8* stat = TileData + firstCol * levelHeight;
+        const u8* statIdx = ColIndex + firstCol;
         for (u16 c = 0; c < firstCol; ++c) dyn.Seek(levelHeight);   // Move's i8 stops at 127 rows
         const u16 nMt  = static_cast<u16>((nTileCols + 1) >> 1);
 
         for (u16 c = 0; c < nMt; ++c) {
             { u8* t = prev; prev = col; col = t; }   // col: this column; prev: the one before
+            StaticRuns stat(ColDict + ColOff[*statIdx++]);
+            u8 sTile = 0, sLeft = 0;
             for (u8 r = 0; r < levelHeight; ++r) {
+                if (!sLeft) sLeft = stat.Next(sTile);
+                --sLeft;
                 const u8 d = dyn.Fetch();
-                if (const u8 i = static_cast<u8>(r - firstRow); i < nRows) col[i] = d ? d : stat[r];
+                if (const u8 i = static_cast<u8>(r - firstRow); i < nRows) col[i] = d ? d : sTile;
                 dyn.Move(1);
             }
-            stat += levelHeight;
 
             for (u8 h = 0; h < 2; ++h) {
                 const u16 x = static_cast<u16>(c * 2 + h);

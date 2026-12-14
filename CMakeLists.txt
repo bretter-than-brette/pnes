@@ -400,6 +400,60 @@ foreach(ANIMATOR_PROJECT ${ANIMATOR_PROJECTS})
     endif()
 endforeach()
 
+# aetool export -- the same arrangement as animator above, for demo/levels/*.aet.
+# tools/aetool's `aetool` is the headless level exporter (the editor is
+# aetool-qt). Every map goes to demo/levels/gen/<map>_*; both players' spawns
+# also go to levels/ in the build, which two-player builds put first.
+file(GLOB AETOOL_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tools/aetool/*.cpp
+                                          ${CMAKE_SOURCE_DIR}/tools/aetool/*.hpp)
+file(GLOB AETOOL_PROJECTS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/levels/*.aet)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             ${AETOOL_PROJECTS}
+             ${AETOOL_SOURCES}
+             ${CMAKE_SOURCE_DIR}/tools/aetool/CMakeLists.txt)
+
+clear_nested_build_dir_on_generator_change(${CMAKE_BINARY_DIR}/aetool-build)
+execute_process(
+        COMMAND ${CMAKE_COMMAND} -S ${CMAKE_SOURCE_DIR}/tools/aetool
+                                 -B ${CMAKE_BINARY_DIR}/aetool-build
+                                 -DCMAKE_BUILD_TYPE=Release
+                                 -DCMAKE_CXX_COMPILER=${PNES_HOST_CXX}
+                                 -DAETOOL_GUI=OFF
+                                 ${NESTED_HOST_CMAKE_ARGS}
+        RESULT_VARIABLE AETOOL_CONFIGURE_RESULT
+        OUTPUT_QUIET)
+if(AETOOL_CONFIGURE_RESULT EQUAL 0)
+    execute_process(
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}/aetool-build
+                                     --target aetool
+            RESULT_VARIABLE AETOOL_BUILD_RESULT
+            OUTPUT_QUIET)
+endif()
+if(NOT AETOOL_CONFIGURE_RESULT EQUAL 0 OR NOT AETOOL_BUILD_RESULT EQUAL 0)
+    message(FATAL_ERROR
+        "aetool: tools/aetool failed to build with ${PNES_HOST_CXX} (see output "
+        "above -- most often no system toml++ and no network to fetch it).")
+endif()
+
+set(LEVEL_GEN_DIR ${CMAKE_SOURCE_DIR}/demo/levels/gen)
+set(LEVEL_SPAWN_DIR ${CMAKE_BINARY_DIR}/levels)
+foreach(AETOOL_PROJECT ${AETOOL_PROJECTS})
+    file(RELATIVE_PATH AETOOL_PROJECT_RELATIVE ${CMAKE_SOURCE_DIR} ${AETOOL_PROJECT})
+    execute_process(
+            COMMAND ${CMAKE_BINARY_DIR}/aetool-build/aetool
+                    -i ${AETOOL_PROJECT_RELATIVE}
+                    -o ${LEVEL_GEN_DIR}
+                    --spawn-dir ${LEVEL_SPAWN_DIR}
+                    --dyn-capacity ${DYN_RUN_CAPACITY}
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+            RESULT_VARIABLE AETOOL_EXPORT_RESULT)
+    if(NOT AETOOL_EXPORT_RESULT EQUAL 0)
+        message(FATAL_ERROR
+            "aetool: exporting ${AETOOL_PROJECT_RELATIVE} failed (see output above): "
+            "a map over 256 distinct columns or over DYN_RUN_CAPACITY dynamic runs.")
+    endif()
+endforeach()
+
 if(_MOS_ENV_CXX)
     set(ENV{CXX} "${_MOS_ENV_CXX}")
 else()
@@ -709,17 +763,7 @@ FAMISTUDIO_CFG_SFX_STREAMS, so the two cannot disagree.")
     file(GLOB DEMO_GAMEOPTIONS_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/gen/gameOptions/nes/*.cpp)
     list(APPEND DEMO_C_SOURCES ${DEMO_GAMEOPTIONS_SOURCES})
 
-    # Pass 1 compiles levels.cpp too: it needs NES's two-player spawns, so it waits on them.
-    find_program(PNES_PYTHON3 NAMES python3 python)
-    file(GLOB PASS1_LEVEL_MAPS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/tiled/tilemaps/*.tmx)
-    set(PASS1_LEVEL_DEPS)
-    if(PNES_PYTHON3)
-        foreach(PASS1_LEVEL_MAP ${PASS1_LEVEL_MAPS})
-            get_filename_component(PASS1_LEVEL_STEM ${PASS1_LEVEL_MAP} NAME_WE)
-            list(APPEND PASS1_LEVEL_DEPS ${CMAKE_BINARY_DIR}/levels/${PASS1_LEVEL_STEM}_spawn)
-        endforeach()
-    endif()
-
+    # Pass 1 compiles levels.cpp too, with NES's two-player spawns (aetool, at configure).
     # Measure the same build the ROM gets: NDEBUG follows the config's flags.
     string(TOUPPER "${CMAKE_BUILD_TYPE}" PASS1_CONFIG)
     set(PASS1_NDEBUG)
@@ -742,7 +786,7 @@ FAMISTUDIO_CFG_SFX_STREAMS, so the two cannot disagree.")
             -I${CMAKE_BINARY_DIR}/famistudio_include
             -I${CMAKE_BINARY_DIR}/gen
             -I${CMAKE_BINARY_DIR}/levels
-            -I${CMAKE_SOURCE_DIR}/demo/tiled/include
+            -I${LEVEL_GEN_DIR}
             -I${intsh_SOURCE_DIR}
             -I${tuple_SOURCE_DIR}
             -I${consh_SOURCE_DIR}
@@ -757,7 +801,6 @@ FAMISTUDIO_CFG_SFX_STREAMS, so the two cannot disagree.")
             ${DEMO_ASM_OBJECTS}
             ${DEMO_C_SOURCES}
             ${NES_SFX_LIST_HPP}
-            ${PASS1_LEVEL_DEPS}
             COMMENT "Linking diagnostic ELF for ZP/BSS measurement"
             VERBATIM
     )
@@ -2635,16 +2678,9 @@ else()
 endif()
 target_compile_options(${DEMO_EXE_TARGET} PRIVATE -include ${CMAKE_SOURCE_DIR}/demo/src/graphics/charmaps.hpp)
 
-# level-export -- re-runs demo/tiled/rle_compress.py when any Tiled file changes.
-# Outputs only change when the level data does; the stamp tracks the run itself.
-file(GLOB_RECURSE LEVEL_EXPORT_INPUTS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/tiled/*)
-list(FILTER LEVEL_EXPORT_INPUTS EXCLUDE REGEX "/demo/tiled/(include|__pycache__)/")
-# Declared as byproducts so Ninja re-checks levels.cpp in the same build.
-file(GLOB LEVEL_EXPORT_MAPS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/tiled/tilemaps/*.tmx)
-if(NOT LEVEL_EXPORT_MAPS)
-    file(GLOB LEVEL_EXPORT_MAPS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/tiled/exports/*.tmj)
-endif()
-# Two-player spawns go per build; mirrors PLAYER2_SUPPORTED in demo/src/modes/level/player.hpp.
+# Level data: aetool exports demo/levels/*.aet at configure time (see above).
+# Two-player spawns come first, from the build's levels/; mirrors
+# PLAYER2_SUPPORTED in demo/src/modes/level/player.hpp.
 get_target_property(LEVEL_EXPORT_DEFS pnes INTERFACE_COMPILE_DEFINITIONS)
 set(LEVEL_EXPORT_MULTIPLAYER ON)
 foreach(LEVEL_EXPORT_ONE_PLAYER TARGET_GBA TARGET_NDS TARGET_CTR)
@@ -2652,37 +2688,7 @@ foreach(LEVEL_EXPORT_ONE_PLAYER TARGET_GBA TARGET_NDS TARGET_CTR)
         set(LEVEL_EXPORT_MULTIPLAYER OFF)
     endif()
 endforeach()
-set(LEVEL_EXPORT_SPAWN_DIR ${CMAKE_BINARY_DIR}/levels)
-set(LEVEL_EXPORT_OUTPUTS)
-foreach(LEVEL_EXPORT_MAP ${LEVEL_EXPORT_MAPS})
-    get_filename_component(LEVEL_EXPORT_STEM ${LEVEL_EXPORT_MAP} NAME_WE)
-    foreach(LEVEL_EXPORT_SUFFIX st dt dl h spawn)
-        list(APPEND LEVEL_EXPORT_OUTPUTS ${CMAKE_SOURCE_DIR}/demo/tiled/include/${LEVEL_EXPORT_STEM}_${LEVEL_EXPORT_SUFFIX})
-    endforeach()
-    if(LEVEL_EXPORT_MULTIPLAYER)
-        list(APPEND LEVEL_EXPORT_OUTPUTS ${LEVEL_EXPORT_SPAWN_DIR}/${LEVEL_EXPORT_STEM}_spawn)
-    endif()
-endforeach()
-set(LEVEL_EXPORT_ARGS --dyn-capacity ${DYN_RUN_CAPACITY})
-find_program(PNES_PYTHON3 NAMES python3 python)
-if(LEVEL_EXPORT_MULTIPLAYER AND PNES_PYTHON3)
-    list(APPEND LEVEL_EXPORT_ARGS --multiplayer ${LEVEL_EXPORT_SPAWN_DIR})
-    target_include_directories(${DEMO_EXE_TARGET} PRIVATE ${LEVEL_EXPORT_SPAWN_DIR})   # ahead of include/
+if(LEVEL_EXPORT_MULTIPLAYER)
+    target_include_directories(${DEMO_EXE_TARGET} PRIVATE ${LEVEL_SPAWN_DIR})   # ahead of gen/
 endif()
-target_include_directories(${DEMO_EXE_TARGET} PRIVATE ${CMAKE_SOURCE_DIR}/demo/tiled/include)
-if(PNES_PYTHON3)
-    add_custom_command(
-            OUTPUT ${CMAKE_BINARY_DIR}/level-export.stamp
-            BYPRODUCTS ${LEVEL_EXPORT_OUTPUTS}
-            COMMAND ${PNES_PYTHON3} ${CMAKE_SOURCE_DIR}/demo/tiled/rle_compress.py ${LEVEL_EXPORT_ARGS}
-            COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_BINARY_DIR}/level-export.stamp
-            DEPENDS ${LEVEL_EXPORT_INPUTS}
-            COMMENT "Exporting Tiled levels"
-            VERBATIM
-    )
-    add_custom_target(level-export DEPENDS ${CMAKE_BINARY_DIR}/level-export.stamp)
-    add_dependencies(${DEMO_EXE_TARGET} level-export)
-else()
-    message(STATUS "pnes: python3 not found -- skipping level export, so the "
-                   "committed demo/tiled/include/ files are used as-is")
-endif()
+target_include_directories(${DEMO_EXE_TARGET} PRIVATE ${LEVEL_GEN_DIR})

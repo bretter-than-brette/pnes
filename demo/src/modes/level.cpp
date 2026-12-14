@@ -276,19 +276,21 @@ namespace demo::level {
         ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
     }
 
+    // The loaded level's windows (animation::Load). The HUD reads only ui's first
+    // KiB, so R3 alone switches at the split; R2, R4 and R5 are the level's all frame.
+    static_assert(blob::ui::font + 0x3b < blob::ui::__lma / 16 + 64 && blob::ui::hud_coin < blob::ui::__lma / 16 + 64 &&
+                  blob::ui::hud_whitespace < blob::ui::__lma / 16 + 64,
+                  "the HUD's tiles must stay in ui's first KiB: only R3 switches at the HUD split");
     static COLD void BankLevelChr() {
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::dynamicLevelTiles::__lma>()>(mmc3::chr2Control); // R2, PPU $0000
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::staticLevelTiles::__lma>()>(mmc3::chr3Control);  // R3, PPU $0400
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);                // R3, PPU $0400
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma + mmc3::kChrBankSize>()>(mmc3::chr4Control); // R4, PPU $0800: ui's second KiB
+        animation::BankOuter();                                                   // R2, R5
+        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);  // R3, PPU $0400: the HUD's until the split
+        mmc3::SwitchCHRBank(mmc3::chr4Control, animation::bank[2]);               // R4, PPU $0800
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::normalSprites::__lma>()>(mmc3::chr0Control);     // R0, PPU $1000, 2 KiB
 
         constexpr u32 padLma = blob::normalSprites::__lma + blob::normalSprites::__size;
         static_assert(padLma + 2 * mmc3::kChrBankSize <= blob::dynamicLevelTiles::__lma,
-                      "R5/R1 run past normalSprites into the next entry: give "
-                      "PPU $0C00-$0FFF and $1800-$1FFF entries of their own, "
-                      "or re-point them");
-        mmc3::SwitchCHRBank<mmc3::BankOf<padLma>()>(mmc3::chr5Control);
+                      "R1 runs past normalSprites into the next entry: give "
+                      "PPU $1800-$1FFF an entry of its own, or re-point it");
         mmc3::SwitchCHRBank<mmc3::BankOf<padLma>()>(mmc3::chr1Control);
         mmc3::SetMirroring(false);
     }
@@ -298,7 +300,7 @@ namespace demo::level {
         ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);
         // Layered: the coin layer starts as air. Guarded, as one layer would fold it over the HUD.
         if constexpr (video::layer_count() > 1)
-            ppu::Flush(windows::staticLevelTiles + blob::staticLevelTiles::air, 0, kCoinLayer);
+            ppu::Flush(Metatiles_UL[0], 0, kCoinLayer);   // metatile 0: the dynamic plane's "none"
     }
 
     static COLD void DrawHud() {
@@ -334,7 +336,6 @@ namespace demo::level {
         frameCounter = 0;   // animation starts on frame 0
 
         SetupWait();
-        BankLevelChr();
 
         const bool levelLoaded = mmc3::CallInBlock<level_code_tag>([] {
             return LoadLevel(0);
@@ -343,6 +344,7 @@ namespace demo::level {
         if (!levelLoaded) {
             irq::reset();    // spin reset on NES, exit on SDL3
         }
+        BankLevelChr();   // the windows LoadLevel read
         mmc3::CallInBlock<actor_tag>([] { PlacePlayers(); });   // sets cameraX for the draw below
 
         ClearLevelPlanes();
@@ -475,6 +477,7 @@ namespace demo::level {
             SetNmi(QuietNmi);   // whole-plane writes: nothing in the NMI may touch the PPU
             pIRQ = PauseIrq;
             mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400: the font
+            mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma + mmc3::kChrBankSize>()>(mmc3::chr4Control);   // R4, PPU $0800: the box
             mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr1Control);   // R1, PPU $1800: the arrow
             ppu::PPUCTRL = (ppu::PPUCTRL & ~ppu::ctrl::SPRITE_SIZE) | ppu::ctrl::SPRITE_ADDR;   // 8x8 from $1000, as the title
             oam::PopulateFromProvider(OAMBuffer, 0, oam::y, Clear, 64);
@@ -783,8 +786,10 @@ namespace demo::level {
 
         if (!suppressNmiScroll) ppu::SetScroll({.x = 0, .y = HudScrollY()});
         ppu::EnableLayers(1);   // the HUD band: its UI bank would show the coin layer's air as UI tiles
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
-        animation::BankFrame(frameCounter);   // R2, PPU $0000
+        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400: the HUD
+        animation::Tick();
+        animation::BankOuter();                                       // R2, R5
+        mmc3::SwitchCHRBank(mmc3::chr4Control, animation::bank[2]);   // R4, PPU $0800
     }
 
     static FIXED void VBlankIrqHandler() {
@@ -875,15 +880,14 @@ namespace demo::level {
     static FIXED void ApplyHudSplit() {
         // Scroll and level tiles land together; HUDSplitDelay times both.
         raster::MidFrameScroll(hudScroll, HUDSplitDelay(), mmc3::chr3Control,
-                               mmc3::BankOf<blob::staticLevelTiles::__lma>());   // R3, PPU $0400
+                               animation::bank[1]);   // R3, PPU $0400: the level's
         ppu::EnableLayers(1 | 1 << kCoinLayer);   // the playfield: coins over the statics
 
         if (const u16 row = wrapRow) {
 #ifdef TARGET_NES
             if (const u16 spin = wrapSpin) {   // too close for an IRQ: spin to it
                 tech::SpinWait(spin);
-                raster::MidFrameScroll(wrapScroll, kWrapSpinDelay, mmc3::chr3Control,
-                                       mmc3::BankOf<blob::staticLevelTiles::__lma>());
+                raster::MidFrameScroll(wrapScroll, kWrapSpinDelay, mmc3::chr3Control, animation::bank[1]);
                 pIRQ = VBlankIrqHandler;
                 mmc3::ScheduleScanlineIRQ(wrapVBlankLatch, {.x = 0, .y = video::viewport_py()});
                 return;
@@ -900,7 +904,7 @@ namespace demo::level {
     static FIXED void WrapIrqHandler() {
         mmc3::AcknowledgeScanlineIRQ();
         raster::MidFrameScroll(wrapScroll, HUDSplitDelay(), mmc3::chr3Control,
-                               mmc3::BankOf<blob::staticLevelTiles::__lma>());   // unchanged; the commit needs one
+                               animation::bank[1]);   // unchanged; the commit needs one
 #ifdef LEVEL_HUD_LOWER_PANEL
         AfterPlayfieldSplit(wrapRow);
 #else

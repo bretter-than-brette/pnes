@@ -24,6 +24,11 @@ colmap_cold u16 ColMapBaseCol;
 colmap_cold u8  ColMapOrigin;
 colmap_cold u8* SlotCol[kColMapWidth];   // ViewMap + slot * levelHeight; ColMapSeed sets them
 
+#if PNES_LAYERS > 1
+// The window's static columns, decoded: the layer under the coins reads any row.
+u8 StatMap[kColMapWidth * kMaxLevelHeight];
+#endif
+
 
 namespace {
     colmap_cold Cursor        colLeftStat;
@@ -53,17 +58,35 @@ colmap_cold static bool gateDry[2];
 
 colmap_cold CellBox cells;
 
-// A run at a time: a coin is a run of one and air merges into long runs, so the
-// run bookkeeping is paid a few times per column, not per cell.
+// Static runs decode into the slot, then the dynamic runs lay coins over them.
+// Both go a run at a time: air merges into long runs, a coin is a run of one.
 NI LEVEL_CODE void ColMapStamp(const u8 slot, Cursor& stat, DynamicCursor& dyn) {
     u8* col = SlotCol[slot];
 
-    ColStatBase[slot] = stat.dp;
+    const u8* stok = stat.Column();
+    ColStatBase[slot] = stok;
     ColRunLen[slot]   = dyn.lp;
     ColRunData[slot]  = dyn.dp;
     ColRunProg[slot]  = dyn.progress;
 
-    const u8* sdat = stat.dp;
+    {
+        StaticRuns runs(stok);
+        u8 tile;
+        #pragma clang loop unroll(disable)
+        for (u8 r = 0; r < levelHeight;) {
+            const u8 end = static_cast<u8>(r + runs.Next(tile));
+            #pragma clang loop unroll(disable)
+            for (; r != end; r++) col[r] = tile;
+        }
+    }
+#if PNES_LAYERS > 1
+    {
+        u8* scol = StatMap + (col - ViewMap);
+        #pragma clang loop unroll(disable)
+        for (u8 r = 0; r < levelHeight; r++) scol[r] = col[r];
+    }
+#endif
+
     const u8* dlen = dyn.lp;
     u8*       ddat = dyn.dp;
     u8        dp   = dyn.progress;
@@ -77,14 +100,13 @@ NI LEVEL_CODE void ColMapStamp(const u8 slot, Cursor& stat, DynamicCursor& dyn) 
             #pragma clang loop unroll(disable)
             for (; r != end; r++) col[r] = d;
         } else {
-            #pragma clang loop unroll(disable)
-            for (; r != end; r++) col[r] = sdat[r];
+            r = end;
         }
         dp = static_cast<u8>(dp + n);
         if (dp >= *dlen) { ++dlen; ++ddat; dp = 0; }
     }
 
-    stat.dp      = sdat + levelHeight;
+    ++stat.ip;
     dyn.lp       = dlen;
     dyn.dp       = ddat;
     dyn.progress = dp;
@@ -126,12 +148,12 @@ NI LEVEL_CODE void ColMapSeedAt(const u16 camLeftCol) {
     if (base > maxBase) base = maxBase;
     DynamicCursor dyn{ DynLengths, DynData, 0 };
     for (u16 c = 0; c < base; ++c) DynSkip(dyn, levelHeight);
-    ColMapSeed(base, { TileData + base * levelHeight }, dyn);
+    ColMapSeed(base, { ColIndex + base }, dyn);
 }
 
 AI
 static void AdvancePairBackward(Cursor& s, DynamicCursor& d) {
-    s.dp -= levelHeight;
+    --s.ip;
     const u8* dlp  = d.lp;  u8* ddp = d.dp;  u8 dprog = d.progress;
     #pragma clang loop unroll(disable)
     for (u8 n = levelHeight; n != 0;) {   // a run at a time
@@ -152,14 +174,14 @@ NI LEVEL_CODE static void ColMapSlideTo(const u16 desired) {
     if (ColMapBaseCol < desired) {             // window slides right
         ColMapSlideRight(colRightStat, colRightDyn);      // base++; cursors move past it
         const u8 s = ColMapOrigin;                        // the new base's slot
-        colLeftStat.dp = ColStatBase[s];
+        colLeftStat.ip = ColIndex + ColMapBaseCol;
         colLeftDyn     = { ColRunLen[s], ColRunData[s], ColRunProg[s] };
     }
     else {                                     // window slides left
         AdvancePairBackward(colLeftStat, colLeftDyn);     // entering column
         const u8 e = ColMapOrigin == 0 ? static_cast<u8>(ColMapWidth() - 1)
                                        : static_cast<u8>(ColMapOrigin - 1);   // evicted slot
-        colRightStat.dp = ColStatBase[e];                 // evicted column is next past the window
+        colRightStat.ip = ColIndex + ColMapBaseCol + ColMapWidth() - 1;   // evicted column is next past the window
         colRightDyn     = { ColRunLen[e], ColRunData[e], ColRunProg[e] };
         ColMapSlideLeft(colLeftStat, colLeftDyn);         // base--
     }
@@ -203,7 +225,7 @@ const u8* ColMapColumn(const u16 col) {
 }
 
 #if PNES_LAYERS > 1
-const u8* ColMapStaticColumn(const u8 slot) { return ColStatBase[slot]; }
+const u8* ColMapStaticColumn(const u8 slot) { return StatMap + (SlotCol[slot] - ViewMap); }
 #endif
 
 // Slot holding the column dpx (px past the window's left edge) falls in.
@@ -291,7 +313,11 @@ NI static bool TakeCell(const u8 slot, const u8 r) {
     DynSkip(pd, r);
     if (pd.Fetch() == 0) return false;            // static coin art: not collectable
     *pd.dp = 0;                                   // permanent removal
-    const u8 reveal = ColStatBase[slot][r];       // static plane is flat: direct index
+#if PNES_LAYERS > 1
+    const u8 reveal = StatMap[(SlotCol[slot] - ViewMap) + r];
+#else
+    const u8 reveal = StaticCell(ColStatBase[slot], r);   // walk the column's runs to row r
+#endif
     SlotCol[slot][r] = reveal;
     const u8 d = slot >= ColMapOrigin ? static_cast<u8>(slot - ColMapOrigin)
                                       : static_cast<u8>(slot + ColMapWidth() - ColMapOrigin);

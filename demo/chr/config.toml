@@ -15,12 +15,80 @@ includes        = [
 ]
 
 [dynamicLevelTiles]
-LMA             = 0x1000    # dynamic tiles begin
-size            = 0x2000    # 8KiB: 8 frames of 1KiB, R2 steps through them
-frames          = 8
+LMA             = 0x1000    # R2 steps through frames 1-8, one 1KiB bank each
+size            = 0x0400
 includes        = [
-    # only these: each names frame 1, <name>_2..8 sit beside it
     "./assets/tiles/dynamic/coin/coin_1.chr",
+    "./assets/tiles/dynamic/bush/bush_1.chr",
+    "./assets/tiles/dynamic/flowers/flowers_1.chr",
+    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+]
+
+[dynamicLevelTiles_2]
+LMA             = 0x1400
+size            = 0x0400
+includes        = [
+    "./assets/tiles/dynamic/coin/coin_2.chr",
+    "./assets/tiles/dynamic/bush/bush_1.chr",
+    "./assets/tiles/dynamic/flowers/flowers_1.chr",
+    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+]
+
+[dynamicLevelTiles_3]
+LMA             = 0x1800
+size            = 0x0400
+includes        = [
+    "./assets/tiles/dynamic/coin/coin_3.chr",
+    "./assets/tiles/dynamic/bush/bush_1.chr",
+    "./assets/tiles/dynamic/flowers/flowers_1.chr",
+    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+]
+
+[dynamicLevelTiles_4]
+LMA             = 0x1C00
+size            = 0x0400
+includes        = [
+    "./assets/tiles/dynamic/coin/coin_4.chr",
+    "./assets/tiles/dynamic/bush/bush_1.chr",
+    "./assets/tiles/dynamic/flowers/flowers_1.chr",
+    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+]
+
+[dynamicLevelTiles_5]
+LMA             = 0x2000
+size            = 0x0400
+includes        = [
+    "./assets/tiles/dynamic/coin/coin_5.chr",
+    "./assets/tiles/dynamic/bush/bush_1.chr",
+    "./assets/tiles/dynamic/flowers/flowers_1.chr",
+    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+]
+
+[dynamicLevelTiles_6]
+LMA             = 0x2400
+size            = 0x0400
+includes        = [
+    "./assets/tiles/dynamic/coin/coin_6.chr",
+    "./assets/tiles/dynamic/bush/bush_1.chr",
+    "./assets/tiles/dynamic/flowers/flowers_1.chr",
+    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+]
+
+[dynamicLevelTiles_7]
+LMA             = 0x2800
+size            = 0x0400
+includes        = [
+    "./assets/tiles/dynamic/coin/coin_7.chr",
+    "./assets/tiles/dynamic/bush/bush_1.chr",
+    "./assets/tiles/dynamic/flowers/flowers_1.chr",
+    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+]
+
+[dynamicLevelTiles_8]
+LMA             = 0x2C00
+size            = 0x0400
+includes        = [
+    "./assets/tiles/dynamic/coin/coin_8.chr",
     "./assets/tiles/dynamic/bush/bush_1.chr",
     "./assets/tiles/dynamic/flowers/flowers_1.chr",
     "./assets/tiles/dynamic/liquid/liquid_1.chr"
@@ -42,6 +110,7 @@ includes        = [
     "./assets/tiles/static/mud_bottom.chr",
     "./assets/tiles/static/mud_BL.chr",
     "./assets/tiles/static/mud_BR.chr",
+    "./assets/tiles/static/mud_detail.chr",
     "./assets/tiles/static/pipe.chr",
     "./assets/tiles/static/pit.chr",
     "./assets/tiles/dynamic/powerbox.chr",

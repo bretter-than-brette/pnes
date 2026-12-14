@@ -44,7 +44,7 @@ struct DynHit {
 
 DynHit CollidesDynamic(const DynamicCursor& origin, u16 px, u16 py, u8 w, u8 h);
 
-void RemoveDynamic(const DynHit& h, const Cursor &under);
+void RemoveDynamic(const DynHit& h, const u8* under);   // under: the static cell
 
 void LoadDynamicLayer(const u8* dynLengthsROM, const u8* dynDataROM, u16 runCount);
 

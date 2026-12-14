@@ -88,17 +88,17 @@ namespace demo::level {
 
     namespace {
 
-        using DynRule = void (*)(const DynHit&, Cursor);
+        using DynRule = void (*)(const DynHit&, const u8*);
 
-        void RuleNop(const DynHit&, Cursor) {}
+        void RuleNop(const DynHit&, const u8*) {}
 
-        void RuleReveal(const DynHit& self, const Cursor &under) {
+        void RuleReveal(const DynHit& self, const u8* under) {
             DynData[self.run] = 0;            // consume: this run is now air
-            const u8 beneath = under.Fetch(); // static metatile to expose
+            const u8 beneath = *under;        // static metatile to expose
             (void)beneath;                    // STUB: queue a nametable patch of `beneath`
         }
 
-        void RuleCoin(const DynHit& self, const Cursor under) {
+        void RuleCoin(const DynHit& self, const u8* under) {
             RuleReveal(self, under);
         }
 
@@ -115,7 +115,7 @@ namespace demo::level {
 
     }   // namespace
 
-    void RemoveDynamic(const DynHit& h, const Cursor &under) {
+    void RemoveDynamic(const DynHit& h, const u8* under) {
         DynRemovalRules[h.id](h, under);
     }
 

@@ -1,0 +1,100 @@
+# pnes area editor project
+
+[project]
+blob   = "../chr/chr.bin"    # CHR blob, relative to this file
+active = "layout_1"    # layout open in the metatile editor
+
+[palettes]    # NES colour indices; BG palette 3 is the HUD's
+backdrop = 0x0C    # shared colour 0
+
+[[palette]]
+name    = "bg0"
+colours = [0x08, 0x18, 0x09]
+
+[[palette]]
+name    = "bg1"
+colours = [0x17, 0x27, 0x37]
+
+[[palette]]
+name    = "bg2"
+colours = [0x06, 0x0A, 0x0B]
+
+[[animated]]
+name       = "generic_animated"
+lma        = 0x1000
+size       = 0x2000
+frame_size = 0x0400    # bytes shown per frame
+rate       = 8    # vblanks per frame
+
+[[layout]]
+name      = "layout_1"
+windows   = [ 1, "generic_animated", 12, 2 ]    # per PPU window: a 1 KiB blob bank, or an animated region's name
+palettes  = [ "bg0", "bg1", "bg2" ]    # [[palette]] in slots 0-2
+metatiles = [    # blank ones (all tile 0, slot 0, no collision, static) are left out
+    { id = 0x01, tiles = [0x91, 0x90, 0x8B, 0x8A], palette = 0, collision = "solid", layer = "static" },
+    { id = 0x02, tiles = [0x8F, 0x90, 0x89, 0x8A], palette = 0, collision = "solid", layer = "static" },
+    { id = 0x03, tiles = [0x8F, 0x92, 0x87, 0x8E], palette = 0, collision = "solid", layer = "static" },
+    { id = 0x04, tiles = [0x87, 0x88, 0x89, 0x91], palette = 0, collision = "solid", layer = "static" },
+    { id = 0x05, tiles = [0x87, 0x88, 0x92, 0x8A], palette = 0, collision = "solid", layer = "static" },
+    { id = 0x06, tiles = [0x48, 0x49, 0x4A, 0x4B], palette = 0, collision = "none", layer = "static" },
+    { id = 0x07, tiles = [0x81, 0x82, 0x80, 0x80], palette = 0, collision = "platform", layer = "static" },
+    { id = 0x10, tiles = [0xB0, 0xB1, 0xB2, 0xB3], palette = 0, collision = "none", layer = "static" },
+    { id = 0x11, tiles = [0x8B, 0x89, 0x8C, 0x8A], palette = 0, collision = "solid", layer = "static" },
+    { id = 0x12, tiles = [0x87, 0x89, 0x88, 0x8A], palette = 0, collision = "solid", layer = "static" },
+    { id = 0x13, tiles = [0x87, 0x8D, 0x89, 0x8E], palette = 0, collision = "solid", layer = "static" },
+    { id = 0x14, tiles = [0x87, 0x95, 0x89, 0x8A], palette = 0, collision = "solid", layer = "static" },
+    { id = 0x15, tiles = [0x96, 0x88, 0x89, 0x8A], palette = 0, collision = "solid", layer = "static" },
+    { id = 0x16, tiles = [0x00, 0x00, 0x46, 0x47], palette = 0, collision = "none", layer = "static" },
+    { id = 0x20, tiles = [0xB4, 0xB5, 0xB6, 0xB7], palette = 0, collision = "none", layer = "static" },
+    { id = 0x21, tiles = [0x8B, 0x88, 0x95, 0x94], palette = 0, collision = "solid", layer = "static" },
+    { id = 0x22, tiles = [0x87, 0x88, 0x93, 0x94], palette = 0, collision = "solid", layer = "static" },
+    { id = 0x23, tiles = [0x87, 0x8D, 0x93, 0x96], palette = 0, collision = "solid", layer = "static" },
+    { id = 0x24, tiles = [0x97, 0x98, 0x99, 0x9A], palette = 0, collision = "none", layer = "static" },
+    { id = 0x25, tiles = [0x40, 0x41, 0x42, 0x43], palette = 1, collision = "collect", layer = "dynamic" },
+    { id = 0x26, tiles = [0xA4, 0xA5, 0xA6, 0xA7], palette = 0, collision = "solid", layer = "static" },
+]
+rules     = [    # tracing-paper templates over the grid, by top-left metatile
+    { type = "smart_terrain_edges", column = 1, row = 0, children = [ { kind = "details", dx = 3, dy = 2, width = 1, height = 1 } ] },
+]
+
+[[map]]
+name    = "map_1"
+layout  = "layout_1"    # [[layout]] its metatile ids index
+width   = 30    # metatile columns
+height  = 15    # metatile rows
+spawns  = [ [16, 192], [40, 192] ]    # per player: sprite top-left, level pixels
+# planes: one hex string per row, two digits a metatile id
+static  = [
+    "121212121212121212121212121212121212121212121212121212121212",
+    "121212121212121212121212121212121212121212120422222222222222",
+    "121212121212121212121212121212121212042222222300000000000000",
+    "121212121212121212121212121204222222230000000000000000000000",
+    "121212121212121212042222222223000000000000000000000000000000",
+    "121212121204222222230000000000000000000000000000000000000000",
+    "222222222223000000000000000000000000000000000000000000000000",
+    "000000000000000000160000060000000000000000000000000001020202",
+    "000000000000000102020202020307070102020307070707010215121212",
+    "000000000000001112042222222300001112121300000000111212121212",
+    "000000000000011512132626262600002122222300000000111212121212",
+    "000000000000111212132626262600000000000000000102151212121212",
+    "000000001600111212132626262600000000000000001112121212121212",
+    "020202020202151212140202020202020202020202021512121212121212",
+    "121212121212121212121212121212121212121212121212121212121212",
+]
+dynamic = [
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000002500250000000000000000000000000000000000",
+    "000000000000000000000025002500000000000000000000000000000000",
+    "000000000000000000002500250000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+    "000000000000000000000000000000000000000000000000000000000000",
+]

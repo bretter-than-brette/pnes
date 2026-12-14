@@ -17,10 +17,10 @@ namespace demo::level {
     // Each level's height, in metatile rows: set by LoadLevel. Arrays that hold
     // a whole column are sized by the tallest exported level. kHudPx is the
     // HUD's screen height, and the band world Y keeps above the level.
-    constexpr u8 kHeight_1_1 =
-        #include "../../../tiled/include/1-1_h"
+    constexpr u8 kHeight_map_1 =
+        #include "../../../levels/gen/map_1_h"
     ;
-    constexpr u8 kMaxLevelHeight = kHeight_1_1;   // the tallest of the levels above
+    constexpr u8 kMaxLevelHeight = kHeight_map_1;   // the tallest of the levels above
     extern u8 levelHeight;
     constexpr i16 kHudRows = 2;   // metatile rows
     constexpr u8  kLevelNtRow    = kHudRows * 2;       // title preview: nametable row of level tile row 0
@@ -110,7 +110,9 @@ namespace demo::level {
     // the level -- but it sat in the camera-scroll path and was recomputed every
     // frame the player moved, for an answer that cannot change.
     extern u16 maxCameraX;
-    extern const u8* TileData;
+    extern const u8*  ColDict;    // static plane: distinct columns, as tokens
+    extern const u16* ColOff;     // static plane: each entry's offset into ColDict
+    extern const u8*  ColIndex;   // static plane: per column, its entry
     extern const Level Levels[];
     extern vec2<u16> levelSpawn[2];   // sprite top-left per player, map px; set by LoadLevel
     constexpr u8 kSpawnFaceLeft = 1;  // level loading flag: spawn object flipped in Tiled

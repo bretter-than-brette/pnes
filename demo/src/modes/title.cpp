@@ -158,7 +158,8 @@ namespace title {
 #endif
 
     static void NmiStub() {
-        animation::BankFrame(frameCounter);   // R2, PPU $0000: the preview's coins
+        animation::Tick();        // the preview's animated windows
+        animation::BankOuter();   // R2, R5: no menu shares them
         if (const u8 s = nmiState; s < kFirstOptionsNmi) mmc3::CallInBlock<title_tag>([s] { kTitleNmi[s](); });
         else                      mmc3::CallInBlock<options_tag>([s] { kOptionsNmi[s - kFirstOptionsNmi](); });
     }
@@ -513,11 +514,12 @@ namespace title {
     }
 
     static void BankPreviewTiles() {
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::staticLevelTiles::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
+        animation::BankInner();   // R3, R4: the level's
     }
 
     static void BankMenuTiles() {
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
+        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma + mmc3::kChrBankSize>()>(mmc3::chr4Control);   // R4: ui's second KiB
     }
 
 
@@ -581,8 +583,7 @@ namespace title {
 #endif
         log("title::main: pIRQ/pNMI set");
 
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::dynamicLevelTiles::__lma>()>(mmc3::chr2Control);   // R2, PPU $0000
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::staticLevelTiles::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
+        // R2 and R5 follow the preview level's windows from its load (NmiStub).
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3, PPU $0400
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::normalSprites::__lma>()>(mmc3::chr0Control);   // R0, PPU $1000, 2 KiB
 
@@ -595,12 +596,6 @@ namespace title {
                       "ui is one 2 KiB chunk: R1 shows it whole as sprites, R3+R4 as background");
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr1Control);   // R1, PPU $1800, 2 KiB
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma + mmc3::kChrBankSize>()>(mmc3::chr4Control);   // R4, PPU $0800: ui's second KiB
-
-        constexpr u32 padLma = blob::normalSprites::__lma + blob::normalSprites::__size;
-        static_assert(padLma + mmc3::kChrBankSize <= blob::dynamicLevelTiles::__lma,
-                      "R5 runs past normalSprites into the next entry: give "
-                      "PPU $0C00-$0FFF an entry of its own, or re-point it");
-        mmc3::SwitchCHRBank<mmc3::BankOf<padLma>()>(mmc3::chr5Control);
         mmc3::SetMirroring(false);
         ppu::Flush((windows::ui + blob::ui::hud_whitespace), 0xff);
         palette::Set(13, titleScreenColours, 3);
@@ -1167,6 +1162,8 @@ namespace title {
         // Scroll and menu tiles land together; SplitDelay times both.
         raster::MidFrameScroll(ppu::CartesianToScroll({static_cast<u16>(kMenuNT << 3), kMenuBandOriginPy}),
                                SplitDelay(), mmc3::chr3Control, mmc3::BankOf<blob::ui::__lma>());
+        // The menu chrome, just after: the band's first rows land under the old R4.
+        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma + mmc3::kChrBankSize>()>(mmc3::chr4Control);
     }
 
     void InitTitleScreen() {
