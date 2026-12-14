@@ -440,6 +440,14 @@ void MainWindow::buildMenus() {
 
     QAction* actMap = file->addAction("New &Map...", this, &MainWindow::newMap);
     actMap->setShortcut(Qt::CTRL | Qt::Key_M);
+    file->addAction("Resi&ze Map...", this, [this] {
+        tabs_->setCurrentWidget(mapEditor_);
+        mapEditor_->resizeMap();
+    });
+    file->addAction("Rena&me Map...", this, [this] {
+        tabs_->setCurrentWidget(mapEditor_);
+        mapEditor_->renameMap();
+    });
 
     QAction* actExport = file->addAction("&Export Levels...", this, &MainWindow::exportLevels);
     actExport->setShortcut(Qt::CTRL | Qt::Key_E);

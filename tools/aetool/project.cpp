@@ -307,6 +307,30 @@ WindowOffsets Project::windowOffsets(const ChrWindows& windows, long vblank) con
     return out;
 }
 
+LevelMap LevelMap::resized(int w, int h, int anchorX, int anchorY, bool extend, std::uint8_t fill) const {
+    LevelMap out = *this;
+    out.width = w;
+    out.height = h;
+    out.staticCells.assign(static_cast<std::size_t>(w) * h, fill);
+    out.dynamicCells.assign(out.staticCells.size(), 0);
+    const int dx = shiftFor(width, w, anchorX), dy = shiftFor(height, h, anchorY);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const int ox = x - dx, oy = y - dy;
+            const bool inside = ox >= 0 && oy >= 0 && ox < width && oy < height;
+            if (inside) {
+                out.staticCells[out.index(x, y)] = staticCells[index(ox, oy)];
+                out.dynamicCells[out.index(x, y)] = dynamicCells[index(ox, oy)];
+            } else if (extend) {
+                out.staticCells[out.index(x, y)] =
+                    staticCells[index(std::clamp(ox, 0, width - 1), std::clamp(oy, 0, height - 1))];
+            }
+        }
+    for (Spawn& s : out.spawns) s = {s.x + dx * 16, s.y + dy * 16};
+    out.ensureSpawns();
+    return out;
+}
+
 void LevelMap::ensureSpawns() {
     const int maxX = std::max(0, width * 16 - kSpritePx);
     const int maxY = std::max(0, height * 16 - kSpritePx);

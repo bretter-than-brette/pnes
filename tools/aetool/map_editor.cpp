@@ -1,6 +1,7 @@
 #include "map_editor.hpp"
 
 #include "tray_view.hpp"
+#include "map_dialogs.hpp"
 #include "map_canvas.hpp"
 
 #include <QCheckBox>
@@ -37,6 +38,10 @@ MapEditor::MapEditor(Project& project, const ChrBlob& blob, QWidget* parent)
     });
     auto* newMap = new QPushButton("New Map...", this);
     connect(newMap, &QPushButton::clicked, this, &MapEditor::newMapRequested);
+    resize_ = new QPushButton("Resize...", this);
+    connect(resize_, &QPushButton::clicked, this, &MapEditor::resizeMap);
+    rename_ = new QPushButton("Rename...", this);
+    connect(rename_, &QPushButton::clicked, this, &MapEditor::renameMap);
     zoom_ = new QSpinBox(this);
     zoom_->setRange(1, 8);
     zoom_->setValue(2);
@@ -55,6 +60,8 @@ MapEditor::MapEditor(Project& project, const ChrBlob& blob, QWidget* parent)
     top->addWidget(new QLabel("<b>Map</b>", this));
     top->addWidget(mapBox_);
     top->addWidget(newMap);
+    top->addWidget(resize_);
+    top->addWidget(rename_);
     top->addSpacing(16);
     top->addWidget(new QLabel("Zoom", this));
     top->addWidget(zoom_);
@@ -113,9 +120,10 @@ MapEditor::MapEditor(Project& project, const ChrBlob& blob, QWidget* parent)
         spawnGrid->addWidget(spawnY_[i], i, 4);
     }
 
-    auto* hint = new QLabel("Left-click paints the brush's plane, right-click erases it (static to $00, "
-                            "dynamic to none). Drag P1/P2 to move a spawn; arrow keys nudge the selected "
-                            "one a pixel, Shift a metatile. Ctrl+wheel zooms.", this);
+    auto* hint = new QLabel("Left-click paints the brush's plane; Shift+left erases it (static to $00, "
+                            "dynamic to none). Right-drag copies a rectangle as a pattern to stamp with; Esc "
+                            "drops it. Drag P1/P2 to move a spawn; arrow keys nudge the selected one a pixel, "
+                            "Shift a metatile. Ctrl+wheel zooms.", this);
     hint->setWordWrap(true);
     hint->setStyleSheet("color: #888;");
 
@@ -131,6 +139,8 @@ MapEditor::MapEditor(Project& project, const ChrBlob& blob, QWidget* parent)
     // Centre: the level.
     canvas_ = new MapCanvas(this);
     connect(canvas_, &MapCanvas::paintCell, this, &MapEditor::paintCell);
+    connect(canvas_, &MapCanvas::patternPicked, this, &MapEditor::pickPattern);
+    connect(canvas_, &MapCanvas::stampDropped, this, &MapEditor::dropPattern);
     connect(canvas_, &MapCanvas::spawnMoved, this, [this] {
         syncSpawnFields();
         emit edited();
@@ -200,7 +210,38 @@ void MapEditor::selectMap(const std::string& name) {
     if (i >= 0) mapBox_->setCurrentIndex(i);
 }
 
+void MapEditor::resizeMap() {
+    LevelMap* m = map();
+    if (!m) return;
+    ResizeMapDialog dialog(project_, *m, this);
+    if (dialog.exec() != QDialog::Accepted) return;
+    const int oldW = m->width, oldH = m->height;
+    *m = dialog.result();
+    if (const MetatileLayout* layout = mapLayout())
+        retileAfterResize(*m, ruleSets(*layout), dialog.shiftX(), dialog.shiftY(), oldW, oldH);
+    refresh();
+    emit edited();
+    emit status(QString("Resized %1 from %2 x %3 to %4 x %5")
+                    .arg(QString::fromStdString(m->name)).arg(oldW).arg(oldH).arg(m->width).arg(m->height));
+}
+
+void MapEditor::renameMap() {
+    LevelMap* m = map();
+    if (!m) return;
+    RenameMapDialog dialog(project_, *m, this);
+    if (dialog.exec() != QDialog::Accepted) return;
+    const QString from = QString::fromStdString(m->name);
+    m->name = dialog.name();
+    refresh();
+    emit edited();
+    emit status(QString("Renamed %1 to %2").arg(from, QString::fromStdString(m->name)));
+}
+
 void MapEditor::rebuild() {
+    pattern_ = {};   // ids belong to the map's layout
+    canvas_->setStamp({}, {});
+    resize_->setEnabled(map());
+    rename_->setEnabled(map());
     canvas_->setMap(map());
     syncSpawnFields();
     rerender();
@@ -270,11 +311,67 @@ void MapEditor::rebuildTrays() {
         const auto i = std::ranges::find(v, e);
         return i == v.end() ? -1 : static_cast<int>(i - v.begin());
     };
-    staticTray_->setSelected(brushPlane_ == Layer::Static ? pos(staticEntries_, brush_) : -1);
-    dynamicTray_->setSelected(brushPlane_ == Layer::Dynamic ? pos(dynamicEntries_, brush_) : -1);
+    const bool tray = !pattern_.w;
+    staticTray_->setSelected(tray && brushPlane_ == Layer::Static ? pos(staticEntries_, brush_) : -1);
+    dynamicTray_->setSelected(tray && brushPlane_ == Layer::Dynamic ? pos(dynamicEntries_, brush_) : -1);
+    showBrush();
+}
+
+void MapEditor::showBrush() {
+    if (pattern_.w) {
+        brushLabel_->setText(QString("<b>Brush</b>: a %1 x %2 pattern, both planes. Click or drag to stamp it; "
+                                     "Esc or a tray tile to go back.").arg(pattern_.w).arg(pattern_.h));
+        brushSwatch_->setPixmap(QPixmap::fromImage(
+            pattern_.ghost.scaled(48, 48, Qt::KeepAspectRatio, Qt::FastTransformation)));
+        return;
+    }
     brushLabel_->setText(QString("<b>Brush</b>: %1 on the <b>%2</b> plane")
                              .arg(entryName(brush_), brushPlane_ == Layer::Static ? "static" : "dynamic"));
     brushSwatch_->setPixmap(QPixmap::fromImage(entryImage(brush_).scaled(48, 48)));
+}
+
+void MapEditor::pickPattern(QRect cells) {
+    const LevelMap* m = map();
+    if (!m || canvas_->image().isNull()) return;
+    pattern_ = {cells.width(), cells.height()};
+    for (int y = cells.top(); y <= cells.bottom(); ++y)
+        for (int x = cells.left(); x <= cells.right(); ++x) {
+            pattern_.st.push_back(m->staticCells[m->index(x, y)]);
+            pattern_.dy.push_back(m->dynamicCells[m->index(x, y)]);
+        }
+    pattern_.ghost = canvas_->image().copy(cells.x() * 16, cells.y() * 16, cells.width() * 16, cells.height() * 16);
+    canvas_->setStamp(pattern_.ghost, cells.size());
+    staticTray_->setSelected(-1);
+    dynamicTray_->setSelected(-1);
+    showBrush();
+    emit status(QString("Copied %1 x %2 from (%3, %4)").arg(cells.width()).arg(cells.height())
+                    .arg(cells.x()).arg(cells.y()));
+}
+
+void MapEditor::dropPattern() {
+    if (!pattern_.w) return;
+    pattern_ = {};
+    canvas_->setStamp({}, {});
+    rebuildTrays();
+}
+
+// Top-left at (x, y), the ghost's spot, every cell a drag crosses; the newest
+// stamp wins. Only the pattern's own cells change, exactly as copied.
+void MapEditor::stampAt(int x, int y) {
+    LevelMap* m = map();
+    const QPoint origin(x, y);
+
+    std::vector<std::pair<int, int>> cells;
+    for (int py = 0; py < pattern_.h; ++py)
+        for (int px = 0; px < pattern_.w; ++px) {
+            const int cx = origin.x() + px, cy = origin.y() + py;
+            if (cx < 0 || cy < 0 || cx >= m->width || cy >= m->height) continue;
+            m->staticCells[m->index(cx, cy)] = pattern_.st[py * pattern_.w + px];
+            m->dynamicCells[m->index(cx, cy)] = pattern_.dy[py * pattern_.w + px];
+            cells.emplace_back(cx, cy);
+        }
+    drawCells(cells);
+    emit edited();
 }
 
 // A metatile at 16x16, or a rule set as its first 3x3 cells: 48x48, a whole cell.
@@ -300,6 +397,8 @@ void MapEditor::pickBrush(Layer plane, int index) {
     if (index < 0 || index >= static_cast<int>(entries.size())) return;
     brushPlane_ = plane;
     brush_ = entries[index];
+    pattern_ = {};
+    canvas_->setStamp({}, {});
     rebuildTrays();
 }
 
@@ -309,6 +408,10 @@ void MapEditor::paintCell(int x, int y, bool erase) {
     LevelMap* m = map();
     const MetatileLayout* layout = mapLayout();
     if (!m || !layout || blob_.empty()) return;
+    if (pattern_.w && !erase) {
+        stampAt(x, y);
+        return;
+    }
     const bool rule = brush_.set >= 0 && brush_.set < static_cast<int>(sets_.size());
     std::vector<std::uint8_t>& plane = brushPlane_ == Layer::Static ? m->staticCells : m->dynamicCells;
     const std::uint8_t value = erase ? 0 : static_cast<std::uint8_t>(rule ? sets_[brush_.set].fillId() : brush_.id);
@@ -320,7 +423,9 @@ void MapEditor::paintCell(int x, int y, bool erase) {
         changed.emplace_back(x, y);
     }
     if (changed.empty() && !rule) return;
-    for (const auto& c : retileAround(*m, brushPlane_, sets_, x, y, rule && !erase)) changed.push_back(c);
+    // Only the AUTO terrain brush touches neighbours; anything else paints exactly its cell.
+    if (rule && !erase)
+        for (const auto& c : retileAround(*m, brushPlane_, sets_, x, y, true)) changed.push_back(c);
     if (changed.empty()) return;
     drawCells(changed);
     emit edited();

@@ -71,6 +71,8 @@ if(Qt6_FOUND)
             main_window.hpp
             map_canvas.cpp
             map_canvas.hpp
+            map_dialogs.cpp
+            map_dialogs.hpp
             map_editor.cpp
             map_editor.hpp
             metatile_layouts.cpp

@@ -26,3 +26,10 @@ std::vector<RuleSet> ruleSets(const MetatileLayout& layout);
 // neighbourhood; (x, y) itself only if includeCentre. Returns the cells it changed.
 std::vector<std::pair<int, int>> retileAround(LevelMap& map, Layer plane, const std::vector<RuleSet>& sets,
                                               int x, int y, bool includeCentre);
+
+// Re-picks (x, y) alone if it belongs to a set. Returns whether it changed.
+bool retileCell(LevelMap& map, Layer plane, const std::vector<RuleSet>& sets, int x, int y);
+
+// After a resize that put the old w x h content at (dx, dy): re-picks every new
+// cell and the old content's outer ring, whose edges were the level's border.
+void retileAfterResize(LevelMap& map, const std::vector<RuleSet>& sets, int dx, int dy, int oldW, int oldH);

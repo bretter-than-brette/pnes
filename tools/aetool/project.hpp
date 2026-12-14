@@ -86,6 +86,14 @@ struct LevelMap {
     std::size_t index(int x, int y) const { return static_cast<std::size_t>(y) * width + x; }
     // Gives any unplaced player a start near the bottom-left, and keeps both inside the level.
     void ensureSpawns();
+
+    // A copy at w x h. anchorX/anchorY 0, 1, 2: grow or cut at the right/bottom,
+    // both sides evenly, or the left/top. New static cells repeat the nearest
+    // old cell when extend, else take fill; new dynamic cells are empty.
+    // Spawns move with the content, then are kept inside.
+    LevelMap resized(int w, int h, int anchorX, int anchorY, bool extend, std::uint8_t fill) const;
+    // Where old cell (0, 0) lands in resized(w, h, anchorX, anchorY, ...).
+    static int shiftFor(int oldSize, int newSize, int anchor) { return (newSize - oldSize) * anchor / 2; }
 };
 
 // Where Export Level writes; paths absolute once loaded, empty for unset.

@@ -6,6 +6,8 @@
 #include "chr_render.hpp"
 #include "project.hpp"
 
+#include <QImage>
+#include <QPoint>
 #include <QWidget>
 
 #include <array>
@@ -16,6 +18,7 @@ class MapCanvas;
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QPushButton;
 class QScrollArea;
 class QSpinBox;
 
@@ -29,6 +32,8 @@ public:
     void refresh();
     void selectMap(const std::string& name);
     std::string currentMap() const;   // "" for none
+    void resizeMap();   // the current map, through ResizeMapDialog
+    void renameMap();
     // Advances animation; re-renders only when one of the map's windows steps.
     void tick(long vblank);
 
@@ -45,6 +50,10 @@ private:
     void rebuildTrays();
     void pickBrush(Layer plane, int cell);
     void paintCell(int x, int y, bool erase);
+    void pickPattern(QRect cells);
+    void dropPattern();
+    void stampAt(int x, int y);   // the pattern, on the stroke's grid through (x, y)
+    void showBrush();
     void syncSpawnFields();
     void drawCells(const std::vector<std::pair<int, int>>& cells);
 
@@ -69,7 +78,16 @@ private:
     std::vector<RuleSet> sets_;
     std::vector<TrayEntry> staticEntries_, dynamicEntries_;
 
+    // A rectangle copied off the map, both planes: while set, it's the brush.
+    struct Pattern {
+        int w = 0, h = 0;
+        std::vector<std::uint8_t> st, dy;   // row-major, w x h
+        QImage ghost;
+    } pattern_;
+
     QComboBox* mapBox_ = nullptr;
+    QPushButton* resize_ = nullptr;
+    QPushButton* rename_ = nullptr;
     QSpinBox* zoom_ = nullptr;
     QCheckBox* layered_ = nullptr;
     QLabel* brushLabel_ = nullptr;
