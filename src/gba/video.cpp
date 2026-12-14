@@ -113,13 +113,18 @@ int  g_map_atlas0, g_map_gw, g_map_gh;
 alignas(4) ObjAttr g_oam_shadow[128];
 
 // One atlas per distinct CHR bank state, keyed by where each 1 KiB window
-// resolves. Staged in EWRAM, uploaded only when a slot is rebuilt.
+// resolves. Staged in EWRAM; a miss re-expands and uploads only the windows
+// whose bank moved.
 struct ChrKey { u32 base[CHR_WINDOWS]; };
 
+constexpr int kWinTiles = CHR_TILES / CHR_WINDOWS;     // 64 tiles per 1 KiB
+constexpr int kWinBytes = kWinTiles * GBA_TILE_SZ;     // 2 KiB of 4bpp
+
 EWRAM_BSS alignas(4) u8 g_chr4[CHR_SLOTS][CHR_TILES * GBA_TILE_SZ];
+EWRAM_BSS u32 g_expand[256];        // a bitplane byte as eight 4bpp pixels
 ChrKey g_slot_key[CHR_SLOTS];
 bool   g_slot_valid[CHR_SLOTS];
-bool   g_slot_upload[CHR_SLOTS];
+u8     g_slot_upload[CHR_SLOTS];    // windows awaiting their VRAM upload
 u32    g_slot_frame[CHR_SLOTS];     // last frame a band used it, for eviction
 u32    g_frame = 1;
 ChrKey g_obj_key;
@@ -143,55 +148,68 @@ inline u16 to_bgr555(const u32 argb) {
     return static_cast<u16>((r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10));
 }
 
-void expand_tile(const u8* nes, u8* out) {
-    for (int row = 0; row < 8; row++) {
-        const u8 p0 = nes[row];
-        const u8 p1 = nes[row + 8];
-        for (int c2 = 0; c2 < 4; c2++) {
-            const int cl = c2 * 2, cr = c2 * 2 + 1;
-            const u8 vl = ((p0 >> (7 - cl)) & 1) | (((p1 >> (7 - cl)) & 1) << 1);
-            const u8 vr = ((p0 >> (7 - cr)) & 1) | (((p1 >> (7 - cr)) & 1) << 1);
-            out[row * 4 + c2] = static_cast<u8>(vl | (vr << 4));
-        }
+// Pixel x of a bitplane byte (bit 7 - x) lands in nibble x.
+void init_expand() {
+    for (int b = 0; b < 256; b++) {
+        u32 v = 0;
+        for (int x = 0; x < 8; x++) v |= static_cast<u32>((b >> (7 - x)) & 1) << (x * 4);
+        g_expand[b] = v;
     }
 }
 
-IWRAM_CODE void build_chr_atlas(const int slot) {
-    for (int t = 0; t < CHR_TILES; t++) {
-        const u32 lma = ppu::ResolveTile(static_cast<u16>(t * 16));
-        expand_tile(CHR_ROM + lma, g_chr4[slot] + t * GBA_TILE_SZ);
+IWRAM_CODE void build_chr_window(const int slot, const int w) {
+    u32* out = reinterpret_cast<u32*>(g_chr4[slot] + w * kWinBytes);
+    for (int t = w * kWinTiles; t < (w + 1) * kWinTiles; t++) {
+        const u8* nes = CHR_ROM + ppu::ResolveTile(static_cast<u16>(t * 16));
+        for (int row = 0; row < 8; row++)
+            *out++ = g_expand[nes[row]] | (g_expand[nes[row + 8]] << 1);
     }
 }
 
-bool same_key(const ChrKey& a, const ChrKey& b) {
-    for (int w = 0; w < CHR_WINDOWS; w++) if (a.base[w] != b.base[w]) return false;
-    return true;
+// Bit w set where the window resolves differently.
+u8 key_diff(const ChrKey& a, const ChrKey& b) {
+    u8 diff = 0;
+    for (int w = 0; w < CHR_WINDOWS; w++) if (a.base[w] != b.base[w]) diff |= 1u << w;
+    return diff;
 }
 
-// The slot holding the current bank state, building one if none does. Evicts
-// the least recently used slot this frame has not claimed.
+int bit_count(u8 v) { int n = 0; for (; v; v &= v - 1) n++; return n; }
+
+// The slot holding the current bank state, patching one if none does: an empty
+// slot first, else the one needing the fewest windows rebuilt, oldest on a tie.
+// Slots this frame has claimed are never touched.
 IWRAM_CODE int acquire_slot() {
     ChrKey key;
     for (int w = 0; w < CHR_WINDOWS; w++) key.base[w] = ppu::ResolveTile(static_cast<u16>(w * 0x400));
 
-    int victim = -1;
+    int victim = -1, victimCost = CHR_WINDOWS + 1;
     for (int s = 0; s < CHR_SLOTS; s++) {
-        if (g_slot_valid[s] && same_key(g_slot_key[s], key)) {
+        const int cost = g_slot_valid[s] ? bit_count(key_diff(g_slot_key[s], key)) : -1;
+        if (cost == 0) {
             g_slot_frame[s] = g_frame;
             return g_last_slot = s;
         }
         if (g_slot_frame[s] == g_frame) continue;
-        if (victim < 0 || !g_slot_valid[s]
-            || (g_slot_valid[victim] && g_slot_frame[s] < g_slot_frame[victim])) victim = s;
+        if (victim < 0 || cost < victimCost
+            || (cost == victimCost && g_slot_frame[s] < g_slot_frame[victim])) {
+            victim = s; victimCost = cost;
+        }
     }
     if (victim < 0) return g_last_slot;   // more bank states than slots this frame
 
-    build_chr_atlas(victim);
-    g_slot_key[victim]    = key;
-    g_slot_valid[victim]  = true;
-    g_slot_upload[victim] = true;
-    g_slot_frame[victim]  = g_frame;
+    const u8 diff = g_slot_valid[victim] ? key_diff(g_slot_key[victim], key) : 0xFF;
+    for (int w = 0; w < CHR_WINDOWS; w++) if (diff & (1u << w)) build_chr_window(victim, w);
+    g_slot_key[victim]     = key;
+    g_slot_valid[victim]   = true;
+    g_slot_upload[victim] |= diff;
+    g_slot_frame[victim]   = g_frame;
     return g_last_slot = victim;
+}
+
+// Copies the windows in mask from slot's staging area to dst.
+void upload_windows(const int slot, u8* dst, const u8 mask) {
+    for (int w = 0; w < CHR_WINDOWS; w++)
+        if (mask & (1u << w)) dmaCopy(g_chr4[slot] + w * kWinBytes, dst + w * kWinBytes, kWinBytes);
 }
 
 inline u16 bgcnt_for(const int slot) { return static_cast<u16>(g_bgcnt | BGCNT_CHARBASE(kSlotBlock[slot])); }
@@ -395,15 +413,12 @@ IWRAM_CODE NI void WaitForPresent() {
     VBlankIntrWait();   // 60fps. No vblank handler of ours: maxmod owns IRQ_VBLANK
 
     for (int s = 0; s < CHR_SLOTS; s++) {
-        if (!g_slot_upload[s]) continue;
-        dmaCopy(g_chr4[s], bg_tiles(s), sizeof g_chr4[s]);
-        g_slot_upload[s] = false;
+        upload_windows(s, bg_tiles(s), g_slot_upload[s]);
+        g_slot_upload[s] = 0;
     }
-    if (!g_obj_valid || !same_key(g_obj_key, g_slot_key[top])) {
-        dmaCopy(g_chr4[top], obj_tiles(), sizeof g_chr4[top]);
-        g_obj_key   = g_slot_key[top];
-        g_obj_valid = true;
-    }
+    upload_windows(top, obj_tiles(), g_obj_valid ? key_diff(g_obj_key, g_slot_key[top]) : 0xFF);
+    g_obj_key   = g_slot_key[top];
+    g_obj_valid = true;
 
     build_palettes();
 
@@ -451,10 +466,11 @@ void irq::init() {
     g_bgcnt = static_cast<u16>(PRIO_BG | BGCNT_MAPBASE(8)
         | (ppu::nametableCount > 2 ? BGCNT_512x512 : BGCNT_512x256));
 
+    init_expand();
     const int s = acquire_slot();
     dmaCopy(g_chr4[s], bg_tiles(s), sizeof g_chr4[s]);
     dmaCopy(g_chr4[s], obj_tiles(), sizeof g_chr4[s]);
-    g_slot_upload[s] = false;
+    g_slot_upload[s] = 0;
     g_obj_key   = g_slot_key[s];
     g_obj_valid = true;
     REG_BG0CNT  = bgcnt_for(s);
