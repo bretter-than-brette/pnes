@@ -281,10 +281,7 @@ namespace demo::level {
     static_assert(blob::ui::font + 0x3b < blob::ui::__lma / 16 + 64 && blob::ui::hud_coin < blob::ui::__lma / 16 + 64 &&
                   blob::ui::hud_whitespace < blob::ui::__lma / 16 + 64,
                   "the HUD's tiles must stay in ui's first KiB: only R3 switches at the HUD split");
-    static COLD void BankLevelChr() {
-        animation::BankOuter();                                                   // R2, R5
-        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);  // R3, PPU $0400: the HUD's until the split
-        mmc3::SwitchCHRBank(mmc3::chr4Control, animation::bank[2]);               // R4, PPU $0800
+    AI static inline void BankLevelSprites() {
         mmc3::SwitchCHRBank<mmc3::BankOf<blob::normalSprites::__lma>()>(mmc3::chr0Control);     // R0, PPU $1000, 2 KiB
 
         constexpr u32 padLma = blob::normalSprites::__lma + blob::normalSprites::__size;
@@ -292,6 +289,13 @@ namespace demo::level {
                       "R1 runs past normalSprites into the next entry: give "
                       "PPU $1800-$1FFF an entry of its own, or re-point it");
         mmc3::SwitchCHRBank<mmc3::BankOf<padLma>()>(mmc3::chr1Control);
+    }
+
+    static COLD void BankLevelChr() {
+        animation::BankOuter();                                                   // R2, R5
+        mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);  // R3, PPU $0400: the HUD's until the split
+        mmc3::SwitchCHRBank(mmc3::chr4Control, animation::bank[2]);               // R4, PPU $0800
+        BankLevelSprites();
         mmc3::SetMirroring(false);
     }
 
@@ -328,6 +332,35 @@ namespace demo::level {
         }
     }
 
+    static COLD NI void SetLevelPalettes() {
+        CallLevelGraphics([] {
+            palette::Set(ppu::BG_0,         SIZED_OBJ(BGColours));
+            palette::Set(13,                SIZED_OBJ(hudColours));   // BG palette 3 (HUD), same colours as the title screen's
+            palette::Set(ppu::SPRITE_0 + 1, SIZED_OBJ(maryColors));
+            palette::Set(ppu::SPRITE_1 + 1, SIZED_OBJ(hudColours));   // the pause arrow
+        });
+    }
+
+    // The splits, the track and the players: setup's last steps, cold or warm.
+    static COLD NI void BeginPlay() {
+        PrepareSplits();
+
+        if (ShouldPlay()) {
+            mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] {
+                audio::TrackPlay(0);
+            });
+        }
+
+        mmc3::CallInBlock<actor_tag>([] {
+            player1.Start();
+            player1.actor.horizontalFacingDir = levelSpawnFlags[0] & kSpawnFaceLeft;
+#ifdef PLAYER2_SUPPORTED
+            player2.Start();
+            player2.actor.horizontalFacingDir = levelSpawnFlags[1] & kSpawnFaceLeft;
+#endif
+        });
+    }
+
     static COLD NI void EnterLevelSetup() {
         irq::DisableInterrupts();   // VRAM writes clock A12, so an armed split would fire mid-setup
         suppressNmiScroll = true;   // see ::suppressNmiScroll's own comment
@@ -355,12 +388,7 @@ namespace demo::level {
 
 
         SetupWait();
-        CallLevelGraphics([] {
-            palette::Set(ppu::BG_0,         SIZED_OBJ(BGColours));
-            palette::Set(13,                SIZED_OBJ(hudColours));   // BG palette 3 (HUD), same colours as the title screen's
-            palette::Set(ppu::SPRITE_0 + 1, SIZED_OBJ(maryColors));
-            palette::Set(ppu::SPRITE_1 + 1, SIZED_OBJ(hudColours));   // the pause arrow
-        });
+        SetLevelPalettes();
 
         palette::Stage(palette::kFadeSteps);   // black; play fades it in
         SetupWait();                            // the NMI writes it
@@ -369,28 +397,17 @@ namespace demo::level {
         DrawHud();
 
         ppu::PPUCTRL = ppu::PPUCTRL & ~ppu::ctrl::GEN_NMI;
+        ringColOff = 0;         // the title's origin doesn't outlive its preview
+#ifdef TARGET_NES
+        introEase  = false;
+#endif
         DrawPlayWindow(true);   // wherever the camera starts
         ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::GEN_NMI;
 
         suppressNmiScroll = false;
 
         ppu::SetScroll({.x = 0, .y = HudScrollY()});
-        PrepareSplits();
-
-        if (ShouldPlay()) {
-            mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] {
-                audio::TrackPlay(0);
-            });
-        }
-
-        mmc3::CallInBlock<actor_tag>([] {
-            player1.Start();
-            player1.actor.horizontalFacingDir = levelSpawnFlags[0] & kSpawnFaceLeft;
-#ifdef PLAYER2_SUPPORTED
-            player2.Start();
-            player2.actor.horizontalFacingDir = levelSpawnFlags[1] & kSpawnFaceLeft;
-#endif
-        });
+        BeginPlay();
         mmc3::Call<FeedOAM>();
         oam::RefreshSprites(OAMBuffer);   /* seed the first frame's sprite snapshot */
 
@@ -400,6 +417,53 @@ namespace demo::level {
         apu::DisableFrameIRQ();
         apu::DisableDMCIRQ();
     }
+
+#ifdef TARGET_NES
+    // --- Warm entry ----------------------------------------------------------
+    atomic bool warmReady;
+    static bool warmEntry;   // main: the title handed over a running frame
+
+    u8 entryStep;
+
+    // Vblank, OPTIONS' page in BL going unseen: the level's row under the view
+    // (the slide shows it under the band's edge), then the HUD, where play reads it.
+    COLD NI void WriteEntryStep() {
+        if (entryStep == 0) {
+            ppu::WriteFromBufferToNameTable(NtAddr(0, PageRows()), previewBelow, 32, 0);
+            for (u8 x = 0; x < 8; ++x)
+                ppu::WriteSingleToAttributeTable(AtAddr(static_cast<u16>(x * 4), PageRows()), previewBelow[32 + x]);
+        } else if (entryStep < 3) {   // the HUD band's rows, a pair a frame
+            const u16 r = static_cast<u16>(HudTileRow() + (entryStep - 1) * 2);
+            ppu::WriteRepeatedToNameTable(NtAddr(0, r), windows::ui + blob::ui::hud_whitespace, 32, 0);
+            ppu::WriteRepeatedToNameTable(NtAddr(0, static_cast<u16>(r + 1)), windows::ui + blob::ui::hud_whitespace, 32, 0);
+        } else {
+            DrawHud();
+            for (u8 x = 0; x < 32; x += 4) ppu::WriteSingleToAttributeTable(AtAddr(x, HudTileRow()), 0xff);
+        }
+    }
+
+    // Runs while the title's IRQ chain still shows its last frame, which is this
+    // level's first: nothing here may touch VRAM. The title drew the ring and the
+    // HUD, and set the camera and players (SetCamera).
+    COLD NI void PrepareWarmEntry() {
+        suppressNmiScroll = false;
+        pNMI = nmi_handler;   // NMI stays off; StopChain's turns it back on
+        SetLevelPalettes();   // shadow only: the screen already shows these
+        fadeIn = 0;
+        StreamRestale(kHudRows);   // the title's HUD band sits in those slots
+        BeginPlay();
+        introEase = true;
+        warmEntry = true;
+        apu::DisableFrameIRQ();
+        apu::DisableDMCIRQ();
+
+        // The title no longer sends OAM (entryDone); the handover sends this, in 8x16.
+        oam::PopulateFromProvider(OAMBuffer, 0, oam::y, Clear, 64);
+        oam::PopulateFromProvider(OAMBuffer, 0, oam::attributes, Zero, 64);
+        mmc3::Call<FeedOAM>();
+        warmReady = true;
+    }
+#endif
 
     // --- Pause ---------------------------------------------------------------
     // The menu's options, in pause.uis order.
@@ -592,8 +656,16 @@ namespace demo::level {
 
     LEVEL_CODE void main() {
         for (;;) {
-            InColdBank(EnterLevelSetup);
-            StartChain();
+#ifdef TARGET_NES
+            if (warmEntry) {   // already running on the play chain
+                warmEntry = false;
+                irq::nmi_done = false;   // the handover's vblank: this frame's is next
+            } else
+#endif
+            {
+                InColdBank(EnterLevelSetup);
+                StartChain();
+            }
             while (!quit) {
                 profile_begin(Frame);   // pnes.lua's per-frame sample boundary
                 input::PollControllers(&port1, &port2);
@@ -639,7 +711,12 @@ namespace demo::level {
                 // Tints, top to bottom: 1 red UpdateActors, 2 green ColMapTrack, 3 blue Audio,
                 // 4 red FeedOAM, 5 green StreamFrame. Untinted = everything else.
                 if (!pauseFade && !resuming) {   // play holds still while the pause fades
-                    { debug::Zone zone{debug::colour::RED};   profile(UpdateActors); mmc3::Call<UpdateActors>(); }
+#ifdef TARGET_NES
+                    if (!introEase || StreamIdle())   // warm entry: the window whole before the camera eases
+#endif
+                    {
+                        debug::Zone zone{debug::colour::RED};   profile(UpdateActors); mmc3::Call<UpdateActors>();
+                    }
                     { debug::Zone zone{debug::colour::GREEN}; profile(ColMapTrack);   ColMapTrack(cameraX >> 4); }
                 }
                 { debug::Zone zone{debug::colour::BLUE};  profile(Audio);
@@ -801,6 +878,16 @@ namespace demo::level {
 #endif
     }
 
+#ifdef TARGET_NES
+    // The title's vblank IRQ, once warmReady: this frame's OAM is 8x16, as play's.
+    FIXED void WarmVBlankIrq() {
+        ppu::PPUCTRL = ppu::PPUCTRL | ppu::ctrl::SPRITE_SIZE;
+        BankLevelSprites();
+        warmReady = false;
+        VBlankIrqHandler();   // installs the play chain
+    }
+#endif
+
     FIXED void irq_handler() {
         mmc3::AcknowledgeScanlineIRQ();
 #ifdef LEVEL_HUD_LOWER_PANEL
@@ -832,8 +919,13 @@ namespace demo::level {
     // after the Y increment (same code, same IRQ lead), so each takes its y as is.
     static FIXED void PrepareSplits() {
         splitsReady = false;
-        u16 ringY = cameraY;
-        while (ringY >= RingPx()) ringY -= RingPx();
+        // The view's top row is resident: the ring moved with this camera.
+        u16 ringY = static_cast<u16>((RingSlotOf(static_cast<u8>(cameraY >> 4)) << 4) | (cameraY & 15));
+#ifdef TARGET_NES
+        const u16 ringX = static_cast<u16>((cameraX + (ringColOff << 4)) & 511);
+#else
+        const u16 ringX = static_cast<u16>(cameraX + (ringColOff << 4));   // ringColOff: 0 here
+#endif
         const u16 bottom = static_cast<u16>(kPlayfieldTop + PlayfieldPx());
         const u16 w      = static_cast<u16>(kPlayfieldTop + RingPx() - ringY);
         u16 row = 0;
@@ -844,7 +936,7 @@ namespace demo::level {
             row  = w;
             spin = static_cast<u16>(RowsToCycles(static_cast<u8>(gap)) - kWrapSpinOverhead);
             if (spin < 256) spin = static_cast<u16>(spin - kWrapSpinHiZero);
-            nextWrapScroll = ppu::CartesianToScroll({.x = cameraX, .y = 0});
+            nextWrapScroll = ppu::CartesianToScroll({.x = ringX, .y = 0});
         } else
 #endif
         if (w < bottom) {
@@ -852,7 +944,7 @@ namespace demo::level {
                 ringY = static_cast<u16>(ringY + PagePx());   // last slot's copy; hardware wraps on into the top
             } else if (!(kWrapCopies && w >= bottom - kCopyBand)) {   // else hardware wraps into slot 0's copy
                 row = w;
-                nextWrapScroll = ppu::CartesianToScroll({.x = cameraX, .y = 0});
+                nextWrapScroll = ppu::CartesianToScroll({.x = ringX, .y = 0});
             }
         }
         nextWrapRow   = row;
@@ -861,7 +953,7 @@ namespace demo::level {
 #ifdef TARGET_NES
         nextWrapSpin = spin;
 #endif
-        nextHudScroll = ppu::CartesianToScroll({.x = cameraX, .y = ringY});
+        nextHudScroll = ppu::CartesianToScroll({.x = ringX, .y = ringY});
         splitsReady   = true;   // last: the IRQ may land anywhere above
     }
 

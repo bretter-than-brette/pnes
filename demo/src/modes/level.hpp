@@ -31,6 +31,21 @@ namespace demo::level {
 
     void UpdateActors();
     void PlacePlayers();   // spawns and the starting camera; after LoadLevel, before drawing
+    void SetCamera(u16 x, u16 y);   // the players' screen places follow
+    void PreviewPlacePlayers();     // the title's: PlacePlayers, the camera aligned
+    void EaseCamera();              // a step onto player 1; clears introEase on arrival
+    extern bool introEase;
+
+    // Warm entry: the title's preview is already the level's first frame (ring
+    // drawn, camera set). PrepareWarmEntry readies play while the title still
+    // runs; warmReady hands the next vblank IRQ to WarmVBlankIrq.
+    void PrepareWarmEntry();
+    void WarmVBlankIrq();
+    extern atomic bool warmReady;
+    // The title's slide writes BL a step a vblank: the row under the view, then the HUD.
+    constexpr u8 kEntrySteps = 4;
+    extern u8 entryStep;
+    void WriteEntryStep();
 
     void main();
 

@@ -94,7 +94,7 @@ ACTORS static void PushCoinVRAM(const CoinPick& pick) {
     const u8 slot = RingSlotOf(pick.row);
     if (slot == kNotResident) return;   // not in the ring: it streams in already collected
     const u8  m  = pick.reveal;
-    const u16 tx = static_cast<u16>(pick.col) << 1;
+    const u16 tx = static_cast<u16>(pick.col + ringColOff) << 1;   // NES: NtAddr wraps the ring
     for (u8 copy = 0; copy < 2; ++copy) {
         if (copy && !HasCopy(slot)) break;
         const u16 ty = static_cast<u16>((slot << 1) + (copy ? PageRows() : 0));
@@ -396,12 +396,24 @@ ACTORS static oam::oam_t ScreenY(const Actor* self) {
          ? ParkedSpriteY() : static_cast<oam::oam_t>(y);
 }
 
-// Keeps player 1 centred in the playfield once the level allows it.
-ACTORS static void UpdateCameraY() {
+// The camera Y that centres player 1 in the playfield, as far as the level allows.
+ACTORS static u16 CameraYTarget() {
     const i16 top = SignedPY(&player1.actor) - static_cast<i16>(kHudPx);
     const i16 cy  = static_cast<i16>(top + 8 - static_cast<i16>(PlayfieldPx() >> 1));
     const i16 max = static_cast<i16>(MaxCameraY());
-    cameraY = static_cast<u16>(cy < 0 ? 0 : (cy > max ? max : cy));
+    return static_cast<u16>(cy < 0 ? 0 : (cy > max ? max : cy));
+}
+
+// The camera X that puts level x at ShiftX's scroll point, as far as the level allows.
+ACTORS static u16 CameraXFor(const u16 x) {
+    cexpr(PNES_FIXED_VIEWPORT) u16 centre = static_cast<u16>(video::viewport_px() >> 1);   // ShiftX's scroll point
+    const u16 cam = x > centre ? static_cast<u16>(x - centre) : 0;
+    return cam > maxCameraX ? maxCameraX : cam;
+}
+
+// Keeps player 1 centred in the playfield once the level allows it.
+ACTORS static void UpdateCameraY() {
+    cameraY = CameraYTarget();
 
     player1.actor.screen.y = ScreenY(&player1.actor);
 #ifdef PLAYER2_SUPPORTED
@@ -412,9 +424,7 @@ ACTORS static void UpdateCameraY() {
 // Players to the level's spawns; the camera centres on player 1 as far as the level allows.
 NI ACTORS void PlacePlayers() {
     const u16 x      = levelSpawn[0].x;
-    cexpr(PNES_FIXED_VIEWPORT) u16 centre = static_cast<u16>(video::viewport_px() >> 1);   // ShiftX's scroll point
-    u16 cam = x > centre ? static_cast<u16>(x - centre) : 0;
-    if (cam > maxCameraX) cam = maxCameraX;
+    const u16 cam    = CameraXFor(x);
     cameraX = cam;
 
     cexpr(PNES_FIXED_VIEWPORT) u16 maxSx = static_cast<u16>(video::viewport_px() - 16);
@@ -432,6 +442,12 @@ NI ACTORS void PlacePlayers() {
 }
 
 ACTORS void UpdateActors() {
+#ifdef TARGET_NES
+    if (introEase) {   // warm entry: play holds while the camera settles
+        EaseCamera();
+        return;
+    }
+#endif
     coinTaken = false;
     player1.Update();
 #ifdef PLAYER2_SUPPORTED
@@ -447,5 +463,44 @@ ACTORS void UpdateActors() {
     }
 #endif
 }
+
+#ifdef TARGET_NES
+// Moves the camera, the players' world places kept: their screen places follow.
+NI ACTORS void SetCamera(const u16 x, const u16 y) {
+    cameraX = x;
+    cameraY = y;
+    cexpr(PNES_FIXED_VIEWPORT) i16 maxSx = static_cast<i16>(video::viewport_px() - 16);
+    const i16 sx = static_cast<i16>((player1.actor.worldSpace.x >> 3) - x);
+    player1.actor.screen.x = static_cast<oam::oam_t>(sx < 0 ? 0 : (sx > maxSx ? maxSx : sx));
+    player1.actor.screen.y = ScreenY(&player1.actor);
+#ifdef PLAYER2_SUPPORTED
+    PlayerFollowCamera(&player2);
+    player2.actor.screen.y = ScreenY(&player2.actor);
+#endif
+}
+
+// The title's preview: the spawns, the camera on a metatile pair and a row,
+// which UL holds whole. Play eases it onto player 1 (EaseCamera).
+NI ACTORS void PreviewPlacePlayers() {
+    PlacePlayers();
+    SetCamera(static_cast<u16>(cameraX & ~31u), static_cast<u16>(cameraY & ~15u));
+}
+
+// Warm entry: the camera starts where the title framed it and glides onto player 1.
+bool introEase;
+constexpr u8 kEaseStep = 2;   // px a frame, each axis
+
+AI static u16 Toward(const u16 v, const u16 to) {
+    if (v < to) return to - v > kEaseStep ? static_cast<u16>(v + kEaseStep) : to;
+    return v - to > kEaseStep ? static_cast<u16>(v - kEaseStep) : to;
+}
+
+NI ACTORS void EaseCamera() {
+    const u16 tx = CameraXFor(player1.actor.worldSpace.x >> 3);
+    const u16 ty = CameraYTarget();
+    SetCamera(Toward(cameraX, tx), Toward(cameraY, ty));
+    introEase = cameraX != tx || cameraY != ty;
+}
+#endif
 
 }   // namespace demo::level

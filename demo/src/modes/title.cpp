@@ -120,6 +120,8 @@ namespace title {
     static void nmi_handler_drawPlayMode();
     static void nmi_handler_drawMenu();
     static void nmi_handler_menuReturn();
+    static void nmi_handler_enter();
+    static void PlaceStandingSpritesAt(u16 scroll);
     static void BuildPaletteFadePhases();
     static void nmi_handler_fadeToOptions();
     static void nmi_handler_lockOptions();
@@ -135,6 +137,7 @@ namespace title {
         enum NmiState : u8 {
             kIdle, kDrawPlayMode, kDrawMenu, kMenuReturn,                     // title bank
             kFadeToOptions, kLockOptions, kLockAnim, kLocked, kLockAnimReverse, kFadeFromOptions,   // options bank
+            kEnter,                                                           // options bank: room
         };
     }
     constexpr u8 kFirstOptionsNmi = kFadeToOptions;
@@ -142,7 +145,8 @@ namespace title {
     static constexpr void (*kTitleNmi[])() = { nmi_handler, nmi_handler_drawPlayMode, nmi_handler_drawMenu,
         nmi_handler_menuReturn };
     static constexpr void (*kOptionsNmi[])() = { nmi_handler_fadeToOptions, nmi_handler_lockOptions,
-        nmi_handler_lockAnim, nmi_handler_locked, nmi_handler_lockAnimReverse, nmi_handler_fadeFromOptions };
+        nmi_handler_lockAnim, nmi_handler_locked, nmi_handler_lockAnimReverse, nmi_handler_fadeFromOptions,
+        nmi_handler_enter };
 
 #ifdef TARGET_NES
     // Vblank by IRQ once rendering is on, timed by the IRQ itself (no PPUSTATUS).
@@ -256,6 +260,30 @@ namespace title {
 
     static u8 levelFade;   // nonzero: fading to the level, at this darkness next
     constexpr u8 kLevelFadeFrames = 4;
+
+    // PLAY without a fade (NES): the band slides off as the preview slides into
+    // place, then the level takes the frame over as it stands.
+    static bool seamless;       // this preview can be handed over
+    static bool entering;
+    static atomic bool entryDone;   // the frame on screen is the level's
+    static u8   entryPx;        // px slid so far
+    static u8   entryHud;       // steps of the level's HUD written
+    static u8   entrySelY;      // the selector's y when PLAY was pressed
+    static bool entryChainBand; // the menu band's split follows the HUD band's, this frame
+    static u8   entryBandLatch; // its latch, counted from the HUD band's row
+    // px a frame: fast until the HUD band shows, then slow, so it shows longer.
+    constexpr u8 kEntryStepFast = 4;
+    constexpr u8 kEntryStepSlow = 2;
+    constexpr i8 kHudSwitchSlack = 1;   // rows the HUD band's R3 switch is armed after its edge (measured)
+    constexpr u8 kHudSwitchDelay = 15;  // SpinWait: 30 cycles, from mid-line into hblank (measured)
+    constexpr u8 kHudFirstD      = 28;  // the first slide offset with the HUD band on screen: its switch
+                                        // row (32 - d + slack) must clear the IRQ's lead
+    constexpr u8 kEntryHudSteps = demo::level::kEntrySteps;
+    constexpr u16 kBandLast     = 232;   // lower, the band is its blank top row: dropped, the level's next row under it
+    constexpr i16 kStandingOff  = -64;   // a standing ntY that parks
+#ifdef PLAYER2_SUPPORTED
+    static bool p2Shown;        // the preview's player 2: hidden while singleplayer is picked
+#endif
 
     constexpr u8 kMenuBandRows = 6;
 
@@ -601,6 +629,9 @@ namespace title {
         palette::Set(13, titleScreenColours, 3);
         palette::Set(ppu::SPRITE_1 + 1, titleScreenColours, 3);
 
+#ifdef PLAYER2_SUPPORTED
+        p2Shown = true;
+#endif
         log("title::main: before DrawLevelPreview");
         DrawLevelPreview();
         log("title::main: after DrawLevelPreview");
@@ -656,6 +687,9 @@ namespace title {
         gen::gameOptions::Make();
         playModeActive = false;
         levelFade = 0;
+        entering = false;
+        entryDone = false;
+        entryChainBand = false;
 
         gen::title::TitleOptions::Draw();
         DrawTitleSelector();
@@ -677,7 +711,17 @@ namespace title {
             prevInputs = inputs;
             const u8 repeated = CanvasRepeat(inputs, pressed);
 
-            if (levelFade) {
+            if (entering) {
+#ifdef TARGET_NES
+                if (entryDone && entryHud >= kEntryHudSteps) {
+                    InColdBank(demo::level::PrepareWarmEntry);
+                    while (demo::level::warmReady) {}   // the next vblank is play's
+                    entering = false;
+                    gameMode = eGameModes::Level;
+                    return;
+                }
+#endif
+            } else if (levelFade) {
                 if (++fadeFrameCounter >= kLevelFadeFrames) {
                     fadeFrameCounter = 0;
                     if (levelFade > palette::kFadeSteps) {   // black has been shown
@@ -701,8 +745,17 @@ namespace title {
 #ifdef PLAYER2_SUPPORTED
                         demo::level::multiplayer = gen::gameOptions::gameOptions::option != 0;
 #endif
-                        levelFade = 1;   // fade out first; audio keeps ticking
-                        fadeFrameCounter = 0;
+                        if (seamless) {
+                            entering  = true;
+                            entryDone = false;
+                            entryPx   = 0;
+                            entryHud  = 0;
+                            entrySelY = OAMBuffer[kSelectorSlot].y;
+                            nmiState = kEnter;
+                        } else {
+                            levelFade = 1;   // fade out first; audio keeps ticking
+                            fadeFrameCounter = 0;
+                        }
                     } else switch (gen::title::TitleOptions::option) {
                         case NewGame:
                         case Continue:
@@ -735,6 +788,13 @@ namespace title {
                     playModeActive = false;
                     nmiState = kDrawMenu;
                 }
+#ifdef PLAYER2_SUPPORTED
+                // Player 2 stands in the preview unless singleplayer is the pick.
+                if (const bool p2 = !playModeActive || gen::gameOptions::gameOptions::option != 0; p2 != p2Shown) {
+                    p2Shown = p2;
+                    PlaceStandingSprites();
+                }
+#endif
             } else if (nmiState == kLocked && aboutPage) {
                 if (kAboutPages > 1 && (pressed & (input::LEFT | input::RIGHT))) {
                     const u8 cur  = aboutWant;
@@ -1143,7 +1203,8 @@ namespace title {
         mmc3::AcknowledgeScanlineIRQ();
 #ifdef TARGET_NES
         if (!splitArmed) {
-            if (irqVBlank) VBlankWork();
+            if (demo::level::warmReady) demo::level::WarmVBlankIrq();   // PLAY: play's chain from here
+            else if (irqVBlank) VBlankWork();
             return;
         }
         splitArmed = false;
@@ -1153,6 +1214,24 @@ namespace title {
 #endif
         ApplySplit();
     }
+
+#ifdef TARGET_NES
+    // PLAY's slide: under the HUD's rows, the level's tiles. Its own handler, as
+    // a test in ApplySplit's path would land the menu split late.
+    static void EntryBankIrq() {
+        mmc3::AcknowledgeScanlineIRQ();
+        tech::SpinWait(kHudSwitchDelay);   // into hblank: the edge row's line finishes in the HUD's tiles
+        mmc3::SwitchCHRBank(mmc3::chr3Control, animation::bank[1]);
+        pIRQ = irq_handler;
+        splitArmed = entryChainBand;   // the menu band's split next, else vblank
+        if (entryChainBand) {
+            entryChainBand = false;
+            mmc3::ScheduleScanlineIRQ(entryBandLatch, {0, 0});
+            return;
+        }
+        mmc3::ScheduleScanlineIRQ(vblankLatch, {0, video::viewport_py()});
+    }
+#endif
 
     static void ApplySplit() {
         if constexpr (kUiBankSplit) {
@@ -1194,6 +1273,55 @@ namespace title {
         }
     }
 
+
+    // PLAY: the band slides off in step with the preview, so the level's bottom
+    // edge stays on it. Once the HUD's text rows show, R3 is the HUD's at the top
+    // and the level's from the band's blank rows; the menu band's split follows.
+    OPTIONS static void nmi_handler_enter() {
+#ifdef TARGET_NES
+        if (entryHud < kEntryHudSteps) {
+            demo::level::entryStep = entryHud++;
+            InColdBank(demo::level::WriteEntryStep);
+        }
+
+        const u8  d0   = static_cast<u8>(PreviewScrollY());
+        const u8  k    = entryPx;
+        const u8  d    = static_cast<u8>(d0 - k);
+        const u16 top  = static_cast<u16>(SplitRow()) << 3;
+        const u16 band = static_cast<u16>(top + k);
+
+        if (!entryDone) {   // once done, OAMBuffer is play's to fill (PrepareWarmEntry)
+            PlaceStandingSpritesAt(d);
+            OAMBuffer[kSelectorSlot].y = band < kBandLast
+                ? static_cast<oam::oam_t>(entrySelY + (band - top)) : demo::ParkedSpriteY();
+            oam::RefreshSprites(OAMBuffer);
+        }
+
+        ppu::SetScroll({0, d});
+        BankPreviewTiles();
+        entryChainBand = false;
+        if (d < 32) {   // the HUD band shows: R3 the HUD's down to its bottom edge
+            const u16 hud = static_cast<u16>(32 - d + kHudSwitchSlack);
+            mmc3::SwitchCHRBank<mmc3::BankOf<blob::ui::__lma>()>(mmc3::chr3Control);   // R3: the HUD's
+            ArmSplitIRQForPixels(hud);
+            pIRQ = EntryBankIrq;
+            if (band < kBandLast) {   // counted as vblankLatch is: from the split's row
+                entryChainBand = true;
+                entryBandLatch = static_cast<u8>(band - SplitLatency() - hud);   // measured: one more than vblankLatch's sum
+                vblankLatch    = static_cast<u8>(kVBlankIrqRow - band);
+            }
+        } else if (band < kBandLast) {
+            ArmSplitIRQForPixels(band);
+        }
+
+        const u8 step = d > kHudFirstD ? kEntryStepFast : kEntryStepSlow;
+        if (k >= d0) entryDone = true;
+        else         entryPx = static_cast<u8>(d0 - k > step ? k + step : d0);
+#else
+        nmiState = kIdle;
+#endif
+    }
+
     TITLE static NI void DrawLevelPreview() {
         using namespace demo::level;
 
@@ -1201,33 +1329,50 @@ namespace title {
 
         constexpr u16 tyBase = kHudRows * 2;
         constexpr u8  kPreviewRows = 15 - kHudRows;   // metatile rows under the HUD on a 240px screen
+        u16 firstCol, firstRow;
+
+#ifdef TARGET_NES
+        // The level's first frame, drawn as play keeps it (a ring), so PLAY can
+        // hand it over as it stands. Not a ring shorter than a page: it would
+        // wrap through the HUD band. Those fade.
+        seamless = levelHeight >= kRingSlotsMax;
+        if (seamless) {
+            mmc3::CallInBlock<actor_tag>(PreviewPlacePlayers);
+            mmc3::CallInBlock<level_code_tag>(PreviewSeed);
+            mmc3::CallInBlock<stream_tag>(StreamPreview);
+            firstCol = static_cast<u16>(cameraX >> 4);
+            firstRow = static_cast<u16>(cameraY >> 4);
+        } else
+#endif
+        {
+            // Framed as the level will open: camera centred on player 1, whose feet
+            // sit two rows above the preview's bottom (the part the split shows).
+            cexpr(PNES_FIXED_VIEWPORT) u16 centre = static_cast<u16>(video::viewport_px() >> 1);
+            u16 cam = levelSpawn[0].x > centre ? static_cast<u16>(levelSpawn[0].x - centre) : 0;
+            if (cam > maxCameraX) cam = maxCameraX;
+            firstCol = static_cast<u16>(cam >> 4);
+            cexpr(PNES_FIXED_VIEWPORT) u16 wantMt   = static_cast<u16>((video::viewport_tx() + 1) >> 1);
+            const u16 colsWide = nColumns - firstCol < wantMt ? static_cast<u16>(nColumns - firstCol) : wantMt;
+
+            const u16 feetRow  = static_cast<u16>((levelSpawn[0].y + 16) >> 4);
+            firstRow = feetRow > kPreviewRows - 2 ? static_cast<u16>(feetRow - (kPreviewRows - 2)) : 0;
+            const u16 lastFirst = levelHeight > kPreviewRows ? static_cast<u16>(levelHeight - kPreviewRows) : 0;
+            if (firstRow > lastFirst) firstRow = lastFirst;
+
+            const u16 previewTileCols = static_cast<u16>(colsWide * 2);
+            const u8  previewRow      = static_cast<u8>(firstRow);
+            const u8  previewRows     = levelHeight < kPreviewRows ? levelHeight : kPreviewRows;   // a short level shows whole
+            const u16 col             = firstCol;
+            mmc3::CallInBlock<cold_tag>([col, previewTileCols, previewRow, previewRows] {
+                PopulateNameTableColumns(col, previewTileCols, previewRow, previewRows);
+            });
+        }
 
         CallLevelGraphics([] {
             ppu::WriteFromBufferToNameTable({static_cast<u16>(video::viewport_tx() - ::tech::nes_str::length(msg_mary)), 0}, SIZED_STR(msg_mary), 0);
         });
         constexpr u8 coinUI[] = {windows::ui + blob::ui::hud_coin, windows::ui + (blob::ui::font + 0), windows::ui + (blob::ui::font + 0)};
         ppu::WriteFromBufferToNameTable({static_cast<u16>(video::viewport_tx() - sizeof(coinUI)), 1}, SIZED_OBJ(coinUI), 0);
-
-        // Framed as the level will open: camera centred on player 1, whose feet
-        // sit two rows above the preview's bottom (the part the split shows).
-        cexpr(PNES_FIXED_VIEWPORT) u16 centre = static_cast<u16>(video::viewport_px() >> 1);
-        u16 cam = levelSpawn[0].x > centre ? static_cast<u16>(levelSpawn[0].x - centre) : 0;
-        if (cam > maxCameraX) cam = maxCameraX;
-        const u16 firstCol = static_cast<u16>(cam >> 4);
-        cexpr(PNES_FIXED_VIEWPORT) u16 wantMt   = static_cast<u16>((video::viewport_tx() + 1) >> 1);
-        const u16 colsWide = nColumns - firstCol < wantMt ? static_cast<u16>(nColumns - firstCol) : wantMt;
-
-        const u16 feetRow  = static_cast<u16>((levelSpawn[0].y + 16) >> 4);
-        u16 firstRow = feetRow > kPreviewRows - 2 ? static_cast<u16>(feetRow - (kPreviewRows - 2)) : 0;
-        const u16 lastFirst = levelHeight > kPreviewRows ? static_cast<u16>(levelHeight - kPreviewRows) : 0;
-        if (firstRow > lastFirst) firstRow = lastFirst;
-
-        const u16 previewTileCols = static_cast<u16>(colsWide * 2);
-        const u8  previewRow      = static_cast<u8>(firstRow);
-        const u8  previewRows     = levelHeight < kPreviewRows ? levelHeight : kPreviewRows;   // a short level shows whole
-        mmc3::CallInBlock<cold_tag>([firstCol, previewTileCols, previewRow, previewRows] {
-            PopulateNameTableColumns(firstCol, previewTileCols, previewRow, previewRows);
-        });
 
         CallLevelGraphics([] {
             oam::PopulateFromProvider(OAMBuffer, kPlayerOneSlot, oam::tile,
@@ -1241,13 +1386,21 @@ namespace title {
             palette::Set(5, BGColours + 5, 3);
         });
 
-        // Each player where its spawn falls in the drawn patch.
+        // Each player where its spawn falls in the drawn patch (the ring's: x as play's first frame).
         cexpr(PNES_FIXED_VIEWPORT) auto maxX = static_cast<i16>(video::viewport_px() - 16);
         for (u8 i = 0; i < 2; ++i) {
             const i16 x = static_cast<i16>(levelSpawn[i].x - (firstCol << 4));
             standingX[i]    = static_cast<oam::oam_t>(x < 0 ? 0 : (x > maxX ? maxX : x));
             standingNtY[i]  = static_cast<i16>(levelSpawn[i].y - (firstRow << 4) + tyBase * 8);
         }
+#ifdef TARGET_NES
+        if (seamless) {
+            standingX[0] = player1.actor.screen.x;
+#ifdef PLAYER2_SUPPORTED
+            standingX[1] = player2.actor.screen.x;   // pulled on-screen, as play's
+#endif
+        }
+#endif
         PlaceStandingX(kPlayerOneSlot, standingX[0], levelSpawnFlags[0] & kSpawnFaceLeft);
 #ifdef PLAYER2_SUPPORTED
         PlaceStandingX(kPlayerTwoSlot, standingX[1], levelSpawnFlags[1] & kSpawnFaceLeft);
@@ -1259,13 +1412,17 @@ namespace title {
         cexpr(TARGET_GBA) u16 spriteScroll = (!kUiOnOwnPanel && video::panel_ty(0) < 30)
             ? 0
             : PreviewScrollY();
-        cexpr(TARGET_GBA) auto screenY = [spriteScroll](const i16 ntY) {
+        PlaceStandingSpritesAt(spriteScroll);
+    }
+
+    static void PlaceStandingSpritesAt(const u16 spriteScroll) {
+        const auto screenY = [spriteScroll](const i16 ntY) {
             const i16 y = static_cast<i16>(ntY - static_cast<i16>(spriteScroll));
             return y < 0 ? demo::ParkedSpriteY() : static_cast<oam::oam_t>(y);
         };
         PlaceStandingY(kPlayerOneSlot, screenY(standingNtY[0]));
 #ifdef PLAYER2_SUPPORTED
-        PlaceStandingY(kPlayerTwoSlot, screenY(standingNtY[1]));
+        PlaceStandingY(kPlayerTwoSlot, p2Shown ? screenY(standingNtY[1]) : demo::ParkedSpriteY());
 #endif
     }
 

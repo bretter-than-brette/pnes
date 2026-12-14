@@ -2,6 +2,7 @@
 #include "collision_map.hpp"   // SlotCol: read the composited columns the window already built
 #include "../../graphics/metatiles.hpp"
 #include "../../graphics/animation.hpp"
+#include "../../graphics/windows.hpp"   // the title preview's HUD band
 #include "../../banks.hpp"     // ACTORS, LEVEL_CODE
 #include <pnes/mappers/mmc3.hpp>  // mmc3::CallInBlock
 #include <pnes/video.hpp>
@@ -260,6 +261,7 @@ namespace demo::level {
 
     // --- Vertical ring ---------------------------------------------------------
     u8 ringTop, ringTopSlot;
+    u8 ringColOff;
 
     AI static u8 RowOfSlotI(const u8 s) {
         const u8 d = s >= ringTopSlot ? static_cast<u8>(s - ringTopSlot)
@@ -277,7 +279,7 @@ namespace demo::level {
     // Ring metatile positions across: RingTiles() / 2 (NES 32).
 #ifdef TARGET_NES
     constexpr u16 kRingTilesMax = 64;
-    AI static u16 RingPos(const u16 m) { return static_cast<u16>(m & 31); }
+    AI static u16 RingPos(const u16 m) { return static_cast<u16>((m + ringColOff) & 31); }
 #else
 #ifdef PNES_FIXED_VIEWPORT
     // Exactly RingTiles(): the GBA's IWRAM has no room for the runtime cap.
@@ -285,7 +287,7 @@ namespace demo::level {
 #else
     constexpr u16 kRingTilesMax = 512;   // runtime viewports: ColMapWidth's cap
 #endif
-    AI static u16 RingPos(const u16 m) { return static_cast<u16>(m % (RingTiles() >> 1)); }
+    AI static u16 RingPos(const u16 m) { return static_cast<u16>((m + ringColOff) % (RingTiles() >> 1)); }
 #endif
     constexpr u8 kColRows   = static_cast<u8>(PageRows());   // a column covers the page
     constexpr u8 kColBlocks = static_cast<u8>((PageRows() + 3) >> 2);
@@ -624,14 +626,15 @@ namespace demo::level {
         unitReady = true;
     }
 
-    NI LEVEL_CODE void StreamSeed() {   // setup only: lives with the level code
+    NI LEVEL_CODE void StreamSeed(const u8 viewSlot) {   // setup only: lives with the level code
         const u8 S = RingSlots();
         const i16 v0 = static_cast<i16>(cameraY >> 4);
         const i16 v1 = static_cast<i16>((cameraY + PlayfieldPx() - 1) >> 4);
         i16 t = static_cast<i16>(v0 - ((S - (v1 - v0 + 1)) >> 1));   // spare slots either side of the view
         if (t > levelHeight - S) t = levelHeight - S;
         if (t < 0) t = 0;
-        u8 k = static_cast<u8>(t);
+        // t <= v0 < t + S, so the view's top row lands in viewSlot.
+        u8 k = viewSlot == kNotResident ? static_cast<u8>(t) : static_cast<u8>(viewSlot + S - (v0 - t));
         while (k >= S) k = static_cast<u8>(k - S);
         ringTop     = static_cast<u8>(t);
         ringTopSlot = k;
@@ -644,6 +647,74 @@ namespace demo::level {
     }
 
     bool StreamUnitReady() { return unitReady; }
+
+#ifdef TARGET_NES
+    // The title's ring preview (rendering off), framed by PreviewPlacePlayers:
+    // the camera's column at UL's left edge, its top row under the HUD band.
+    u8 previewBelow[40];
+
+    NI LEVEL_CODE void PreviewSeed() {
+        const u16 firstCol = static_cast<u16>(cameraX >> 4);
+        ringColOff = static_cast<u8>(-firstCol & 31);
+        ColMapSeedAt(firstCol);
+        StreamSeed(static_cast<u8>(kHudRows));
+    }
+
+    // UL's columns, as setup draws them. Then the HUD band over the slots above
+    // the view, blank as play's. The copies, under OPTIONS, blank: play rewrites
+    // them (StreamRestale).
+    NI STREAM void StreamPreview() {
+        const u16 firstCol = static_cast<u16>(cameraX >> 4);
+        constexpr u8 kCols = 16;
+        for (u8 i = 0; i < kCols; ++i) {
+            BuildCol(static_cast<u16>(firstCol + i));
+            unitReady = true;
+            UploadStreamUnit();
+        }
+        unitDone = false;   // counted here, not by Retire
+        drawnL = firstCol;
+        drawnR = static_cast<u16>(firstCol + kCols);
+
+        constexpr u8 kBlank = windows::ui + blob::ui::hud_whitespace;
+        for (u8 y = 0; y < kHudRows * 2; ++y)
+            ppu::WriteRepeatedToNameTable(NtAddr(0, y), kBlank, 32, 0);
+        constexpr u8 kCopyRows[] = {0, 1, 28, 29};
+        for (const u8 r : kCopyRows)
+            ppu::WriteRepeatedToNameTable(NtAddr(0, static_cast<u16>(PageRows() + r)), kBlank, 32, 0);
+
+        // The row under the view, which the title's slide shows under the band.
+        const u16 next = static_cast<u16>((cameraY + PlayfieldPx()) >> 4);
+        const u8  row  = static_cast<u8>(next < levelHeight ? next : levelHeight - 1);
+        for (u8 c = 0; c < kCols; c += 2) {
+            const u8* l = WindowColumn(static_cast<u16>(firstCol + c));
+            const u8* r = WindowColumn(static_cast<u16>(firstCol + c + 1));
+            u8* t = previewBelow + c * 2;
+            t[0] = Metatiles_UL[l[row]]; t[1] = Metatiles_BL[l[row]];
+            t[2] = Metatiles_UL[r[row]]; t[3] = Metatiles_BL[r[row]];
+            previewBelow[32 + (c >> 1)] = static_cast<u8>(Pal(l[row]) | Pal(r[row]) << 2 | 0xF0);
+        }
+        for (u8 x = 0; x < 32; x += 4) {
+            ppu::WriteSingleToAttributeTable(AtAddr(x, 0), 0xff);
+            ppu::WriteSingleToAttributeTable(AtAddr(x, PageRows()), 0xff);
+            ppu::WriteSingleToAttributeTable(AtAddr(x, static_cast<u16>(PageRows() + 28)), 0xff);
+        }
+    }
+
+    // Slots something else drew over (the title's HUD band), and the copies.
+    NI COLD void StreamRestale(const u8 slots) {
+        const u8 S = RingSlots();
+        for (u8 s = 0; s < slots && s < S; ++s) MarkSlot(s);
+        if (HasCopy(0))     MarkEntry(S);
+        if (HasCopy(S - 1)) MarkEntry(static_cast<u8>(S + 1));
+    }
+
+    NI LEVEL_CODE bool StreamIdle() {
+        if (unitReady) return false;
+        for (const bool p : pend) if (p) return false;
+        const u16 dl = DrawLeft();
+        return drawnL <= dl && drawnR >= static_cast<u16>(dl + DrawWidth());
+    }
+#endif
 
     // --- Upload (vblank, or setup with rendering off) -------------------------
     FIXED void UploadStreamUnit() {
@@ -719,9 +790,9 @@ namespace demo::level {
         const u8 v = AttrValueI(WindowColumn(pm), WindowColumn(static_cast<u16>(pm + 1)), rt, rb);
         const u16 y = static_cast<u16>(b * 4 + CopyRows(copy));
 #ifdef TARGET_NES
-        return { AtAddr(static_cast<u16>(pm * 2), y), v };
+        return { AtAddr(static_cast<u16>(RingPos(pm) * 2), y), v };
 #else
-        return { { static_cast<u16>(pm * 2), y }, v };
+        return { { static_cast<u16>(RingPos(pm) * 2), y }, v };
 #endif
     }
 }

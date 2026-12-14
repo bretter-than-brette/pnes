@@ -74,6 +74,9 @@ namespace demo::level {
 
     // Resident rows [ringTop, ringTop + RingSlots()); ringTopSlot is ringTop's slot.
     extern u8 ringTop, ringTopSlot;
+    // Metatile column m sits at ring position m + ringColOff. Even, so attribute
+    // pairs hold; the title sets it so its preview is the level's ring as drawn.
+    extern u8 ringColOff;
     constexpr u8 kNotResident = 0xFF;
     AI inline u8 RingSlotOf(const u8 row) {
         const u8 d = static_cast<u8>(row - ringTop);
@@ -135,7 +138,12 @@ namespace demo::level {
     // Streaming: once a frame, after the camera and the collision window move,
     // StreamFrame builds one unit -- a ring row across the draw window, or a
     // metatile column down the ring -- and the vblank IRQ uploads it whole.
-    void StreamSeed();        // setup: places the ring around the camera
+    void StreamSeed(u8 viewSlot = kNotResident);   // setup: places the ring around the camera; viewSlot: the view's top row's slot
+    void PreviewSeed();                            // the title's ring preview: the ring placed at the camera
+    void StreamPreview();                          // NES, rendering off: then UL drawn, the HUD band blank
+    void StreamRestale(u8 slots);                  // slots [0, slots) and the copies rewrite
+    bool StreamIdle();                             // nothing pending and the draw window whole
+    extern u8 previewBelow[40];                    // NES: the row under the preview's view, tiles then attributes
     void StreamFrame();       // stream bank: retires the last unit, builds the next
     void UploadStreamUnit();  // vblank, or setup with rendering off: writes a built unit
     bool StreamUnitReady();   // a unit is built and not yet uploaded
