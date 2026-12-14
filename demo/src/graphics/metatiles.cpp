@@ -28,8 +28,12 @@ constexpr u8 mudLeft      = windows::staticLevelTiles + blob::staticLevelTiles::
 constexpr u8 mudRight     = windows::staticLevelTiles + blob::staticLevelTiles::mud_right;
 constexpr u8 mudUL        = windows::staticLevelTiles + blob::staticLevelTiles::mud_UL;
 constexpr u8 mudUR        = windows::staticLevelTiles + blob::staticLevelTiles::mud_UR;
+constexpr u8 mudBottom    = windows::staticLevelTiles + blob::staticLevelTiles::mud_bottom;
+constexpr u8 mudBL        = windows::staticLevelTiles + blob::staticLevelTiles::mud_BL;
+constexpr u8 mudBR        = windows::staticLevelTiles + blob::staticLevelTiles::mud_BR;
 constexpr u8 templeGround = windows::staticLevelTiles + blob::staticLevelTiles::temple_ground;
 constexpr u8 bridge       = windows::staticLevelTiles + blob::staticLevelTiles::bridge;
+constexpr u8 pit          = windows::staticLevelTiles + blob::staticLevelTiles::pit;
 
 constexpr u8 MetatilesSrc[256 * 5] = {
     air, air, air, air,        (MetatileCollision::None    | 0b00),   // $00 (air)
@@ -40,22 +44,22 @@ constexpr u8 MetatilesSrc[256 * 5] = {
     MT_SPLIT(treeLeaves),      (MetatileCollision::None    | 0b00),   // $05 (tree leaves, decal)
     MT_SPLIT(bush),            (MetatileCollision::None    | 0b00),   // $06 (bush, decal)
     MT_SPLIT(flowers),         (MetatileCollision::None    | 0b00),   // $07 (flowers, decal)
-    MT_SPLIT(mudTop),          (MetatileCollision::Solid   | 0b00),   // $08 (mud top)
+    mudTop, mudTop + 1, mud + 2, mud + 3, (MetatileCollision::Solid | 0b00), // $08 (mud top)
     MT_SPLIT(templeGround),    (MetatileCollision::Solid   | 0b00),   // $09 (temple ground)
     MT_SPLIT(mud),             (MetatileCollision::Solid   | 0b00),   // $0a (mud)
     bridge, bridge + 1, air, air, (MetatileCollision::Platform | 0b00), // $0b (bridge, one-way)
     mudLeft, mud + 1, mudLeft + 1, mud + 3, (MetatileCollision::Solid | 0b00), // $0c (mud left)
     mud, mudRight, mud + 2, mudRight + 1, (MetatileCollision::Solid | 0b00), // $0d (mud right)
-    MT_SPLIT(mudUL),           (MetatileCollision::Solid   | 0b00),   // $0e (mud UL)
-    MT_SPLIT(mudUR),           (MetatileCollision::Solid   | 0b00),   // $0f (mud UR)
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $10
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $11
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $12
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $13
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $14
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $15
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $16
-    0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $17
+    mudUL, mudTop + 1, mudLeft + 1, mud + 3, (MetatileCollision::Solid | 0b00), // $0e (mud UL)
+    mudTop, mudUR, mud + 2, mudRight + 1, (MetatileCollision::Solid | 0b00),   // $0f (mud UR)
+    mud, mud + 1, mudBottom, mudBottom + 1, (MetatileCollision::Solid | 0b00), // $10 (mud bottom)
+    mudLeft, mud + 1, mudBL, mudBottom + 1, (MetatileCollision::Solid | 0b00), // $11 (mud BL)
+    mud, mudRight, mudBottom, mudBR, (MetatileCollision::Solid | 0b00),        // $12 (mud BR)
+    mudBR, mud + 1, mud + 2, mud + 3, (MetatileCollision::Solid | 0b00),   // $13 (mud inner, BR in UL)
+    mud, mudBL, mud + 2, mud + 3, (MetatileCollision::Solid | 0b00),       // $14 (mud inner, BL in UR)
+    mud, mud + 1, mudUR, mud + 3, (MetatileCollision::Solid | 0b00),       // $15 (mud inner, UR in BL)
+    mud, mud + 1, mud + 2, mudUL, (MetatileCollision::Solid | 0b00),       // $16 (mud inner, UL in BR)
+    air, air, pit, pit,        (MetatileCollision::None    | 0b00),   // $17 (void pit, visual only)
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $18
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $19
     0x00, 0x00, 0x00, 0x00,    (MetatileCollision::None    | 0b00),   // $1a
