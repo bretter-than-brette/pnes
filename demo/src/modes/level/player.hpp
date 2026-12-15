@@ -49,12 +49,12 @@ constexpr u8  kRunRetainPAL     { PalFrames(kRunRetainBase) };
 constexpr u8  kRunRetain30FPS   { Fps30Frames(kRunRetainBase) };
 constexpr u8  kRunRetain25FPS   { Fps30Frames(kRunRetainPAL) };
 
-constexpr i8  kClimbSpeedBase   = 8;     // 1 px/frame up or down a climbable
+constexpr i8  kClimbSpeedBase   = 11;    // 1.375 px/frame up or down a climbable
 constexpr i8  kClimbSpeedPAL    { PalSpeed(kClimbSpeedBase) };
 constexpr i8  kClimbSpeed30FPS  { Fps30Speed(kClimbSpeedBase) };
 constexpr i8  kClimbSpeed25FPS  { Fps30Speed(kClimbSpeedPAL) };
 
-constexpr u8  kClimbLetGoBase   = 20;    // frames held outward at a climbable's edge to let go
+constexpr u8  kClimbLetGoBase   = 14;    // frames held outward at a climbable's edge to let go
 constexpr u8  kClimbLetGoPAL    { PalFrames(kClimbLetGoBase) };
 constexpr u8  kClimbLetGo30FPS  { Fps30Frames(kClimbLetGoBase) };
 constexpr u8  kClimbLetGo25FPS  { Fps30Frames(kClimbLetGoPAL) };
