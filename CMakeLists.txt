@@ -563,7 +563,16 @@ if(TARGET_PLATFORM STREQUAL "nes")
                 ${FAMISTUDIO_DIR}/NoteTables/famistudio_note_table_pal_msb.bin)
     endif()
 
-    find_program(CA65 ca65 HINTS "${CC65_DIR}/bin" "C:/cc65/bin" REQUIRED)
+    # CC65_DIR, when set, is the only place ca65 is taken from (beats PATH).
+    if(CC65_DIR)
+        unset(CA65 CACHE)
+        find_program(CA65 ca65 PATHS "${CC65_DIR}/bin" NO_DEFAULT_PATH)
+        if(NOT CA65)
+            message(FATAL_ERROR "CC65_DIR is \"${CC65_DIR}\" but ${CC65_DIR}/bin has no ca65.")
+        endif()
+    else()
+        find_program(CA65 ca65 HINTS "C:/cc65/bin" REQUIRED)
+    endif()
     get_filename_component(LLVM_MOS_BIN ${CMAKE_C_COMPILER} DIRECTORY)
     find_program(LLVM_READELF llvm-readelf
         HINTS "${LLVM_MOS_BIN}" NO_DEFAULT_PATH REQUIRED)

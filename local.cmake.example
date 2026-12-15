@@ -22,24 +22,12 @@ set(ORIENTATION "LANDSCAPE")
 # 6502 cross-compiler.
 set(LLVM_MOS_SDK "C:/llvm-mos" CACHE PATH "" FORCE)
 
-# Path to your Android NDK root (the directory holding build/cmake/). Only
-# needed for the android-* presets, and only if ANDROID_NDK_HOME isn't set and
-# no NDK sits under $ANDROID_HOME/ndk/. docker compose run --rm build-android
-# needs none of this.
-# set(ANDROID_NDK "/opt/android-ndk" CACHE PATH "" FORCE)
-
 # Path to your cc65 install (the directory that contains bin/ca65). Used by
-# the NES build to assemble the FamiStudio sound engine. Only required if
-# ca65 is not already on PATH.
-set(CC65_DIR "C:/cc65" CACHE PATH "" FORCE)
-
-# Alternative nametable wiring (NES2.0 flags 6, bit 3 -- the "four-screen"
-# bit): set this if your board supplies its own nametable memory/routing
-# instead of the console's default 2-way CIRAM mirror (e.g. a TVROM-style
-# board with an extra VRAM chip). Any non-zero value works -- only its
-# non-zero-ness reaches the header; the number itself is not a hardware
-# quantity. Optional -- CMakeLists.txt leaves the bit clear if left unset.
-# set(ALTERNATIVE_NAMETABLE 1)
+# the NES build to assemble the FamiStudio sound engine. Optional -- when set,
+# ${CC65_DIR}/bin is the ONLY place ca65 is looked for, taking priority over
+# any ca65 on your system PATH (configure fails if it isn't there). Leave it
+# unset to use the ca65 on PATH.
+# set(CC65_DIR "C:/cc65" CACHE PATH "" FORCE)
 
 # Save-file support: whether this board carries BATTERY-BACKED save memory
 # (PRG-NVRAM at $6000-$7FFF on MMC3). Set it and three things follow from this
@@ -48,7 +36,7 @@ set(CC65_DIR "C:/cc65" CACHE PATH "" FORCE)
 # `#ifdef SAVE_FILE` takes its saving arm.
 #
 # Only its EXISTENCE reaches the code, not its value -- but unlike
-# ALTERNATIVE_NAMETABLE above, CMakeLists.txt gates this on truthiness rather
+# ALTERNATIVE_NAMETABLE below, CMakeLists.txt gates this on truthiness rather
 # than on being set, so `set(SAVE_FILE 0)` turns saving OFF exactly as leaving
 # the line out does. That is deliberate: the consumers test it with #ifdef, so
 # a define that existed with the value 0 would read as "saving is on".
@@ -79,18 +67,6 @@ set(TOPLEVEL_LD "${CMAKE_SOURCE_DIR}/demo/link.ld" CACHE FILEPATH "" FORCE)
 # crash with no diagnostic.
 set(PNES_AUDIO_SECTION ".prg_rom_audio" CACHE STRING "" FORCE)
 
-# GBA audio driver: the name of a file in src/gba/audio/ (today: maxmod).
-# Compulsory, like PNES_AUDIO_SECTION -- the library picks no engine for you.
-set(PNES_GBA_AUDIO_DRIVER "maxmod" CACHE STRING "" FORCE)
-# The maxmod driver's config header, the GBA counterpart of famistudio_config.s.
-set(MAXMOD_CONFIG "${CMAKE_SOURCE_DIR}/demo/maxmod_config.hpp" CACHE FILEPATH "" FORCE)
-
-# DS audio driver: the name of a file in src/nds/audio/ (today: maxmod).
-# Compulsory, like the GBA's.
-set(PNES_NDS_AUDIO_DRIVER "maxmod" CACHE STRING "" FORCE)
-# The DS maxmod driver's config header (stream rate, track table, soundbank).
-set(MAXMOD_NDS_CONFIG "${CMAKE_SOURCE_DIR}/demo/maxmod_nds_config.hpp" CACHE FILEPATH "" FORCE)
-
 # ELF section the UI toolkit (src/all/extras/ui/*.cpp) is placed into.
 # Compulsory, like audio's above -- there is no default, because a guessed
 # section would place this module wherever the library guessed with no
@@ -101,6 +77,20 @@ set(MAXMOD_NDS_CONFIG "${CMAKE_SOURCE_DIR}/demo/maxmod_nds_config.hpp" CACHE FIL
 # script must route the name into a MEMORY region, and the section must be
 # reachable from wherever UI code is called.
 set(PNES_UI_SECTION ".prg_rom_cold" CACHE STRING "" FORCE)
+
+# ELF section the video module (src/nes/video.cpp) is placed into. OPTIONAL and
+# unset by default, unlike audio's: leave it out and video is inlined into its
+# callers, which is both smaller overall and what LTO does anyway.
+#
+# Setting it moves video's out-of-line code into the named section and gives up
+# that inlining. Your linker script must define a MEMORY region and rule for the
+# name, and the section must be reachable from wherever video is called --
+# nothing checks that, and a wrong answer is a crash with no diagnostic.
+#
+# The functions an interrupt handler can reach are pinned inline regardless and
+# never move; see src/nes/video.cpp.
+#
+# set(PNES_VIDEO_SECTION ".prg_rom_video" CACHE STRING "" FORCE)
 
 # ELF sections uitk-generated UI code/data is placed into, plus any other
 # CREATE_SEGMENT_KEYWORD-built placement macro your own banks.hpp hands out.
@@ -135,16 +125,28 @@ set(TITLE ".prg_rom_title" CACHE STRING "" FORCE)
 # fed in from here instead, same as TITLE.
 set(SYSMEM ".sysmem" CACHE STRING "" FORCE)
 
-# ELF section the video module (src/nes/video.cpp) is placed into. OPTIONAL and
-# unset by default, unlike audio's: leave it out and video is inlined into its
-# callers, which is both smaller overall and what LTO does anyway.
-#
-# Setting it moves video's out-of-line code into the named section and gives up
-# that inlining. Your linker script must define a MEMORY region and rule for the
-# name, and the section must be reachable from wherever video is called --
-# nothing checks that, and a wrong answer is a crash with no diagnostic.
-#
-# The functions an interrupt handler can reach are pinned inline regardless and
-# never move; see src/nes/video.cpp.
-#
-# set(PNES_VIDEO_SECTION ".prg_rom_video" CACHE STRING "" FORCE)
+# Alternative nametable wiring (NES2.0 flags 6, bit 3 -- the "four-screen"
+# bit): set this if your board supplies its own nametable memory/routing
+# instead of the console's default 2-way CIRAM mirror (e.g. a TVROM-style
+# board with an extra VRAM chip). Any non-zero value works -- only its
+# non-zero-ness reaches the header; the number itself is not a hardware
+# quantity. Optional -- CMakeLists.txt leaves the bit clear if left unset.
+# set(ALTERNATIVE_NAMETABLE 1)
+
+# GBA audio driver: the name of a file in src/gba/audio/ (today: maxmod).
+# Compulsory, like PNES_AUDIO_SECTION -- the library picks no engine for you.
+set(PNES_GBA_AUDIO_DRIVER "maxmod" CACHE STRING "" FORCE)
+# The maxmod driver's config header, the GBA counterpart of famistudio_config.s.
+set(MAXMOD_CONFIG "${CMAKE_SOURCE_DIR}/demo/maxmod_config.hpp" CACHE FILEPATH "" FORCE)
+
+# DS audio driver: the name of a file in src/nds/audio/ (today: maxmod).
+# Compulsory, like the GBA's.
+set(PNES_NDS_AUDIO_DRIVER "maxmod" CACHE STRING "" FORCE)
+# The DS maxmod driver's config header (stream rate, track table, soundbank).
+set(MAXMOD_NDS_CONFIG "${CMAKE_SOURCE_DIR}/demo/maxmod_nds_config.hpp" CACHE FILEPATH "" FORCE)
+
+# Path to your Android NDK root (the directory holding build/cmake/). Only
+# needed for the android-* presets, and only if ANDROID_NDK_HOME isn't set and
+# no NDK sits under $ANDROID_HOME/ndk/. docker compose run --rm build-android
+# needs none of this.
+# set(ANDROID_NDK "/opt/android-ndk" CACHE PATH "" FORCE)
