@@ -8,6 +8,7 @@ struct level_code_tag {};
 struct cold_tag  {};
 struct title_tag {};
 struct options_tag {};
+struct about_tag {};
 struct actor_tag {};
 struct stream_tag {};
 struct ring_tag {};
@@ -46,6 +47,10 @@ template <> struct mmc3::bank_layout<title_tag> {
 
 template <> struct mmc3::bank_layout<options_tag> {
     static constexpr mmc3::section_t section() { return { 0x00098000u, 0x2000u }; }
+};
+
+template <> struct mmc3::bank_layout<about_tag> {
+    static constexpr mmc3::section_t section() { return { 0x000e8000u, 0x2000u }; }
 };
 
 template <> struct mmc3::bank_layout<actor_tag> {
@@ -89,6 +94,9 @@ template <> struct mmc3::bank_layout<cols_tag> {
 #define TITLE_DATA CREATE_SEGMENT_KEYWORD("")
 #ifndef OPTIONS
 #define OPTIONS CREATE_SEGMENT_KEYWORD("")
+#endif
+#ifndef ABOUT
+#define ABOUT CREATE_SEGMENT_KEYWORD("")
 #endif
 #endif
 

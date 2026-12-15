@@ -753,7 +753,9 @@ FAMISTUDIO_CFG_SFX_STREAMS, so the two cannot disagree.")
             "TITLE_DATA=CREATE_SEGMENT_KEYWORD(\"${TITLE}.rodata\")"
             "SYSMEM=CREATE_SEGMENT_KEYWORD(\"${SYSMEM}\")"
             "OPTIONS=CREATE_SEGMENT_KEYWORD(\".prg_rom_options\")"
-            "OPTIONS_DATA=CREATE_SEGMENT_KEYWORD(\".prg_rom_options.rodata\")")
+            "OPTIONS_DATA=CREATE_SEGMENT_KEYWORD(\".prg_rom_options.rodata\")"
+            "ABOUT=CREATE_SEGMENT_KEYWORD(\".prg_rom_about\")"
+            "ABOUT_DATA=CREATE_SEGMENT_KEYWORD(\".prg_rom_about.rodata\")")
     list(TRANSFORM DEMO_PLACEMENT_DEFINES PREPEND "-D" OUTPUT_VARIABLE DEMO_PLACEMENT_FLAGS)
 
     file(GLOB_RECURSE DEMO_C_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/demo/*.cpp)

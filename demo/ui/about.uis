@@ -1,8 +1,8 @@
 {
     "bss_prefix": "SYSMEM",
     "charmap": "generic",
-    "data_prefix": "OPTIONS_DATA",
-    "linker_prefix": "OPTIONS",
+    "data_prefix": "ABOUT_DATA",
+    "linker_prefix": "ABOUT",
     "nodes": [
         {
             "align": 1,

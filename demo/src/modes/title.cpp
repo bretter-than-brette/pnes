@@ -37,7 +37,9 @@ namespace title {
     static atomic bool playModeActive = false;
     static atomic bool optionsLocked = false;
 
-    static void (*pOptionsPass)(u8) = gen::options::videoCanvas::Pass;
+    // Which canvas has focus. A flag, not a Pass pointer: taking a Pass's
+    // address would emit an untagged copy in the resident bank.
+    static bool audioCanvasSelected = false;
 
     static atomic bool canvasEntered = false;
 
@@ -382,7 +384,7 @@ namespace title {
     }
 
     static bool AudioCanvasSelected() {
-        return pOptionsPass == gen::options::audioCanvas::Pass;
+        return audioCanvasSelected;
     }
 
     static Rect SelectedCanvasRect() {
@@ -449,7 +451,7 @@ namespace title {
         return false;
     }
 
-    static void SpendCanvasInput() {
+    OPTIONS static void SpendCanvasInput() {
         const u8 payload = canvasInput;
         if (!payload) return;
         canvasInput = 0;
@@ -459,7 +461,8 @@ namespace title {
         u8 buttonsBefore[kButtonStateBytes];
         ReadButtonState(buttonsBefore);
 
-        pOptionsPass(payload);
+        if (audioCanvasSelected) gen::options::audioCanvas::Pass(payload);
+        else                     gen::options::videoCanvas::Pass(payload);
 
         if (ButtonStateChanged(buttonsBefore)) ui::impl::PostSfx(sfx::toggle);
 #if TARGET_GC
@@ -483,9 +486,9 @@ namespace title {
                  static_cast<u16>((clickY + y) >> 3) };
     }
 
-    static void EnterCanvasFromClick(void (* const pass)(u8)) {
-        const bool switched = pOptionsPass != pass;
-        pOptionsPass = pass;
+    static void EnterCanvasFromClick(const bool audio) {
+        const bool switched = audioCanvasSelected != audio;
+        audioCanvasSelected = audio;
         if (switched || !canvasEntered) {
             canvasEntered = true;
             SelectFocusedComponent();
@@ -506,9 +509,9 @@ namespace title {
         ReadButtonState(buttonsBefore);
 
         if (gen::options::videoCanvas::PassClick(at)) {
-            EnterCanvasFromClick(gen::options::videoCanvas::Pass);
+            EnterCanvasFromClick(false);
         } else if (gen::options::audioCanvas::PassClick(at)) {
-            EnterCanvasFromClick(gen::options::audioCanvas::Pass);
+            EnterCanvasFromClick(true);
         }
 
         if (ButtonStateChanged(buttonsBefore)) ui::impl::PostSfx(sfx::toggle);
@@ -534,12 +537,16 @@ namespace title {
                                           static_cast<u8>(kMenuNT), 0);
     }
 
-    // ABOUT's page; OPTIONS so the code shares a bank with the scene's text.
+    // ABOUT's page, in the scene's own bank beside its text.
     // Boxes per target and page come from about_pages.hpp (generate_about.py).
-    OPTIONS NI static void DrawAboutPage(const u8 page) {
+    ABOUT NI static void DrawAboutPageInBank(const u8 page) {
         if (page != aboutShown) about_pages::Erase(aboutShown);
         about_pages::Draw(page);
         aboutShown = page;
+    }
+
+    static void DrawAboutPage(const u8 page) {
+        mmc3::CallInBlock<about_tag>([page] { DrawAboutPageInBank(page); });
     }
 
     static void BankPreviewTiles() {
@@ -679,7 +686,7 @@ namespace title {
         gen::about::Make();
         if constexpr (!kUiOnOwnPanel) {
             DrawOptionsPanel();
-            mmc3::CallInBlock<options_tag>([] { DrawAboutPage(0); });
+            DrawAboutPage(0);
         }
 
         InitTitleScreen();
@@ -831,11 +838,9 @@ namespace title {
                 if (clickPosted) {
                 } else if (!canvasEntered) {
                     if (pressed & (input::LEFT | input::RIGHT)) {
-                        void (* const want)(u8) = (pressed & input::LEFT)
-                                                      ? gen::options::videoCanvas::Pass
-                                                      : gen::options::audioCanvas::Pass;
-                        if (want != pOptionsPass) {
-                            pOptionsPass = want;
+                        const bool want = !(pressed & input::LEFT);
+                        if (want != audioCanvasSelected) {
+                            audioCanvasSelected = want;
                             ui::impl::PostSfx(sfx::selectnext);
                             PlaceOptionsCorners();
                         }
@@ -1100,7 +1105,7 @@ namespace title {
 
         if constexpr (kUiOnOwnPanel) {
             ClearUiBand();
-            if (aboutPage) DrawAboutPage(0);   // already in the options bank
+            if (aboutPage) DrawAboutPage(0);
             else           DrawOptionsPanel();
         } else if (aboutPage && aboutShown != 0) {
             DrawAboutPage(0);   // left on a later page last time; the screen is still black

@@ -9,6 +9,8 @@
 #include "../../actor/animator.hpp"
 #include "../../types.hpp"
 #include "../../../ui/impl/sounds.hpp"
+#include "../../graphics/charmaps.hpp"
+#include <pnes/extras/bcd.hpp>
 #include <pnes/logger.hpp>
 #include <pnes/input.hpp>
 
@@ -115,12 +117,21 @@ ACTORS static void PushCoinVRAM(const CoinPick& pick) {
 
 // One coin a frame across both players: a second waits a frame, halving the burst.
 static bool coinTaken;
+static u8 coins;   // the HUD's count, 00-99, wrapping
+
+NI ACTORS static void CountCoin() {
+    if (++coins > 99) coins = 0;
+    u8 digits[bcd_tiles<u8> + 1];
+    bcd<charmap_generic>(coins, digits);
+    HudCoinsPush(digits[0], digits[1]);
+}
 
 ACTORS static void CollectCoinsFor(const u8 who) {
     if (coinTaken) return;
     if (CollectCoinsInCells(who)) {
         coinTaken = true;
         PushCoinVRAM(coinPick);
+        CountCoin();
 #ifdef TARGET_NES   // NES-only effect for now: off-NES tables have no coin sample yet
         ui::impl::PostSfx(sfx::coin);
 #endif
@@ -277,7 +288,9 @@ ACTORS void Player::Update() {
     const bool right    = port & input::RIGHT;
     const i8   dir      = (right && !left) ? 1 : ((left && !right) ? -1 : 0);
 
-    if (grounded && dir != 0) self->horizontalFacingDir = dir < 0;
+    // Facing turns only on the ground, and not on the jump frame (SMB1 fast accel).
+    const bool jumping = CanJump(grounded) && (port & ~lastPort & input::A);
+    if (grounded && !jumping && dir != 0) self->horizontalFacingDir = dir < 0;
 
     const i8 vx0 = self->moveForce.x;
     i8       vx  = vx0;
@@ -293,8 +306,12 @@ ACTORS void Player::Update() {
         const bool sameDir = vx == 0 || (vx > 0) == (dir > 0);
         if (!sameDir)
             xForce += dirForce(grounded ? Skid() : AirTurn());
-        else if (Abs(vx) < maxSpeed)
-            xForce += dirForce(grounded ? (runTimer ? RunAccel() : WalkAccel()) : AirAccel());
+        else if (Abs(vx) < maxSpeed) {
+            i16 accel = grounded ? (runTimer ? RunAccel() : WalkAccel()) : AirAccel();
+            // Accelerating away from where we face doubles it: SMB1's fast accel.
+            if (self->horizontalFacingDir != (dir < 0)) accel = static_cast<i16>(accel * 2);
+            xForce += dirForce(accel);
+        }
         else if (Abs(vx) > maxSpeed && grounded)
             xForce += dir > 0 ? -Friction() : Friction();
     } else if (grounded && vx != 0) {
@@ -310,7 +327,7 @@ ACTORS void Player::Update() {
     }
     self->moveForce.x = vx;
 
-    if (CanJump(grounded) && (port & ~lastPort & input::A)) {
+    if (jumping) {
         self->moveForce.y = static_cast<i8>(-(Abs(vx) > MaxWalk() ? RunJumpInit() : JumpInit()));
         yForce = 0;
         grounded = false;
@@ -430,6 +447,7 @@ ACTORS static void UpdateCameraY() {
 
 // Players to the level's spawns; the camera centres on player 1 as far as the level allows.
 NI ACTORS void PlacePlayers() {
+    coins = 0;   // title draws the HUD's 00
     const u16 x      = levelSpawn[0].x;
     const u16 cam    = CameraXFor(x);
     cameraX = cam;

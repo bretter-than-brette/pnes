@@ -209,6 +209,24 @@ namespace demo::level {
     // Coin writes go up once, after the vblank's stream unit: a unit is built
     // from the collision window, which already holds the reveal.
     static void CoinVRAMReset() { CoinVRAMLen = 0; CoinAttrLen = 0; }
+
+    // The HUD's coin digits: latest wins, written with a coin's writes.
+    static u16 HudCoinsAddr;
+    static u8  HudCoins[2];
+    static bool HudCoinsDirty;
+
+    // The coin row DrawHud writes: icon, then the two digits, at the right edge.
+    static vec2<u16> HudCoinsPos() {
+        return {.x = static_cast<u16>(HudRightTx() - 3), .y = static_cast<u16>(HudTileRow() + 1)};
+    }
+
+    ACTORS void HudCoinsPush(const u8 tens, const u8 ones) {
+        const vec2<u16> pos = HudCoinsPos();
+        HudCoinsAddr = ppu::CartesianToAddress({static_cast<u16>(pos.x + 1), pos.y});   // past the icon
+        HudCoins[0]  = tens;
+        HudCoins[1]  = ones;
+        HudCoinsDirty = true;   // last: vblank may read it any time
+    }
     static bool suppressNmiScroll;
 
     ACTORS void CoinVRAMPush(const u16 address, const u8 v0, const u8 v1) {
@@ -259,6 +277,7 @@ namespace demo::level {
 
     static u8 fadeIn;      // darkness still to lift
     static u8 fadeTick;
+    constexpr u8 kFadeFrames = 4;   // frames per fade step; a power of two
     static u8 pauseFade;   // nonzero: fading out to pause, at this darkness next
     static bool resuming;  // fading back in from pause: play holds still
 
@@ -334,7 +353,8 @@ namespace demo::level {
             );
         });
         constexpr u8 coinUI[] = {windows::ui + blob::ui::hud_coin, windows::ui + (blob::ui::font + 0), windows::ui + (blob::ui::font + 0)};
-        ppu::WriteFromBufferToNameTable({.x = static_cast<u16>(HudRightTx() - sizeof(coinUI)), .y = static_cast<u16>(HudTileRow() + 1)}, SIZED_OBJ(coinUI), 0);
+        static_assert(sizeof(coinUI) == 3, "HudCoinsPos assumes icon + two digits");
+        ppu::WriteFromBufferToNameTable(HudCoinsPos(), SIZED_OBJ(coinUI), 0);
     }
 
     // The draw window around the camera, a unit at a time. NMI off: its upload would split ours.
@@ -542,12 +562,11 @@ namespace demo::level {
         mmc3::AcknowledgeScanlineIRQ();
     }
 
-    // A fade step every other frame, ending fully lit (in) or black (out).
+    // A fade step every kFadeFrames, ending fully lit (in) or black (out).
     static COLD void PauseFade(const bool out) {
         for (u8 i = 1; i <= palette::kFadeSteps; ++i) {
             palette::Stage(out ? i : static_cast<u8>(palette::kFadeSteps - i));
-            SetupWait();
-            SetupWait();
+            for (u8 f = 0; f < kFadeFrames; ++f) SetupWait();
         }
     }
 
@@ -706,7 +725,7 @@ namespace demo::level {
                 }
 
                 if (pauseFade) {
-                    if (!(++fadeTick & 1)) {
+                    if (!(++fadeTick & (kFadeFrames - 1))) {
                         if (pauseFade > palette::kFadeSteps) {   // black has been shown
                             profile_end(Frame);
                             if (playerDied) {
@@ -728,7 +747,7 @@ namespace demo::level {
                         }
                         palette::Stage(pauseFade++);
                     }
-                } else if (fadeIn && !(++fadeTick & 1)) {
+                } else if (fadeIn && !(++fadeTick & (kFadeFrames - 1))) {
                     palette::Stage(--fadeIn);
                 }
                 if (!fadeIn) resuming = false;
@@ -866,10 +885,15 @@ namespace demo::level {
         // NTSC fits a unit or a coin's writes or a palette, not two: the unit
         // goes next vblank, still built (rows and columns are queued ahead).
         const u8 coinLen = CoinVRAMLen, attrLen = CoinAttrLen;
-        if (video::Is50Hz() || !(fading || coinLen)) UploadStreamUnit();
+        const bool hud = HudCoinsDirty;
+        if (video::Is50Hz() || !(fading || coinLen || hud)) UploadStreamUnit();
 
-        if (coinLen) SHADOW(ppu::PPUMASK) {
+        if (coinLen || hud) SHADOW(ppu::PPUMASK) {
             ppu::PPUMASK = 0;
+            if (hud) {
+                ppu::WriteFromBufferToNameTable<2>(HudCoinsAddr, HudCoins, 2, 0);
+                HudCoinsDirty = false;
+            }
             for (u8 i = 0; i < coinLen; i += kCoinVRAMRec)   // a record: address, then a tile pair across
                 ppu::WriteFromBufferToNameTable<2>(static_cast<u16>((CoinVRAM[i] << 8) | CoinVRAM[i + 1]),
                                                    &CoinVRAM[i + 2], 2, 0, kCoinLayer);

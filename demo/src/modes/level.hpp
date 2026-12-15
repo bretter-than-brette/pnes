@@ -28,6 +28,8 @@ namespace demo::level {
     /// Queues two horizontally adjacent tiles at @p address for the next vblank.
     void CoinVRAMPush(u16 address, u8 v0, u8 v1);
     void CoinAttrPush(const AttrWrite& w);
+    /// Queues the HUD's two coin digits, written with the next coin writes.
+    void HudCoinsPush(u8 tens, u8 ones);
 
     void UpdateActors();
     void PlacePlayers();   // spawns and the starting camera; after LoadLevel, before drawing

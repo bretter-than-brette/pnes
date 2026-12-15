@@ -15,13 +15,13 @@ using namespace br0::consh;
 template <nx T>
 inline constexpr u8 bcd_tiles = static_cast<u8>((sizeof(std::make_unsigned_t<T>) << 1) + std::is_signed_v<T>);
 
-/// @p num as charmapped tiles, most significant digit first, then the charmap's
-/// terminator -- so it can go straight to ui::text::Make with no length. The
-/// caller owns the buffer and delete[]s it. @p Map is a template parameter
-/// because a charmap is only ever constant-evaluated: as a runtime object its
-/// fall-through to the undefined nes_str::unmapped would become a real call.
+/// Writes @p num into @p out as charmapped tiles, most significant digit first,
+/// then the charmap's terminator -- so it can go straight to ui::text::Make.
+/// @p out holds bcd_tiles<T> + 1. Inlined, so it lands in the caller's bank;
+/// wrap it in a tagged NI function to share one copy. @p Map is a template
+/// parameter because a charmap is only ever constant-evaluated.
 template <auto& Map, nx T>
-[[nodiscard]] MINSIZE NI u8* bcd(const T num) {
+AI inline void bcd(const T num, u8* const out) {
     using store_t = std::make_unsigned_t<T>;
 
     constexpr auto BITS  = static_cast<u8>(sizeof(store_t) << 3);
@@ -54,8 +54,7 @@ template <auto& Map, nx T>
         v = static_cast<store_t>(v << 1);
     }
 
-    const auto out = new u8[bcd_tiles<T> + 1];
-    u8*        w   = out;
+    u8* w = out;
 
     if constexpr (std::is_signed_v<T>) {
         constexpr u8 minus = Map('-');
@@ -71,5 +70,4 @@ template <auto& Map, nx T>
     }
 
     *w = term;
-    return out;
 }

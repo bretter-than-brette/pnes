@@ -663,7 +663,7 @@ namespace demo::level {
     // UL's columns, as setup draws them. Then the HUD band over the slots above
     // the view, blank as play's. The copies, under OPTIONS, blank: play rewrites
     // them (StreamRestale).
-    NI STREAM void StreamPreview() {
+    NI MINSIZE STREAM void StreamPreview() {   // setup, rendering off: size over speed
         const u16 firstCol = static_cast<u16>(cameraX >> 4);
         constexpr u8 kCols = 16;
         for (u8 i = 0; i < kCols; ++i) {
