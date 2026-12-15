@@ -220,7 +220,7 @@ namespace demo::level {
         return {.x = static_cast<u16>(HudRightTx() - 3), .y = static_cast<u16>(HudTileRow() + 1)};
     }
 
-    ACTORS void HudCoinsPush(const u8 tens, const u8 ones) {
+    COLD void HudCoinsPush(const u8 tens, const u8 ones) {
         const vec2<u16> pos = HudCoinsPos();
         HudCoinsAddr = ppu::CartesianToAddress({static_cast<u16>(pos.x + 1), pos.y});   // past the icon
         HudCoins[0]  = tens;
@@ -229,7 +229,7 @@ namespace demo::level {
     }
     static bool suppressNmiScroll;
 
-    ACTORS void CoinVRAMPush(const u16 address, const u8 v0, const u8 v1) {
+    COLD void CoinVRAMPush(const u16 address, const u8 v0, const u8 v1) {
         const u8 n = CoinVRAMLen;
         if (n + kCoinVRAMRec > kCoinVRAMCap) return;
         CoinVRAM[n]     = static_cast<u8>(address >> 8);
@@ -239,7 +239,7 @@ namespace demo::level {
         CoinVRAMLen = static_cast<u8>(n + kCoinVRAMRec);   // last: vblank takes whole records only
     }
 
-    ACTORS void CoinAttrPush(const AttrWrite& w) {
+    COLD void CoinAttrPush(const AttrWrite& w) {
         if (CoinAttrLen >= kCoinAttrCap) return;
         CoinAttr[CoinAttrLen] = w;
         ++CoinAttrLen;   // after write: vblank may read it any time
@@ -391,14 +391,12 @@ namespace demo::level {
             });
         }
 
-        mmc3::CallInBlock<actor_tag>([] {
-            player1.Start();
-            player1.actor.horizontalFacingDir = levelSpawnFlags[0] & kSpawnFaceLeft;
+        player1.Start();   // COLD, like this
+        player1.actor.horizontalFacingDir = levelSpawnFlags[0] & kSpawnFaceLeft;
 #ifdef PLAYER2_SUPPORTED
-            player2.Start();
-            player2.actor.horizontalFacingDir = levelSpawnFlags[1] & kSpawnFaceLeft;
+        player2.Start();
+        player2.actor.horizontalFacingDir = levelSpawnFlags[1] & kSpawnFaceLeft;
 #endif
-        });
     }
 
     static COLD NI void EnterLevelSetup() {
@@ -418,7 +416,7 @@ namespace demo::level {
             irq::reset();    // spin reset on NES, exit on SDL3
         }
         BankLevelChr();   // the windows LoadLevel read
-        mmc3::CallInBlock<actor_tag>([] { PlacePlayers(); });   // sets cameraX for the draw below
+        InColdBank(PlacePlayers);   // sets cameraX for the draw below
 
         ClearLevelPlanes();
 

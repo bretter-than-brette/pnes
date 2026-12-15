@@ -23,7 +23,7 @@ namespace demo::level {
 ACTORS static u8 PlayerPort(const Player* p)     { return p == &player1 ? port1     : port2;     }
 ACTORS static u8 PlayerLastPort(const Player* p) { return p == &player1 ? lastPort1 : lastPort2; }
 
-ACTORS static void PlayerFollowCamera(Player* p) {
+NI ACTORS static void PlayerFollowCamera(Player* p) {
     Actor*       self = &p->actor;
     cexpr(TARGET_NES) auto lead = static_cast<const Actor*>(&player1.actor);
     cexpr(PNES_FIXED_VIEWPORT) auto   maxX = static_cast<i16>(video::viewport_px() - 16);
@@ -93,7 +93,7 @@ ACTORS static bool EntersSolidCol(const u16 tx, const u16 py, const i8 dx) {
     return PlayerBlocked(e1, static_cast<u16>(py + kPlayerBox.collisionInsetY), {1, kPlayerBox.collisionShape.y});
 }
 
-ACTORS static void PushCoinVRAM(const CoinPick& pick) {
+COLD static void PushCoinVRAM(const CoinPick& pick) {
     const u8 slot = RingSlotOf(pick.row);
     if (slot == kNotResident) return;   // not in the ring: it streams in already collected
     const u8  m  = pick.reveal;
@@ -111,7 +111,7 @@ ACTORS static void PushCoinVRAM(const CoinPick& pick) {
         // Quadrant arrays as streaming reads them: BL is top-right, UR bottom-left.
         CoinVRAMPush(top,    Metatiles_UL[m], Metatiles_BL[m]);
         CoinVRAMPush(bottom, Metatiles_UR[m], Metatiles_BR[m]);
-        CoinAttrPush(InColdBank([&] { return AttrAt(pick.col, slot, copy); }));
+        CoinAttrPush(AttrAt(pick.col, slot, copy));
     }
 }
 
@@ -119,19 +119,24 @@ ACTORS static void PushCoinVRAM(const CoinPick& pick) {
 static bool coinTaken;
 static u8 coins;   // the HUD's count, 00-99, wrapping
 
-NI ACTORS static void CountCoin() {
+NI COLD static void CountCoin() {
     if (++coins > 99) coins = 0;
     u8 digits[bcd_tiles<u8> + 1];
     bcd<charmap_generic>(coins, digits);
     HudCoinsPush(digits[0], digits[1]);
 }
 
+// A coin a frame at most: cold.
+NI COLD static void TakeCoin() {
+    PushCoinVRAM(coinPick);
+    CountCoin();
+}
+
 ACTORS static void CollectCoinsFor(const u8 who) {
     if (coinTaken) return;
     if (CollectCoinsInCells(who)) {
         coinTaken = true;
-        PushCoinVRAM(coinPick);
-        CountCoin();
+        InColdBank(TakeCoin);
 #ifdef TARGET_NES   // NES-only effect for now: off-NES tables have no coin sample yet
         ui::impl::PostSfx(sfx::coin);
 #endif
@@ -177,7 +182,7 @@ NI ACTORS static void ShiftX(Player* p, const i16 dx, const int rawX) {
     }
 }
 
-ACTORS static void ProcessMovement(Player* p, const vec2<i8> &moveForce, const u16 tx,
+NI ACTORS static void ProcessMovement(Player* p, const vec2<i8> &moveForce, const u16 tx,
                                    const bool blockedBelow) {
     Actor* self = &p->actor;
     {
@@ -269,6 +274,113 @@ AI static bool CanJump(const bool grounded) {
     return grounded;
 }
 
+// Climbing: hung on one side of a climbable column, the sprite kClimbInset px
+// off its edge; the box pokes kSlack into the next column, which ClimbTo keeps
+// clear of solids. The grip is the box's top row.
+constexpr u8 kClimbInset = 4;
+
+AI static u16 GripPY(const Actor* self) { return static_cast<u16>(ActorPY(self) + kPlayerBox.collisionInsetY); }
+
+// Noclip doesn't apply: climbables never block.
+NI ACTORS static bool ClimbableAt(const u16 col, const u16 gripPy) {
+    return level::Blocked(static_cast<u16>(col << 4), gripPy, {1, 1}, kHitClimb);
+}
+
+// Hangs the player on col's left or right side, facing it; false if a solid's in the way.
+NI ACTORS static bool ClimbTo(Player* p, const u16 col, const bool right) {
+    Actor* self = &p->actor;
+    const u16 x0 = static_cast<u16>(col << 4);
+    const u16 x  = right ? static_cast<u16>(x0 + kClimbInset) : (x0 >= kClimbInset ? static_cast<u16>(x0 - kClimbInset) : 0);
+    if (PlayerBlocked(static_cast<u16>(x + kPlayerBox.collisionInsetX), GripPY(self), kPlayerBox.collisionShape)) return false;
+    self->horizontalFacingDir = right;   // the right side faces left
+    ShiftX(p, static_cast<i16>(x - ActorTX(self)), static_cast<int>(x << 3));
+    return true;
+}
+
+NI ACTORS static void ClimbState(Player* p, const Actor::eActorState state) {
+    p->actor.actorState = state;
+    p->actor.moveForce  = vec2<i8>{0, 0};
+    p->xForce   = 0;
+    p->yForce   = 0;
+    p->runTimer = 0;
+    p->climbHold = 0;
+}
+
+// Up grabs the climbable at the grip, on the side the player's centre is.
+// Held up only catches while falling, so a jump off doesn't re-grab at once.
+NI ACTORS static bool TryGrab(Player* p, const u8 port, const u8 lastPort, const u16 tx, const bool grounded) {
+    if (!(port & input::UP)) return false;
+    if ((lastPort & input::UP) && (grounded || p->actor.moveForce.y <= 0)) return false;
+    const u16 cx = static_cast<u16>(tx + 8);
+    if (!ClimbableAt(cx >> 4, GripPY(&p->actor))) return false;
+    if (!ClimbTo(p, cx >> 4, (cx & 15) >= 8)) return false;
+    ClimbState(p, Actor::Climbing);
+    return true;
+}
+
+// One climbing frame: jump off, flip sides or swing with left/right, climb with up/down.
+NI ACTORS static void Climb(Player* p, const u8 port, const u8 lastPort, const u16 tx, const bool blockedBelow) {
+    Actor* self = &p->actor;
+    const u8 pressed = static_cast<u8>(port & ~lastPort);
+    if (p == &player1) ringSpareBelow = (port & (input::UP | input::DOWN)) == input::DOWN;
+
+    if (pressed & input::A) {
+        ClimbState(p, Actor::Normal);
+        self->moveForce.y = static_cast<i8>(-JumpInit());
+#ifdef TARGET_NES   // NES-only effect for now: off-NES tables have no jump sample yet
+        ui::impl::PostSfx(sfx::jump);
+#endif
+        return;
+    }
+
+    const u16  cx    = static_cast<u16>(tx + 8);
+    const u16  col   = cx >> 4;
+    const bool right = (cx & 15) >= 8;
+    // Taps flip sides or swing across; held outward at an edge, the player lets go.
+    const bool l = port & input::LEFT, r = port & input::RIGHT;
+    u8 hold = 0;
+    if (l != r) {
+        const bool tap = pressed & (r ? input::RIGHT : input::LEFT);
+        const u16 next = r ? static_cast<u16>(col + 1) : static_cast<u16>(col - 1);
+        if (r != right) {
+            if (tap) { ClimbTo(p, col, r); return; }                         // flip sides
+        } else if ((r || col) && ClimbableAt(next, GripPY(self))) {
+            if (tap) { ClimbTo(p, next, !r); return; }                       // swing across
+        } else if ((hold = static_cast<u8>(p->climbHold + 1)) >= ClimbLetGo()) {
+            ClimbState(p, Actor::Normal);                                    // off the edge
+            return;
+        }
+    }
+    p->climbHold = hold;
+
+    const bool up = port & input::UP, down = port & input::DOWN;
+    if (up == down) return;
+    if (down && blockedBelow) { ClimbState(p, Actor::Normal); return; }     // feet down: stand
+    const u16 y0 = self->worldSpace.y;
+    ProcessMovement(p, {0, static_cast<i8>(up ? -ClimbSpeed() : ClimbSpeed())}, tx, blockedBelow);
+    self->moveForce.y = 0;
+    if (ClimbableAt(col, GripPY(self))) return;
+    if (up) self->worldSpace.y = y0;        // the top: stopped
+    else    ClimbState(p, Actor::Normal);   // below the bottom: fall off
+}
+
+// Every frame's end: edge push, coins, animation.
+NI ACTORS static void PlayerSettle(Player* p, const bool grounded) {
+    Actor* self = &p->actor;
+    profile_begin(PlayerCoins);
+    PlayerCells(self);
+    const u16 wx = self->worldSpace.x;
+    if (EdgePush(p)) playerDied = true;
+    if (self->worldSpace.x != wx) PlayerCells(self);   // pushed out: new cells
+    CollectCoinsFor(p == &player1 ? 0 : 1);
+
+    profile_end(PlayerCoins);
+    profile_begin(PlayerAnimation);
+    demo::actor::NextFrame(self, grounded);
+    self->Update();
+    profile_end(PlayerAnimation);
+}
+
 ACTORS void Player::Update() {
     Actor* self = &actor;
 
@@ -284,12 +396,23 @@ ACTORS void Player::Update() {
 
     const u8   port     = PlayerPort(this);
     const u8   lastPort = PlayerLastPort(this);
+    if (self->actorState == Actor::Climbing) {
+        Climb(this, port, lastPort, tx, blockedBelow);
+        profile_end(PlayerPhysics);
+        PlayerSettle(this, true);
+        return;
+    }
     const bool left     = port & input::LEFT;
     const bool right    = port & input::RIGHT;
     const i8   dir      = (right && !left) ? 1 : ((left && !right) ? -1 : 0);
 
     // Facing turns only on the ground, and not on the jump frame (SMB1 fast accel).
     const bool jumping = CanJump(grounded) && (port & ~lastPort & input::A);
+    if (!jumping && TryGrab(this, port, lastPort, tx, grounded)) {
+        profile_end(PlayerPhysics);
+        PlayerSettle(this, true);
+        return;
+    }
     if (grounded && !jumping && dir != 0) self->horizontalFacingDir = dir < 0;
 
     const i8 vx0 = self->moveForce.x;
@@ -367,32 +490,22 @@ ACTORS void Player::Update() {
     ProcessMovement(this, self->moveForce, tx, blockedBelow);
 
     profile_end(PlayerMovement);
-    profile_begin(PlayerCoins);
-    PlayerCells(self);
-    const u16 wx = self->worldSpace.x;
-    if (EdgePush(this)) playerDied = true;
-    if (self->worldSpace.x != wx) PlayerCells(self);   // pushed out: new cells
-    CollectCoinsFor(this == &player1 ? 0 : 1);
-
-    profile_end(PlayerCoins);
-    profile_begin(PlayerAnimation);
-    demo::actor::NextFrame(self, grounded);
-    self->Update();
-    profile_end(PlayerAnimation);
+    PlayerSettle(this, grounded);
 }
 
-ACTORS void Player::Start() {
+COLD void Player::Start() {
     actor.actorType = Actor::eActorType::Player;
     actor.gravity   = 0;
     actor.moveForce = vec2<i8>{0, 0};
     xForce   = 0;
     yForce   = 0;
     runTimer = 0;
+    actor.actorState = Actor::Normal;
     actor.Start();
 }
 
 // World py with the wrap band read as above the top; a void-out keeps it below.
-ACTORS static i16 SignedPY(const Actor* self) {
+NI ACTORS static i16 SignedPY(const Actor* self) {
     const i16 py = static_cast<i16>(ActorPY(self));
     return py >= static_cast<i16>(VoidPx()) && !playerDied ? static_cast<i16>(py - kWorldYPx) : py;
 }
@@ -414,7 +527,7 @@ ACTORS static bool OutOfView(const Actor* self) {
 #endif
 
 // World Y keeps the HUD band above the level; the screen does only where the HUD sits over the playfield.
-ACTORS static oam::oam_t ScreenY(const Actor* self) {
+NI ACTORS static oam::oam_t ScreenY(const Actor* self) {
     const i16 y = static_cast<i16>(SignedPY(self) - static_cast<i16>(cameraY) - static_cast<i16>(kHudPx - kPlayfieldTop));
     return y < 0 || y >= static_cast<i16>(kPlayfieldTop + PlayfieldPx())
          ? ParkedSpriteY() : static_cast<oam::oam_t>(y);
@@ -429,14 +542,14 @@ ACTORS static u16 CameraYTarget() {
 }
 
 // The camera X that puts level x at ShiftX's scroll point, as far as the level allows.
-ACTORS static u16 CameraXFor(const u16 x) {
+COLD static u16 CameraXFor(const u16 x) {
     cexpr(PNES_FIXED_VIEWPORT) u16 centre = static_cast<u16>(video::viewport_px() >> 1);   // ShiftX's scroll point
     const u16 cam = x > centre ? static_cast<u16>(x - centre) : 0;
     return cam > maxCameraX ? maxCameraX : cam;
 }
 
 // Keeps player 1 centred in the playfield once the level allows it.
-ACTORS static void UpdateCameraY() {
+NI ACTORS static void UpdateCameraY() {
     cameraY = CameraYTarget();
 
     player1.actor.screen.y = ScreenY(&player1.actor);
@@ -445,8 +558,18 @@ ACTORS static void UpdateCameraY() {
 #endif
 }
 
+// Placement and the intro ease live in COLD, ACTORS being full; they reach
+// ACTORS-only helpers through these (and ScreensInActors), never directly.
+NI ACTORS static void PlacedInActors() {
+#ifdef PLAYER2_SUPPORTED
+    PlayerFollowCamera(&player2);   // its screen x; pulled on-screen if the spawns are far apart
+    p2LostFrames = 0;
+#endif
+    UpdateCameraY();
+}
+
 // Players to the level's spawns; the camera centres on player 1 as far as the level allows.
-NI ACTORS void PlacePlayers() {
+NI COLD void PlacePlayers() {
     coins = 0;   // title draws the HUD's 00
     const u16 x      = levelSpawn[0].x;
     const u16 cam    = CameraXFor(x);
@@ -460,16 +583,14 @@ NI ACTORS void PlacePlayers() {
 #ifdef PLAYER2_SUPPORTED
     player2.actor.worldSpace.x = static_cast<u16>(levelSpawn[1].x << 3);
     player2.actor.worldSpace.y = static_cast<u16>((levelSpawn[1].y + kHudPx) << 3);
-    PlayerFollowCamera(&player2);   // its screen x; pulled on-screen if the spawns are far apart
-    p2LostFrames = 0;
 #endif
-    UpdateCameraY();
+    mmc3::CallInBlock<actor_tag>(PlacedInActors);
 }
 
 ACTORS void UpdateActors() {
 #ifdef TARGET_NES
     if (introEase) {   // warm entry: play holds while the camera settles
-        EaseCamera();
+        InColdBank(EaseCamera);
         return;
     }
 #endif
@@ -490,13 +611,7 @@ ACTORS void UpdateActors() {
 }
 
 #ifdef TARGET_NES
-// Moves the camera, the players' world places kept: their screen places follow.
-NI ACTORS void SetCamera(const u16 x, const u16 y) {
-    cameraX = x;
-    cameraY = y;
-    cexpr(PNES_FIXED_VIEWPORT) i16 maxSx = static_cast<i16>(video::viewport_px() - 16);
-    const i16 sx = static_cast<i16>((player1.actor.worldSpace.x >> 3) - x);
-    player1.actor.screen.x = static_cast<oam::oam_t>(sx < 0 ? 0 : (sx > maxSx ? maxSx : sx));
+NI ACTORS static void ScreensInActors() {
     player1.actor.screen.y = ScreenY(&player1.actor);
 #ifdef PLAYER2_SUPPORTED
     PlayerFollowCamera(&player2);
@@ -504,9 +619,19 @@ NI ACTORS void SetCamera(const u16 x, const u16 y) {
 #endif
 }
 
+// Moves the camera, the players' world places kept: their screen places follow.
+NI COLD void SetCamera(const u16 x, const u16 y) {
+    cameraX = x;
+    cameraY = y;
+    cexpr(PNES_FIXED_VIEWPORT) i16 maxSx = static_cast<i16>(video::viewport_px() - 16);
+    const i16 sx = static_cast<i16>((player1.actor.worldSpace.x >> 3) - x);
+    player1.actor.screen.x = static_cast<oam::oam_t>(sx < 0 ? 0 : (sx > maxSx ? maxSx : sx));
+    mmc3::CallInBlock<actor_tag>(ScreensInActors);
+}
+
 // The title's preview: the spawns, the camera on a metatile pair and a row,
 // which UL holds whole. Play eases it onto player 1 (EaseCamera).
-NI ACTORS void PreviewPlacePlayers() {
+NI COLD void PreviewPlacePlayers() {
     PlacePlayers();
     SetCamera(static_cast<u16>(cameraX & ~31u), static_cast<u16>(cameraY & ~15u));
 }
@@ -520,9 +645,9 @@ AI static u16 Toward(const u16 v, const u16 to) {
     return v - to > kEaseStep ? static_cast<u16>(v - kEaseStep) : to;
 }
 
-NI ACTORS void EaseCamera() {
+NI COLD void EaseCamera() {
     const u16 tx = CameraXFor(player1.actor.worldSpace.x >> 3);
-    const u16 ty = CameraYTarget();
+    const u16 ty = mmc3::CallInBlock<actor_tag>(CameraYTarget);
     SetCamera(Toward(cameraX, tx), Toward(cameraY, ty));
     introEase = cameraX != tx || cameraY != ty;
 }

@@ -1350,7 +1350,7 @@ namespace title {
         // wrap through the HUD band. Those fade.
         seamless = levelHeight >= kRingSlotsMax;
         if (seamless) {
-            mmc3::CallInBlock<actor_tag>(PreviewPlacePlayers);
+            mmc3::CallInBlock<cold_tag>(PreviewPlacePlayers);
             mmc3::CallInBlock<level_code_tag>(PreviewSeed);
             mmc3::CallInBlock<stream_tag>(StreamPreview);
             firstCol = static_cast<u16>(cameraX >> 4);

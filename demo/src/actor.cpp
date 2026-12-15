@@ -41,7 +41,7 @@ static void TranslateWorldSpace(vec2<u16>& worldSpace, const vec2<i8> &delta) {
     worldSpace.y += delta.y;
 }
 
-ACTORS void Actor::Start() {
+COLD void Actor::Start() {
     // Outside the switch, since the field is on Actor rather than the player:
     // an actor type that forgets to set it should still start somewhere defined.
     this->horizontalFacingDir = false;   // right, the way the art is drawn

@@ -30,17 +30,19 @@ struct ChrWindows {
 // Blob byte offset each window currently starts at.
 using WindowOffsets = std::array<int, ChrWindows::kCount>;
 
-// How a metatile collides. Mirrors MetatileCollision in
-// demo/src/graphics/metatiles.hpp; add new forms here and to kCollisionNames.
+// How a metatile collides: up to 64 types, exported as the index. Mirrors
+// MetatileCollision in demo/src/graphics/metatiles.hpp; add new forms here and
+// to kCollisionNames.
 enum class Collision : std::uint8_t {
     None,       // passes through
     Solid,      // blocks the actor
     Collect,    // collectable
     Platform,   // one-way: solid only to feet landing from above
+    Climbable,  // the player grabs it with up and climbs
 };
 
 // Saved name of each form, in enum order.
-inline constexpr std::array<const char*, 4> kCollisionNames{"none", "solid", "collect", "platform"};
+inline constexpr std::array<const char*, 5> kCollisionNames{"none", "solid", "collect", "platform", "climbable"};
 
 // Which level layer a metatile belongs to.
 enum class Layer : std::uint8_t {

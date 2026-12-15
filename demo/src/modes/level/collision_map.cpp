@@ -276,19 +276,14 @@ AI static bool BoxFor(const u16 px, const u16 py, const vec2<u8> &d, CellBox& bo
     return true;
 }
 
-// Classes are single bits, so one AND tests any set of them.
-static_assert(static_cast<u8>(MetatileCollision::Solid) == 0x04
-           && static_cast<u8>(MetatileCollision::Collect) == 0x08
-           && static_cast<u8>(MetatileCollision::Platform) == 0x10);
-
 AI static bool ColumnHits(const u8 slot, const u8 rowT, const u8 rowB, const u8 want) {
     if (slot == kNoSlot) return false;             // outside window = air
     const u8* col = SlotCol[slot];
-    if (Metatiles_ATTR[col[rowT]] & want) return true;
-    return rowB != rowT && (Metatiles_ATTR[col[rowB]] & want);   // h <= 17: two rows at most
+    if (MetatileHits(col[rowT]) & want) return true;
+    return rowB != rowT && (MetatileHits(col[rowB]) & want);   // h <= 17: two rows at most
 }
 
-// AABB test against the window's cells. want: the classes that block (kHit*).
+// AABB test against the window's cells. want: the hit classes that block (kHit*).
 NI bool Blocked(const u16 px, const u16 py, const vec2<u8> dimensions, const u8 want) {
     profile(Blocked);
     CellBox box;
@@ -303,8 +298,8 @@ NI void CellsFor(const u16 px, const u16 py, const vec2<u8> dimensions) {
 
 NI bool CellsSolid() {
     if (cells.off) return false;
-    if (ColumnHits(cells.a, cells.rowT, cells.rowB, 0x04)) return true;
-    return cells.b != cells.a && ColumnHits(cells.b, cells.rowT, cells.rowB, 0x04);
+    if (ColumnHits(cells.a, cells.rowT, cells.rowB, kHitSolid)) return true;
+    return cells.b != cells.a && ColumnHits(cells.b, cells.rowT, cells.rowB, kHitSolid);
 }
 
 // Takes the coin at (slot, r) if the dynamic plane still holds one there.
@@ -328,8 +323,8 @@ NI static bool TakeCell(const u8 slot, const u8 r) {
 AI static bool TakeFromColumn(const u8 slot, const u8 rowT, const u8 rowB) {
     if (slot == kNoSlot) return false;
     const u8* c = SlotCol[slot];
-    if ((Metatiles_ATTR[c[rowT]] & 0x08) && TakeCell(slot, rowT)) return true;
-    return rowB != rowT && (Metatiles_ATTR[c[rowB]] & 0x08) && TakeCell(slot, rowB);
+    if ((MetatileHits(c[rowT]) & kHitCoin) && TakeCell(slot, rowT)) return true;
+    return rowB != rowT && (MetatileHits(c[rowB]) & kHitCoin) && TakeCell(slot, rowB);
 }
 
 // At most one coin per call, which bounds the VRAM-queue burst.

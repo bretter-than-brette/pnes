@@ -49,6 +49,16 @@ constexpr u8  kRunRetainPAL     { PalFrames(kRunRetainBase) };
 constexpr u8  kRunRetain30FPS   { Fps30Frames(kRunRetainBase) };
 constexpr u8  kRunRetain25FPS   { Fps30Frames(kRunRetainPAL) };
 
+constexpr i8  kClimbSpeedBase   = 8;     // 1 px/frame up or down a climbable
+constexpr i8  kClimbSpeedPAL    { PalSpeed(kClimbSpeedBase) };
+constexpr i8  kClimbSpeed30FPS  { Fps30Speed(kClimbSpeedBase) };
+constexpr i8  kClimbSpeed25FPS  { Fps30Speed(kClimbSpeedPAL) };
+
+constexpr u8  kClimbLetGoBase   = 20;    // frames held outward at a climbable's edge to let go
+constexpr u8  kClimbLetGoPAL    { PalFrames(kClimbLetGoBase) };
+constexpr u8  kClimbLetGo30FPS  { Fps30Frames(kClimbLetGoBase) };
+constexpr u8  kClimbLetGo25FPS  { Fps30Frames(kClimbLetGoPAL) };
+
 constexpr i8  kJumpInitBase     = 33;    // launch speed off the ground
 constexpr i8  kJumpInitPAL      { PalSpeed(kJumpInitBase) };
 constexpr i8  kJumpInit30FPS    { Fps30Speed(kJumpInitBase) };
@@ -79,6 +89,8 @@ AI constexpr i16 Skid()        { return ByRegion(kSkidBase, kSkidPAL, kSkid30FPS
 AI constexpr i16 AirTurn()     { return ByRegion(kAirTurnBase, kAirTurnPAL, kAirTurn30FPS, kAirTurn25FPS); }
 AI constexpr i16 AirAccel()    { return ByRegion(kAirAccelBase, kAirAccelPAL, kAirAccel30FPS, kAirAccel25FPS); }
 AI constexpr u8  RunRetain()   { return ByRegion(kRunRetainBase, kRunRetainPAL, kRunRetain30FPS, kRunRetain25FPS); }
+AI constexpr i8  ClimbSpeed()  { return ByRegion(kClimbSpeedBase, kClimbSpeedPAL, kClimbSpeed30FPS, kClimbSpeed25FPS); }
+AI constexpr u8  ClimbLetGo()  { return ByRegion(kClimbLetGoBase, kClimbLetGoPAL, kClimbLetGo30FPS, kClimbLetGo25FPS); }
 AI constexpr i8  JumpInit()    { return ByRegion(kJumpInitBase, kJumpInitPAL, kJumpInit30FPS, kJumpInit25FPS); }
 AI constexpr i8  RunJumpInit() { return ByRegion(kRunJumpInitBase, kRunJumpInitPAL, kRunJumpInit30FPS, kRunJumpInit25FPS); }
 AI constexpr i16 RiseGravity() { return ByRegion(kRiseGravityBase, kRiseGravityPAL, kRiseGravity30FPS, kRiseGravity25FPS); }
@@ -96,6 +108,7 @@ struct Player {
     i16 xForce;    // horizontal acceleration remainder (1/256-subpixel/frame)
     i16 yForce;    // gravity remainder (1/256-subpixel/frame)
     u8  runTimer;
+    u8  climbHold;   // frames held outward at a climbable's edge
     void Start();
     void Update();
 };

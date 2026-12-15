@@ -11,6 +11,17 @@ std::array<u8, 256> Metatiles_UR{};
 std::array<u8, 256> Metatiles_BR{};
 std::array<u8, 256> Metatiles_ATTR{};
 
+// Hit classes by collision type; types left out hit nothing.
+constexpr std::array<u8, kCollisionTypes> CollisionHits() {
+    std::array<u8, kCollisionTypes> t{};
+    t[static_cast<u8>(MetatileCollision::Solid)]    = kHitSolid;
+    t[static_cast<u8>(MetatileCollision::Collect)]  = kHitCoin;
+    t[static_cast<u8>(MetatileCollision::Platform)] = kHitOneWay;
+    t[static_cast<u8>(MetatileCollision::Climbable)] = kHitClimb;
+    return t;
+}
+constinit const std::array<u8, kCollisionTypes> kCollisionHits = CollisionHits();
+
 void LoadMetatilePlanes(const u8* table, const u16 count) {
     std::array<u8, 256>* const planes[] = {&Metatiles_UL, &Metatiles_BL, &Metatiles_UR, &Metatiles_BR, &Metatiles_ATTR};
     for (std::array<u8, 256>* plane : planes) {

@@ -111,6 +111,7 @@ includes        = [
     "./assets/tiles/static/mud_BL.chr",
     "./assets/tiles/static/mud_BR.chr",
     "./assets/tiles/static/mud_detail.chr",
+    "./assets/tiles/static/vine.chr",
     "./assets/tiles/static/pipe.chr",
     "./assets/tiles/static/pit.chr",
     "./assets/tiles/dynamic/powerbox.chr",

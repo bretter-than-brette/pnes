@@ -142,9 +142,6 @@ std::string hex(int v) { return std::format("0x{:02x}", v); }
 
 }   // namespace
 
-// Collision class bits as metatiles.hpp has them, by Collision.
-constexpr int kCollisionBits[] = {0x00, 0x04, 0x08, 0x10};
-
 LevelExport exportLevel(const Project& project, const LevelMap& map, int dynCapacity) {
     const int i = project.layoutIndex(map.layout);
     if (i < 0) {
@@ -207,7 +204,7 @@ LevelExport exportLevel(const LevelMap& source, const MetatileLayout& layout,
         for (int id : ids) {
             const Metatile& mt = layout.metatiles[id];
             metatiles.push_back(plane < 4 ? mt.tiles[plane]
-                                          : kCollisionBits[static_cast<int>(mt.collision)] | (mt.palette & 3));
+                                          : static_cast<int>(mt.collision) << 2 | (mt.palette & 3));
         }
 
     // Static plane: a column dictionary. Each distinct column is stored once,

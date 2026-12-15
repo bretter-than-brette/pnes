@@ -23,6 +23,7 @@ class Actor {
 
     enum eActorState {
         Normal,     // default for that object (alive, moving whatever)
+        Climbing,   // player: hanging on a climbable
     };
 
     // Collision is a shared composite-metatile window read now, so an actor
