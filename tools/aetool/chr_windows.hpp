@@ -39,10 +39,11 @@ enum class Collision : std::uint8_t {
     Collect,    // collectable
     Platform,   // one-way: solid only to feet landing from above
     Climbable,  // the player grabs it with up and climbs
+    Water,      // the player swims in it
 };
 
 // Saved name of each form, in enum order.
-inline constexpr std::array<const char*, 5> kCollisionNames{"none", "solid", "collect", "platform", "climbable"};
+inline constexpr std::array<const char*, 6> kCollisionNames{"none", "solid", "collect", "platform", "climbable", "water"};
 
 // Which level layer a metatile belongs to.
 enum class Layer : std::uint8_t {

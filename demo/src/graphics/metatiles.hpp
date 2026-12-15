@@ -27,6 +27,7 @@ enum class MetatileCollision : u8 {
     Collect  = 2,   // collectable
     Platform = 3,   // one-way: solid only to feet landing from above
     Climbable = 4,  // the player grabs it with up and climbs
+    Water    = 5,   // the player swims in it
 };
 inline constexpr u8 kCollisionTypes = 64;
 
@@ -35,6 +36,7 @@ inline constexpr u8 kHitSolid   = 0x01;   // blocks everyone
 inline constexpr u8 kHitCoin    = 0x02;   // collectable
 inline constexpr u8 kHitOneWay  = 0x04;   // blocks feet landing from above
 inline constexpr u8 kHitClimb   = 0x08;   // climbable
+inline constexpr u8 kHitWater   = 0x10;   // swimmable
 inline constexpr u8 kHitCollect = kHitSolid | kHitCoin;
 inline constexpr u8 kHitLanding = kHitSolid | kHitOneWay;
 

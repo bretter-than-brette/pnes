@@ -247,12 +247,13 @@ namespace title {
     constexpr FadeRun kFadeEntries[] = {
         {ppu::BG_0,         4}, // BG_0 sub-palette, incl. the shared backdrop
         {ppu::BG_1 + 1,     3}, // BG_1 colours 1-3
+        {ppu::BG_2 + 1,     3}, // BG_2 colours 1-3 (water)
         {ppu::SPRITE_0 + 1, 3}, // Mary's sprite colours
     };
 
     constexpr u8 kFadePhaseCount = 5;
 
-    static u8 paletteFadePhases[kFadePhaseCount][4 + 3 + 3];
+    static u8 paletteFadePhases[kFadePhaseCount][4 + 3 + 3 + 3];
 
     static u8 fadePhase;
 
@@ -970,6 +971,7 @@ namespace title {
             u8* dst = paletteFadePhases[0];
             *dst++ = BGColours[0]; *dst++ = BGColours[1]; *dst++ = BGColours[2]; *dst++ = BGColours[3];
             *dst++ = BGColours[5]; *dst++ = BGColours[6]; *dst++ = BGColours[7];
+            *dst++ = BGColours[9]; *dst++ = BGColours[10]; *dst++ = BGColours[11];
             *dst++ = maryColors[0]; *dst++ = maryColors[1]; *dst = maryColors[2];
         });
         for (u8 phase = 1; phase < kFadePhaseCount; ++phase) {
@@ -1397,6 +1399,7 @@ namespace title {
             palette::Set(ppu::SPRITE_0 + 1, SIZED_OBJ(maryColors));
             palette::Set(0, BGColours, 4);
             palette::Set(5, BGColours + 5, 3);
+            palette::Set(9, BGColours + 9, 3);
         });
 
         // Each player where its spawn falls in the drawn patch (the ring's: x as play's first frame).

@@ -364,6 +364,19 @@ NI ACTORS static void Climb(Player* p, const u8 port, const u8 lastPort, const u
     else    ClimbState(p, Actor::Normal);   // below the bottom: fall off
 }
 
+// Swimming: the box's centre is in water. Noclip doesn't apply: water never blocks.
+NI ACTORS static bool InWater(const Actor* self) {
+    return level::Blocked(static_cast<u16>(ActorTX(self) + kPlayerBox.collisionInsetX + kPlayerBox.collisionShape.x / 2),
+                          static_cast<u16>(ActorPY(self) + kPlayerBox.collisionInsetY + kPlayerBox.collisionShape.y / 2),
+                          {1, 1}, kHitWater);
+}
+
+// A swim stroke: down + A hops, up + A leaps.
+AI static i8 SwimStroke(const u8 port) {
+    const u8 v = static_cast<u8>(port & (input::UP | input::DOWN));
+    return v == input::UP ? SwimLeap() : (v == input::DOWN ? SwimHop() : SwimKick());
+}
+
 // Every frame's end: edge push, coins, animation.
 NI ACTORS static void PlayerSettle(Player* p, const bool grounded) {
     Actor* self = &p->actor;
@@ -405,20 +418,22 @@ ACTORS void Player::Update() {
     const bool left     = port & input::LEFT;
     const bool right    = port & input::RIGHT;
     const i8   dir      = (right && !left) ? 1 : ((left && !right) ? -1 : 0);
+    const bool swimming = InWater(self);
+    const bool footing  = grounded || swimming;   // water drags like the ground
 
-    // Facing turns only on the ground, and not on the jump frame (SMB1 fast accel).
-    const bool jumping = CanJump(grounded) && (port & ~lastPort & input::A);
+    // Facing turns only on footing, and not on the jump frame (SMB1 fast accel).
+    const bool jumping = (CanJump(grounded) || swimming) && (port & ~lastPort & input::A);
     if (!jumping && TryGrab(this, port, lastPort, tx, grounded)) {
         profile_end(PlayerPhysics);
         PlayerSettle(this, true);
         return;
     }
-    if (grounded && !jumping && dir != 0) self->horizontalFacingDir = dir < 0;
+    if (footing && !jumping && dir != 0) self->horizontalFacingDir = dir < 0;
 
     const i8 vx0 = self->moveForce.x;
     i8       vx  = vx0;
 
-    if ((port & input::B) && grounded && dir != 0 && (vx == 0 || (vx > 0) == (dir > 0)))
+    if ((port & input::B) && grounded && !swimming && dir != 0 && (vx == 0 || (vx > 0) == (dir > 0)))
         runTimer = RunRetain();
     else if (runTimer)
         runTimer--;
@@ -428,30 +443,31 @@ ACTORS void Player::Update() {
         const auto dirForce = [dir](i16 k) -> i16 { return dir > 0 ? k : static_cast<i16>(-k); };
         const bool sameDir = vx == 0 || (vx > 0) == (dir > 0);
         if (!sameDir)
-            xForce += dirForce(grounded ? Skid() : AirTurn());
+            xForce += dirForce(footing ? Skid() : AirTurn());
         else if (Abs(vx) < maxSpeed) {
-            i16 accel = grounded ? (runTimer ? RunAccel() : WalkAccel()) : AirAccel();
+            i16 accel = footing ? (runTimer ? RunAccel() : WalkAccel()) : AirAccel();
             // Accelerating away from where we face doubles it: SMB1's fast accel.
             if (self->horizontalFacingDir != (dir < 0)) accel = static_cast<i16>(accel * 2);
             xForce += dirForce(accel);
         }
-        else if (Abs(vx) > maxSpeed && grounded)
+        else if (Abs(vx) > maxSpeed && footing)
             xForce += dir > 0 ? -Friction() : Friction();
-    } else if (grounded && vx != 0) {
+    } else if (footing && vx != 0) {
         xForce += vx > 0 ? -Friction() : Friction();
     }
 
     while (xForce >= 256)  { xForce -= 256; if (vx < MaxRun())  vx++; }
     while (xForce <= -256) { xForce += 256; if (vx > -MaxRun()) vx--; }
 
-    if (dir == 0 && grounded && vx0 != 0 && (vx0 > 0) != (vx > 0)) {
+    if (dir == 0 && footing && vx0 != 0 && (vx0 > 0) != (vx > 0)) {
         vx = 0;
         xForce = 0;
     }
     self->moveForce.x = vx;
 
     if (jumping) {
-        self->moveForce.y = static_cast<i8>(-(Abs(vx) > MaxWalk() ? RunJumpInit() : JumpInit()));
+        self->moveForce.y = static_cast<i8>(-(swimming ? SwimStroke(port)
+                                            : (Abs(vx) > MaxWalk() ? RunJumpInit() : JumpInit())));
         yForce = 0;
         grounded = false;
 #ifdef TARGET_NES   // NES-only effect for now: off-NES tables have no jump sample yet
@@ -464,13 +480,14 @@ ACTORS void Player::Update() {
     }
 
     const bool rising = self->moveForce.y < 0;
-    yForce += (rising && (port & input::A)) ? RiseGravity() : FallGravity();
+    yForce += swimming ? SwimGravity() : (rising && (port & input::A)) ? RiseGravity() : FallGravity();
     i8 vy = self->moveForce.y;
     {
         const i8 ticks = static_cast<i8>(static_cast<u16>(yForce) >> 8);
         yForce &= 0xFF;
-        const i8 newVy = static_cast<i8>(static_cast<i16>(vy) + ticks);
-        vy = newVy > MaxFall() ? MaxFall() : newVy;
+        const i8 newVy  = static_cast<i8>(static_cast<i16>(vy) + ticks);
+        const i8 maxVy  = swimming ? SwimMaxFall() : MaxFall();   // a dive stops dead at the surface
+        vy = newVy > maxVy ? maxVy : newVy;
     }
     self->moveForce.y = vy;
 
@@ -482,7 +499,8 @@ ACTORS void Player::Update() {
         static constexpr u8 kRisePx[16] = { 0, 0, 0, 0, 1, 1, 2, 3, 4, 5, 6, 8, 9, 11, 13, 15 };
         const u8 margin = static_cast<u8>(cameraY & 15);   // view top's depth into its row
         const u8 v      = static_cast<u8>(-vy);
-        ringSpareBelow = !grounded && (vy >= 0 || (v < 16 && kRisePx[v] < margin));
+        // The table is land gravity's: in water, any rise wants the row above.
+        ringSpareBelow = !grounded && (vy >= 0 || (!swimming && v < 16 && kRisePx[v] < margin));
     }
 
     profile_end(PlayerPhysics);
@@ -490,7 +508,7 @@ ACTORS void Player::Update() {
     ProcessMovement(this, self->moveForce, tx, blockedBelow);
 
     profile_end(PlayerMovement);
-    PlayerSettle(this, grounded);
+    PlayerSettle(this, grounded && !swimming);   // swimming: always the jump frame
 }
 
 COLD void Player::Start() {

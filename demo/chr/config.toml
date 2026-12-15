@@ -21,7 +21,8 @@ includes        = [
     "./assets/tiles/dynamic/coin/coin_1.chr",
     "./assets/tiles/dynamic/bush/bush_1.chr",
     "./assets/tiles/dynamic/flowers/flowers_1.chr",
-    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+    "./assets/tiles/dynamic/liquid/liquid_1.chr",
+    "./assets/tiles/dynamic/liquid/liquid_inner.chr"
 ]
 
 [dynamicLevelTiles_2]
@@ -31,7 +32,8 @@ includes        = [
     "./assets/tiles/dynamic/coin/coin_2.chr",
     "./assets/tiles/dynamic/bush/bush_1.chr",
     "./assets/tiles/dynamic/flowers/flowers_1.chr",
-    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+    "./assets/tiles/dynamic/liquid/liquid_2.chr",
+    "./assets/tiles/dynamic/liquid/liquid_inner.chr"
 ]
 
 [dynamicLevelTiles_3]
@@ -41,7 +43,8 @@ includes        = [
     "./assets/tiles/dynamic/coin/coin_3.chr",
     "./assets/tiles/dynamic/bush/bush_1.chr",
     "./assets/tiles/dynamic/flowers/flowers_1.chr",
-    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+    "./assets/tiles/dynamic/liquid/liquid_3.chr",
+    "./assets/tiles/dynamic/liquid/liquid_inner.chr"
 ]
 
 [dynamicLevelTiles_4]
@@ -51,7 +54,8 @@ includes        = [
     "./assets/tiles/dynamic/coin/coin_4.chr",
     "./assets/tiles/dynamic/bush/bush_1.chr",
     "./assets/tiles/dynamic/flowers/flowers_1.chr",
-    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+    "./assets/tiles/dynamic/liquid/liquid_4.chr",
+    "./assets/tiles/dynamic/liquid/liquid_inner.chr"
 ]
 
 [dynamicLevelTiles_5]
@@ -61,7 +65,8 @@ includes        = [
     "./assets/tiles/dynamic/coin/coin_5.chr",
     "./assets/tiles/dynamic/bush/bush_1.chr",
     "./assets/tiles/dynamic/flowers/flowers_1.chr",
-    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+    "./assets/tiles/dynamic/liquid/liquid_5.chr",
+    "./assets/tiles/dynamic/liquid/liquid_inner.chr"
 ]
 
 [dynamicLevelTiles_6]
@@ -71,7 +76,8 @@ includes        = [
     "./assets/tiles/dynamic/coin/coin_6.chr",
     "./assets/tiles/dynamic/bush/bush_1.chr",
     "./assets/tiles/dynamic/flowers/flowers_1.chr",
-    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+    "./assets/tiles/dynamic/liquid/liquid_6.chr",
+    "./assets/tiles/dynamic/liquid/liquid_inner.chr"
 ]
 
 [dynamicLevelTiles_7]
@@ -81,7 +87,8 @@ includes        = [
     "./assets/tiles/dynamic/coin/coin_7.chr",
     "./assets/tiles/dynamic/bush/bush_1.chr",
     "./assets/tiles/dynamic/flowers/flowers_1.chr",
-    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+    "./assets/tiles/dynamic/liquid/liquid_7.chr",
+    "./assets/tiles/dynamic/liquid/liquid_inner.chr"
 ]
 
 [dynamicLevelTiles_8]
@@ -91,7 +98,8 @@ includes        = [
     "./assets/tiles/dynamic/coin/coin_8.chr",
     "./assets/tiles/dynamic/bush/bush_1.chr",
     "./assets/tiles/dynamic/flowers/flowers_1.chr",
-    "./assets/tiles/dynamic/liquid/liquid_1.chr"
+    "./assets/tiles/dynamic/liquid/liquid_8.chr",
+    "./assets/tiles/dynamic/liquid/liquid_inner.chr"
 ]
 
 [staticLevelTiles]

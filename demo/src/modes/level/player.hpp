@@ -59,6 +59,27 @@ constexpr u8  kClimbLetGoPAL    { PalFrames(kClimbLetGoBase) };
 constexpr u8  kClimbLetGo30FPS  { Fps30Frames(kClimbLetGoBase) };
 constexpr u8  kClimbLetGo25FPS  { Fps30Frames(kClimbLetGoPAL) };
 
+constexpr i8  kSwimKickBase     = 14;    // A in water
+constexpr i8  kSwimKickPAL      { PalSpeed(kSwimKickBase) };
+constexpr i8  kSwimKick30FPS    { Fps30Speed(kSwimKickBase) };
+constexpr i8  kSwimKick25FPS    { Fps30Speed(kSwimKickPAL) };
+constexpr i8  kSwimHopBase      = 8;     // down + A in water: a tiny hop
+constexpr i8  kSwimHopPAL       { PalSpeed(kSwimHopBase) };
+constexpr i8  kSwimHop30FPS     { Fps30Speed(kSwimHopBase) };
+constexpr i8  kSwimHop25FPS     { Fps30Speed(kSwimHopPAL) };
+constexpr i8  kSwimLeapBase     = 32;    // up + A in water: a big leap, enough to clear a bank
+constexpr i8  kSwimLeapPAL      { PalSpeed(kSwimLeapBase) };
+constexpr i8  kSwimLeap30FPS    { Fps30Speed(kSwimLeapBase) };
+constexpr i8  kSwimLeap25FPS    { Fps30Speed(kSwimLeapPAL) };
+constexpr i16 kSwimGravityBase  = 48;    // very light, rising or sinking
+constexpr i16 kSwimGravityPAL   { PalAccel(kSwimGravityBase) };
+constexpr i16 kSwimGravity30FPS { Fps30Accel(kSwimGravityBase) };
+constexpr i16 kSwimGravity25FPS { Fps30Accel(kSwimGravityPAL) };
+constexpr i8  kSwimMaxFallBase  = 10;    // 1.25 px/frame sinking
+constexpr i8  kSwimMaxFallPAL   { PalSpeed(kSwimMaxFallBase) };
+constexpr i8  kSwimMaxFall30FPS { Fps30Speed(kSwimMaxFallBase) };
+constexpr i8  kSwimMaxFall25FPS { Fps30Speed(kSwimMaxFallPAL) };
+
 constexpr i8  kJumpInitBase     = 33;    // launch speed off the ground
 constexpr i8  kJumpInitPAL      { PalSpeed(kJumpInitBase) };
 constexpr i8  kJumpInit30FPS    { Fps30Speed(kJumpInitBase) };
@@ -91,6 +112,11 @@ AI constexpr i16 AirAccel()    { return ByRegion(kAirAccelBase, kAirAccelPAL, kA
 AI constexpr u8  RunRetain()   { return ByRegion(kRunRetainBase, kRunRetainPAL, kRunRetain30FPS, kRunRetain25FPS); }
 AI constexpr i8  ClimbSpeed()  { return ByRegion(kClimbSpeedBase, kClimbSpeedPAL, kClimbSpeed30FPS, kClimbSpeed25FPS); }
 AI constexpr u8  ClimbLetGo()  { return ByRegion(kClimbLetGoBase, kClimbLetGoPAL, kClimbLetGo30FPS, kClimbLetGo25FPS); }
+AI constexpr i8  SwimKick()    { return ByRegion(kSwimKickBase, kSwimKickPAL, kSwimKick30FPS, kSwimKick25FPS); }
+AI constexpr i8  SwimHop()     { return ByRegion(kSwimHopBase, kSwimHopPAL, kSwimHop30FPS, kSwimHop25FPS); }
+AI constexpr i8  SwimLeap()    { return ByRegion(kSwimLeapBase, kSwimLeapPAL, kSwimLeap30FPS, kSwimLeap25FPS); }
+AI constexpr i16 SwimGravity() { return ByRegion(kSwimGravityBase, kSwimGravityPAL, kSwimGravity30FPS, kSwimGravity25FPS); }
+AI constexpr i8  SwimMaxFall() { return ByRegion(kSwimMaxFallBase, kSwimMaxFallPAL, kSwimMaxFall30FPS, kSwimMaxFall25FPS); }
 AI constexpr i8  JumpInit()    { return ByRegion(kJumpInitBase, kJumpInitPAL, kJumpInit30FPS, kJumpInit25FPS); }
 AI constexpr i8  RunJumpInit() { return ByRegion(kRunJumpInitBase, kRunJumpInitPAL, kRunJumpInit30FPS, kRunJumpInit25FPS); }
 AI constexpr i16 RiseGravity() { return ByRegion(kRiseGravityBase, kRiseGravityPAL, kRiseGravity30FPS, kRiseGravity25FPS); }
