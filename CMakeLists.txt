@@ -573,6 +573,17 @@ if(TARGET_PLATFORM STREQUAL "nes")
     else()
         find_program(CA65 ca65 HINTS "C:/cc65/bin" REQUIRED)
     endif()
+    # lld converts ca65's XO65 objects with od65/ld65; use the ones beside ca65.
+    get_filename_component(CC65_BIN "${CA65}" DIRECTORY)
+    foreach(_tool od65 ld65)
+        string(TOUPPER ${_tool} _var)
+        unset(${_var} CACHE)
+        find_program(${_var} ${_tool} PATHS "${CC65_BIN}" NO_DEFAULT_PATH)
+        if(NOT ${_var})
+            message(FATAL_ERROR "${_tool} not found beside ca65 in ${CC65_BIN}.")
+        endif()
+    endforeach()
+    set(CC65_LINK_FLAGS "-Wl,--od65-path=${OD65}" "-Wl,--ld65-path=${LD65}")
     get_filename_component(LLVM_MOS_BIN ${CMAKE_C_COMPILER} DIRECTORY)
     find_program(LLVM_READELF llvm-readelf
         HINTS "${LLVM_MOS_BIN}" NO_DEFAULT_PATH REQUIRED)
@@ -790,6 +801,7 @@ FAMISTUDIO_CFG_SFX_STREAMS, so the two cannot disagree.")
             -include ${CMAKE_SOURCE_DIR}/demo/src/graphics/charmaps.hpp
             -Os ${PASS1_NDEBUG} ${PLATFORM_DEFINE_FLAGS} ${DEMO_PLACEMENT_FLAGS} ${FAMISTUDIO_CFG_FLAGS} -DGEN_TARGET_DIR=nes -D${ORIENTATION} -DDYN_RUN_CAPACITY=${DYN_RUN_CAPACITY}
             -mlto-zp=0
+            ${CC65_LINK_FLAGS}
             -T ${TOPLEVEL_LD}
             -L${CMAKE_SOURCE_DIR}/src/nes/mappers
             -I${CMAKE_SOURCE_DIR}/include
@@ -886,6 +898,7 @@ FAMISTUDIO_CFG_SFX_STREAMS, so the two cannot disagree.")
 
     target_link_options(demo PRIVATE
             -mlto-zp=0   # match pass-1 cap; disables mos-zero-page-alloc entirely, see pass-1's comment
+            ${CC65_LINK_FLAGS}
             ${FAMISTUDIO_OBJ}
             ${DEMO_ASM_OBJECTS}
     )

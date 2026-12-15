@@ -23,11 +23,18 @@ set(ORIENTATION "LANDSCAPE")
 set(LLVM_MOS_SDK "C:/llvm-mos" CACHE PATH "" FORCE)
 
 # Path to your cc65 install (the directory that contains bin/ca65). Used by
-# the NES build to assemble the FamiStudio sound engine. Optional -- when set,
-# ${CC65_DIR}/bin is the ONLY place ca65 is looked for, taking priority over
-# any ca65 on your system PATH (configure fails if it isn't there). Leave it
-# unset to use the ca65 on PATH.
+# the NES build to assemble the FamiStudio sound engine, and the linker uses
+# its od65/ld65 to read those objects. Optional -- when set, ${CC65_DIR}/bin is
+# the ONLY place these are looked for, taking priority over your system PATH
+# (configure fails if any is missing). Leave it unset to use the cc65 on PATH.
 # set(CC65_DIR "C:/cc65" CACHE PATH "" FORCE)
+
+# Path to the FamiStudio executable itself (not its folder). Used by the NES
+# build to export the .fms music/SFX to ca65 assembly. Optional -- when set,
+# it is used as-is instead of searching PATH, e.g. for a zip install in /opt.
+# A Flatpak install has no plain executable; point this at a wrapper script
+# that runs `flatpak run ... "$@"` instead.
+# set(FAMISTUDIO "/opt/famistudio/FamiStudio" CACHE FILEPATH "" FORCE)
 
 # Save-file support: whether this board carries BATTERY-BACKED save memory
 # (PRG-NVRAM at $6000-$7FFF on MMC3). Set it and three things follow from this
