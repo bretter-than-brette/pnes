@@ -8,6 +8,7 @@
 #include "../../banks.hpp"   // ACTORS
 #include "../../actor/animator.hpp"
 #include "../../types.hpp"
+#include "../../../ui/impl/sounds.hpp"
 #include <pnes/logger.hpp>
 #include <pnes/input.hpp>
 
@@ -120,6 +121,9 @@ ACTORS static void CollectCoinsFor(const u8 who) {
     if (CollectCoinsInCells(who)) {
         coinTaken = true;
         PushCoinVRAM(coinPick);
+#ifdef TARGET_NES   // NES-only effect for now: off-NES tables have no coin sample yet
+        ui::impl::PostSfx(sfx::coin);
+#endif
     }
 }
 
@@ -310,6 +314,9 @@ ACTORS void Player::Update() {
         self->moveForce.y = static_cast<i8>(-(Abs(vx) > MaxWalk() ? RunJumpInit() : JumpInit()));
         yForce = 0;
         grounded = false;
+#ifdef TARGET_NES   // NES-only effect for now: off-NES tables have no jump sample yet
+        ui::impl::PostSfx(sfx::jump);
+#endif
     }
     if (grounded) {
         self->moveForce.y = 0;

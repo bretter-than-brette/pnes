@@ -4,6 +4,7 @@
 
 // First: libogc (via save.hpp on GC) #defines FIXED, mmc3.hpp must override it.
 #include "../save.hpp"
+#include "../tracks.hpp"
 
 #include <pnes/apu.hpp>
 #include <pnes/mappers/mmc3.hpp>
@@ -48,15 +49,21 @@ namespace demo::level {
 
     constexpr u8 kHudSplitRow   = kPlayfieldTop;   // the playfield split: under the HUD, or row 0 on dual-screen
     constexpr u8 kHudSplitLeadBase  = 4;
-    constexpr u8 kHudSplitLeadPAL   = 6;
+    constexpr u8 kHudSplitLeadPAL   = 5;
     constexpr u8 kHudSplitDelayBase = 15;
-    constexpr u8 kHudSplitDelayPAL  = 199;
+    constexpr u8 kHudSplitDelayPAL  = 24;
+    // PAL's HUD IRQ spins this long first: staging before line 30's dot 257 would
+    // copy the playfield's page bit into the HUD's last rows.
+    constexpr u8 kHudStageSpinPAL   = 49;
+    // The wrap has no pre-spin, so its delay covers it.
+    constexpr u8 kWrapSplitDelayPAL = 92;
     // PAL's split lands a row later, so latches count one less.
     constexpr u8 kSplitSlipBase     = 0;
     constexpr u8 kSplitSlipPAL      = 1;
     FIXED static constexpr u8 HudSplitMMC3()  { return kHudSplitRow - ByRegion(kHudSplitLeadBase, kHudSplitLeadPAL); }
     FIXED static constexpr u8 HUDSplitDelay() { return ByRegion(kHudSplitDelayBase, kHudSplitDelayPAL); }
     AI static constexpr u8 SplitSlip()        { return ByRegion(kSplitSlipBase, kSplitSlipPAL); }
+    FIXED static constexpr u8 WrapSplitDelay() { return ByRegion(kHudSplitDelayBase, kWrapSplitDelayPAL); }
 
     // The ring's wrap, when it falls inside the playfield: the screen row it
     // lands on (0: none) and the scroll that row resumes at.
@@ -97,12 +104,17 @@ namespace demo::level {
     static FIXED void PrepareSplits();
 
     static bool stopTrack;   // LEAVE LEVEL: the title starts silent, as at boot
+    static u8 playTrack;     // a track to start, plus one; 0 for none
 
     // A frame of the engine, then any effect posted since; runs inside the audio banks.
     AI static inline void AudioFrame() {
         if (stopTrack) {
             stopTrack = false;
             audio::TrackStop();
+        }
+        if (const u8 t = playTrack) {
+            playTrack = 0;
+            audio::TrackPlay(static_cast<u8>(t - 1));
         }
         audio::Update();
         if (const u8 queued = ui::impl::pendingSfx) {
@@ -142,6 +154,9 @@ namespace demo::level {
 
     static FIXED void ApplyHudSplit();
     static FIXED void WrapIrqHandler();
+#ifdef TARGET_NES
+    static FIXED void HudIrqPAL();
+#endif
 
     // NMI is off in level mode; this IRQ does the vblank work instead.
     // NTSC fires at 236: the interrupt entry and the splits copy run over the
@@ -247,6 +262,11 @@ namespace demo::level {
     static u8 pauseFade;   // nonzero: fading out to pause, at this darkness next
     static bool resuming;  // fading back in from pause: play holds still
 
+    // Death freezes play this long, the Die song playing, before the fade: 2s for now, tune by ear.
+    AI static constexpr u8 DeathHoldFrames() { return demo::ByRegion<u8>(120, 100, 60, 50); }
+    static bool dying;     // frozen on a death, the hold not yet run out
+    static u8 deathHold;   // frames still to hold
+
     // Setup's frame wait: audio keeps ticking so nothing hangs mid-note.
     static COLD void SetupTick() {
         mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] { AudioFrame(); });
@@ -347,7 +367,7 @@ namespace demo::level {
 
         if (ShouldPlay()) {
             mmc3::CallPairedBlock<audio_tag, audio_data_tag>([] {
-                audio::TrackPlay(0);
+                audio::TrackPlay(track::overworld);
             });
         }
 
@@ -669,13 +689,18 @@ namespace demo::level {
             while (!quit) {
                 profile_begin(Frame);   // pnes.lua's per-frame sample boundary
                 input::PollControllers(&port1, &port2);
-                if (port1 & input::START && (port1 ^ lastPort1) & input::START && !pauseFade && !resuming) {
+                if (port1 & input::START && (port1 ^ lastPort1) & input::START && !pauseFade && !resuming && !dying) {
                     pauseFade = 1;
                     fadeIn = 0;
                     ui::impl::PostSfx(sfx::select);
                 }
 
-                if (playerDied && !pauseFade) {   // death: the pause's fade out, then rerun
+                if (playerDied && !dying && !pauseFade) {   // death: freeze with the Die song, then fade and rerun
+                    dying = true;
+                    deathHold = DeathHoldFrames();
+                    if (track::hasDie && ShouldPlay()) playTrack = static_cast<u8>(track::die + 1);
+                }
+                if (dying && deathHold && !--deathHold) {   // hold over: the pause's fade out
                     pauseFade = 1;
                     fadeIn = 0;
                 }
@@ -710,7 +735,7 @@ namespace demo::level {
 
                 // Tints, top to bottom: 1 red UpdateActors, 2 green ColMapTrack, 3 blue Audio,
                 // 4 red FeedOAM, 5 green StreamFrame. Untinted = everything else.
-                if (!pauseFade && !resuming) {   // play holds still while the pause fades
+                if (!pauseFade && !resuming && !dying) {   // play holds still while the pause fades, and on a death
 #ifdef TARGET_NES
                     if (!introEase || StreamIdle())   // warm entry: the window whole before the camera eases
 #endif
@@ -742,6 +767,7 @@ namespace demo::level {
             // No progression: the next setup, here or after the title, starts from the spawn.
             const bool rerun = playerDied;
             playerDied = false;
+            dying      = false;
             cameraX    = 0;
             cameraY    = 0;
             CoinVRAMReset();
@@ -858,7 +884,11 @@ namespace demo::level {
 
         // Armed after the writes: one stepping VRAM past $2FFF (the bottom-right
         // page's last attribute row) raises A12 and would clock the counter early.
+#ifdef TARGET_NES
+        pIRQ = video::Is50Hz() ? HudIrqPAL : irq_handler;   // next IRQ is the HUD split, whichever path got us here
+#else
         pIRQ = irq_handler;   // next IRQ is the HUD split, whichever path got us here
+#endif
         mmc3::ScheduleScanlineIRQ(HudSplitMMC3(), {.x = 0, .y = kHudSplitRow});
 
         if (!suppressNmiScroll) ppu::SetScroll({.x = 0, .y = HudScrollY()});
@@ -898,6 +928,14 @@ namespace demo::level {
 #endif
         ApplyHudSplit();
     }
+
+#ifdef TARGET_NES
+    // The spin, then the shared handler: NTSC's path, with the split inlined, stays as it was.
+    static FIXED void HudIrqPAL() {
+        tech::SpinWait(kHudStageSpinPAL);
+        irq_handler();
+    }
+#endif
 
     static oam::oam_t Clear(const u16) {
         return ParkedSpriteY();
@@ -995,7 +1033,7 @@ namespace demo::level {
     // The ring's wrap: back to its top row, timed as the HUD split is.
     static FIXED void WrapIrqHandler() {
         mmc3::AcknowledgeScanlineIRQ();
-        raster::MidFrameScroll(wrapScroll, HUDSplitDelay(), mmc3::chr3Control,
+        raster::MidFrameScroll(wrapScroll, WrapSplitDelay(), mmc3::chr3Control,
                                animation::bank[1]);   // unchanged; the commit needs one
 #ifdef LEVEL_HUD_LOWER_PANEL
         AfterPlayfieldSplit(wrapRow);

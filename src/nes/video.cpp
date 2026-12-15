@@ -425,7 +425,9 @@ VIDEO_BANK void video::WaitThenReactToSpriteZero(const vec2<u16> &pos, void (*fn
  * frames. A threshold comparison reads that as the slower console; the published
  * counts separate the two cases instead, being distinct in Y alone ($09/$0A/$0B
  * against $13/$15/$17), so `cmp #16` tells them apart and `lsr` folds a double
- * onto a single. Loop is 12.005 cycles per iteration.
+ * onto a single. Loop is 12.005 cycles per iteration -- only if no branch in
+ * it crosses a page, which is why it is 16-byte aligned: a crossing makes it 13
+ * and every console reads one class low (PAL as NTSC).
  *
  * Dendy refreshes at 50Hz despite its NTSC-like clock, so it reports true;
  * anything unclassified falls back to 60Hz, which is the safer wrong answer.
@@ -446,6 +448,7 @@ bool video::DetectRefresh() {
         "1:\n\t"               // Sync to a flag edge.
         "bit $2002\n\t"
         "bpl 1b\n\t"
+        ".p2align 4, 0xea\n\t" // NOP-padded: the 9-byte loop never straddles a page.
         "2:\n\t"               // Count 12.005 cycles per iteration until the next.
         "inx\n\t"
         "bne 3f\n\t"

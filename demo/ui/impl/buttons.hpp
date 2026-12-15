@@ -74,11 +74,13 @@ namespace gen::options {
     // And it blanks the field first: the two labels are different lengths, so
     // drawing one over the other leaves the tail of the longer one on screen.
     // Both share one rect, so a single Erase() clears it.
+    //
+    // The box is not redrawn here: a toggle only changes the label, and Pass
+    // runs this in vblank. DrawBoxes() paints the frames once, with the panel.
     namespace videoCanvas {
         namespace reduceFlashesButton {
             inline void Draw() {
                 cexpr(PNES_FIXED_VIEWPORT) Rect r = rect;
-                ui::impl::DrawTextBox(pos, r.size);
                 ui::impl::UpdateTextBox(Enabled() ? ui::impl::Enabled : ui::impl::Disabled, pos, r.size);
                 reduceFlashesText::Erase();
                 if (Enabled()) reduceFlashesText::Draw();
@@ -90,7 +92,6 @@ namespace gen::options {
         namespace enableWidescreenButton {
             inline void Draw() {
                 const Rect r = rect;
-                ui::impl::DrawTextBox(pos, r.size);
                 ui::impl::UpdateTextBox(Enabled() ? ui::impl::Enabled : ui::impl::Disabled, pos, r.size);
                 enableWidescreenText::Erase();
                 if (Enabled()) disableWidescreenText::Draw();
@@ -105,7 +106,6 @@ namespace gen::options {
         namespace disableMusic {
             inline void Draw() {
                 constexpr Rect r = rect;
-                ui::impl::DrawTextBox(pos, r.size);
                 ui::impl::UpdateTextBox(Enabled() ? ui::impl::Enabled : ui::impl::Disabled, pos, r.size);
                 disableMusicText::Erase();
                 if (Enabled()) disableMusicText::Draw();
@@ -116,7 +116,6 @@ namespace gen::options {
         namespace disableSFX {
             inline void Draw() {
                 constexpr Rect r = rect;
-                ui::impl::DrawTextBox(pos, r.size);
                 ui::impl::UpdateTextBox(Enabled() ? ui::impl::Enabled : ui::impl::Disabled, pos, r.size);
                 disableSFXText::Erase();
                 if (Enabled()) disableSFXText::Draw();
@@ -127,12 +126,34 @@ namespace gen::options {
         namespace enableStereo {
             inline void Draw() {
                 cexpr(PNES_FIXED_VIEWPORT) Rect r = rect;
-                ui::impl::DrawTextBox(pos, r.size);
                 ui::impl::UpdateTextBox(Enabled() ? ui::impl::Enabled : ui::impl::Disabled, pos, r.size);
                 enableStereoText::Erase();
                 if (Enabled()) enableStereoText::Draw();
                 else           disableStereoText::Draw();
             }
+        }
+#endif
+    }
+
+    // Every button's frame; drawn with the panel, never by a toggle.
+    inline void DrawBoxes() {
+        {
+            cexpr(PNES_FIXED_VIEWPORT) Rect r = videoCanvas::reduceFlashesButton::rect;
+            ui::impl::DrawTextBox(videoCanvas::reduceFlashesButton::pos, r.size);
+        }
+#if TARGET_GC
+        {
+            const Rect r = videoCanvas::enableWidescreenButton::rect;
+            ui::impl::DrawTextBox(videoCanvas::enableWidescreenButton::pos, r.size);
+        }
+#endif
+#if TARGET_NES
+        ui::impl::DrawTextBox(audioCanvas::disableMusic::pos, audioCanvas::disableMusic::rect.size);
+        ui::impl::DrawTextBox(audioCanvas::disableSFX::pos, audioCanvas::disableSFX::rect.size);
+#else
+        {
+            cexpr(PNES_FIXED_VIEWPORT) Rect r = audioCanvas::enableStereo::rect;
+            ui::impl::DrawTextBox(audioCanvas::enableStereo::pos, r.size);
         }
 #endif
     }

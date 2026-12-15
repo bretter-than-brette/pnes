@@ -341,7 +341,7 @@ namespace title {
                 static_cast<u16>(kMenuBandOriginPy - (static_cast<u16>(SplitRow()) << 3))};
     }
 
-    constexpr u8 kSplitDelayBase = 33;
+    constexpr u8 kSplitDelayBase = 26;
     constexpr u8 kSplitDelayPAL  = 10;
     AI static constexpr u8 SplitDelay()   { return demo::ByRegion(kSplitDelayBase, kSplitDelayPAL); }
     static void ApplySplit();
@@ -376,6 +376,7 @@ namespace title {
         gen::options::videoOptions::Draw();
         gen::options::audioText::Draw();
 
+        gen::options::DrawBoxes();
         gen::options::videoCanvas::DrawComponents();
         gen::options::audioCanvas::DrawComponents();
     }
@@ -696,6 +697,11 @@ namespace title {
 
         ppu::SetScroll({0, 0xff});
         palette::Stage(0);   // the NMI shows it, and turns rendering on with it
+#ifdef TARGET_NES
+        // A vblank already under way would fire NMI late in it; its handover then
+        // arms the IRQ chain after the pre-render row, and the chain slips every frame.
+        tech::peek(ppu::raw::PPUSTATUS);
+#endif
         ppu::PPUCTRL = ppu::ctrl::SPRITE_ADDR | ppu::ctrl::GEN_NMI;
         irq::EnableInterrupts();
         log("title::main: entering input loop");
@@ -783,7 +789,9 @@ namespace title {
                     }
                 }
 
-                if (pressed & input::B && playModeActive && !levelFade) {
+                // Confirm wins a frame with both, as on the options pages: B after PLAY
+                // would swap kEnter for kDrawMenu and leave the entry waiting forever.
+                if (pressed & input::B && !(pressed & input::A) && playModeActive && !levelFade) {
                     ui::impl::PostSfx(sfx::deselect);
                     playModeActive = false;
                     nmiState = kDrawMenu;

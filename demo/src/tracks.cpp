@@ -1,14 +1,20 @@
 ﻿#include <pnes/audio.hpp>
 #include <pnes/mappers/mmc3.hpp>
 #include "banks.hpp"
+#include "tracks.hpp"
 #include <intsh>
 using namespace br0::intsh;
 
 #ifndef TARGET_NES
 constexpr audio::music_t tracks[] = {
-    {.fp = "tracks/overworld.ogg", .loop_start = 0}
+    {.fp = "tracks/overworld.ogg", .loop_start = 0},
+#if defined(TARGET_LINUX) || defined(TARGET_WINDOWS) || defined(TARGET_MACOS)
+    {.fp = "tracks/die.ogg", .loop_start = 0},
+#endif
 };
 constexpr u8 nTracks = sizeof(tracks) / sizeof(audio::music_t);
+static_assert(track::overworld < nTracks && (!track::hasDie || track::die < nTracks),
+              "tracks[] and track:: in tracks.hpp disagree");
 #else
 
 #ifdef __cplusplus
