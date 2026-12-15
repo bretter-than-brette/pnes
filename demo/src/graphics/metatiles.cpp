@@ -19,6 +19,7 @@ constexpr std::array<u8, kCollisionTypes> CollisionHits() {
     t[static_cast<u8>(MetatileCollision::Platform)] = kHitOneWay;
     t[static_cast<u8>(MetatileCollision::Climbable)] = kHitClimb;
     t[static_cast<u8>(MetatileCollision::Water)]    = kHitWater;
+    t[static_cast<u8>(MetatileCollision::Hurt)]     = kHitHurt;
     return t;
 }
 constinit const std::array<u8, kCollisionTypes> kCollisionHits = CollisionHits();

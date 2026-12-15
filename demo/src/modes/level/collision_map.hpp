@@ -2,6 +2,7 @@
 
 #include "cursor.hpp"
 #include "dynamic.hpp"                 // DynamicCursor (dynamic-plane producer edge)
+#include "../../graphics/metatiles.hpp"   // kHit*
 #include <pnes/video.hpp>      // video::viewport_tx (window width tracks the viewport)
 #include <pnes/types.hpp>      // vec2
 #include <intsh>
@@ -74,7 +75,8 @@ bool CollectCoins(u8 who, u16 px, u16 py, vec2<u8> dimensions);   // who: 0 or 1
 struct CellBox { u8 a, b, rowT, rowB; bool off; };
 extern CellBox cells;
 void CellsFor(u16 px, u16 py, vec2<u8> dimensions);   // sets cells
-bool CellsSolid();                        // Blocked(..., false) for cells' AABB
+bool CellsHit(u8 want);                   // Blocked(..., want) for cells' AABB
+inline bool CellsSolid() { return CellsHit(kHitSolid); }
 bool CollectCoinsInCells(u8 who);         // CollectCoins for cells' AABB
 
 }   // namespace demo::level

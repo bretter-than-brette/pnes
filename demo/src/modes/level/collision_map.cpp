@@ -296,10 +296,10 @@ NI void CellsFor(const u16 px, const u16 py, const vec2<u8> dimensions) {
     cells.off = !BoxFor(px, py, dimensions, cells);
 }
 
-NI bool CellsSolid() {
+NI bool CellsHit(const u8 want) {
     if (cells.off) return false;
-    if (ColumnHits(cells.a, cells.rowT, cells.rowB, kHitSolid)) return true;
-    return cells.b != cells.a && ColumnHits(cells.b, cells.rowT, cells.rowB, kHitSolid);
+    if (ColumnHits(cells.a, cells.rowT, cells.rowB, want)) return true;
+    return cells.b != cells.a && ColumnHits(cells.b, cells.rowT, cells.rowB, want);
 }
 
 // Takes the coin at (slot, r) if the dynamic plane still holds one there.

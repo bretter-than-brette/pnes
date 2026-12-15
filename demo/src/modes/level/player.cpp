@@ -377,6 +377,14 @@ AI static i8 SwimStroke(const u8 port) {
     return v == input::UP ? SwimLeap() : (v == input::DOWN ? SwimHop() : SwimKick());
 }
 
+// cells: the player's, now. Noclip ignores hurt too.
+AI static bool Hurt() {
+#ifndef NDEBUG
+    if (debugNoclip) return false;
+#endif
+    return CellsHit(kHitHurt);
+}
+
 // Every frame's end: edge push, coins, animation.
 NI ACTORS static void PlayerSettle(Player* p, const bool grounded) {
     Actor* self = &p->actor;
@@ -385,6 +393,7 @@ NI ACTORS static void PlayerSettle(Player* p, const bool grounded) {
     const u16 wx = self->worldSpace.x;
     if (EdgePush(p)) playerDied = true;
     if (self->worldSpace.x != wx) PlayerCells(self);   // pushed out: new cells
+    if (Hurt()) playerDied = true;   // hurt kills, for now
     CollectCoinsFor(p == &player1 ? 0 : 1);
 
     profile_end(PlayerCoins);

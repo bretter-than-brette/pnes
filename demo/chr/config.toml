@@ -126,7 +126,8 @@ includes        = [
     "./assets/tiles/static/stone_wall.chr",
     "./assets/tiles/static/temple_ground.chr",
     "./assets/tiles/static/terrain.chr",
-    "./assets/tiles/static/tree.chr"
+    "./assets/tiles/static/tree.chr",
+    "./assets/tiles/static/thorn.chr"
 ]
 
 [ui]
